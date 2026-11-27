@@ -1,0 +1,2257 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace RetroTool
+{
+    internal enum RetroPixelFormat
+    {
+        F0RGB1555 = 0,
+        XRGB8888 = 1,
+        RGB565 = 2
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroGameInfo
+    {
+        public IntPtr path;
+        public IntPtr data;
+        public UIntPtr size;
+        public IntPtr meta;
+    }
+
+    /// <summary>核心通过 SET_SUBSYSTEM_INFO 发来的“多卡内容”描述（NDS：Slot 1 NDS + Slot 2 GBA）。</summary>
+    internal sealed class SubsystemInfo
+    {
+        public string Desc;
+        public string Ident;
+        public int NumRoms;
+        public string Extensions;
+        public bool NeedFullpath;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroSubsystemInfo
+    {
+        public IntPtr desc;
+        public IntPtr ident;
+        public IntPtr roms;
+        public uint num_roms;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroSubsystemRomInfo
+    {
+        public IntPtr desc;
+        public IntPtr extensions;
+        [MarshalAs(UnmanagedType.I1)] public bool need_fullpath;
+        [MarshalAs(UnmanagedType.I1)] public bool block_extract;
+        [MarshalAs(UnmanagedType.I1)] public bool required;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroSystemInfo
+    {
+        public IntPtr library_name;
+        public IntPtr library_version;
+        public IntPtr valid_extensions;
+        [MarshalAs(UnmanagedType.I1)] public bool need_fullpath;
+        [MarshalAs(UnmanagedType.I1)] public bool block_extract;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroGameGeometry
+    {
+        public uint base_width;
+        public uint base_height;
+        public uint max_width;
+        public uint max_height;
+        public float aspect_ratio;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroSystemTiming
+    {
+        public double fps;
+        public double sample_rate;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroSystemAvInfo
+    {
+        public RetroGameGeometry geometry;
+        public RetroSystemTiming timing;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroMemoryDescriptor
+    {
+        public ulong flags;
+        public IntPtr ptr;
+        public UIntPtr offset;
+        public UIntPtr start;
+        public UIntPtr select;
+        public UIntPtr disconnect;
+        public UIntPtr len;
+        public IntPtr addrspace;
+    }
+
+    internal sealed class MemoryRegion
+    {
+        public string Name;
+        public uint Address;
+        public IntPtr Pointer;
+        public int Length;
+
+        public override string ToString()
+        {
+            return string.Format("{0}  0x{1:X8}  {2} KB", Name, Address, Length / 1024);
+        }
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool EnvCb(uint cmd, IntPtr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void VideoCb(IntPtr data, uint width, uint height, UIntPtr pitch);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void AudioSampleCb(short left, short right);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate UIntPtr AudioBatchCb(IntPtr data, UIntPtr frames);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void InputPollCb();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate short InputStateCb(uint port, uint device, uint index, uint id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetEnvFn(EnvCb cb);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetVideoFn(VideoCb cb);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetAudioSampleFn(AudioSampleCb cb);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetAudioBatchFn(AudioBatchCb cb);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetInputPollFn(InputPollCb cb);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetInputStateFn(InputStateCb cb);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void VoidFn();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void RtcFlushFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void GetSystemInfoFn(out RetroSystemInfo info);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void GetAvInfoFn(out RetroSystemAvInfo info);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool LoadGameFn(ref RetroGameInfo info);
+    internal delegate bool LoadGameSpecialFn(uint gameType, IntPtr info, UIntPtr numInfo);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate UIntPtr SizeFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool SerializeFn(IntPtr data, UIntPtr size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate IntPtr MemDataFn(uint id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate UIntPtr MemSizeFn(uint id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void SetControllerFn(uint port, uint device);
+    /// <summary>联机时让核心在“等音频”的空档里处理一次链路收发（核心导出，旧核心没有）。</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int PumpLinkFn(int timeoutMs);
+    /// <summary>帧锁步：等对端也走到同一帧（核心导出，旧核心没有）。</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int SyncFrameFn(int frame, int timeoutMs);
+    /// <summary>只推进联机连接/握手，不跑模拟帧（核心导出，旧核心没有）。</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ServiceLinkFn(int timeoutMs);
+
+    internal sealed class LibretroCore : IDisposable
+    {
+        private const uint DEVICE_JOYPAD = 1;
+        private const uint DEVICE_POINTER = 6;
+        private const uint DEVICE_ANALOG = 5;
+        private const uint MEMORY_SAVE_RAM = 0;
+        private const uint MEMORY_RTC = 1;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibrary(string lpFileName);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+        private static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FreeLibrary(IntPtr hModule);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetDllDirectory(string lpPathName);
+
+        private IntPtr _handle;
+        private string _corePath;
+
+        private SetEnvFn _setEnv;
+        private SetVideoFn _setVideo;
+        private SetAudioSampleFn _setAudioSample;
+        private SetAudioBatchFn _setAudioBatch;
+        private SetInputPollFn _setInputPoll;
+        private SetInputStateFn _setInputState;
+        private VoidFn _init;
+        private VoidFn _deinit;
+        private GetSystemInfoFn _getSystemInfo;
+        private GetAvInfoFn _getAvInfo;
+        private LoadGameFn _loadGame;
+        private LoadGameSpecialFn _loadGameSpecial;
+        private VoidFn _unloadGame;
+        private VoidFn _run;
+        private VoidFn _reset;
+        private SizeFn _serializeSize;
+        private SerializeFn _serialize;
+        private SerializeFn _unserialize;
+        private MemDataFn _getMemoryData;
+        private MemSizeFn _getMemorySize;
+        private SetControllerFn _setControllerPort;
+        private PumpLinkFn _pumpLink;
+        private RtcFlushFn _rtcFlush;
+        private SyncFrameFn _syncFrame;
+        private ServiceLinkFn _serviceLink;
+
+        private EnvCb _envCb;
+        private VideoCb _videoCb;
+        private AudioSampleCb _audioSampleCb;
+        private AudioBatchCb _audioBatchCb;
+        private InputPollCb _inputPollCb;
+        private InputStateCb _inputStateCb;
+
+        private readonly List<IntPtr> _envStrings = new List<IntPtr>();
+        private readonly Dictionary<string, string> _coreOptions = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly bool[] _buttons = new bool[16];
+        private RetroPixelFormat _pixelFormat = RetroPixelFormat.F0RGB1555;
+        private RetroSystemInfo _systemInfo;
+        private RetroSystemAvInfo _av;
+        private string _systemDir;
+
+        /// <summary>系统目录（核心通过 GET_SYSTEM_DIRECTORY 拿）。3DS 用 system\3ds\（放 sysdata 等）。</summary>
+        public string SystemDirectory
+        {
+            get { return _systemDir; }
+            set
+            {
+                if (string.IsNullOrEmpty(value)) return;
+                _systemDir = value;
+                try { Directory.CreateDirectory(_systemDir); } catch { }
+            }
+        }
+        private string _saveDir;
+        private string _defaultSaveDir;
+        private bool _loaded;
+
+        private AudioPlayer _audio;
+        private readonly short[] _sampleBuf = new short[1024];
+        private int _sampleCount;
+        private int _audioTapBatches;
+        private readonly List<MemoryRegion> _memoryRegions = new List<MemoryRegion>();
+
+        public bool UseAudio = true;
+        public volatile bool MuteAudio;
+
+        private Bitmap _frame;
+        private byte[] _tmp;
+
+        /* ---- 硬件渲染（3DS：Citra/Azahar/Panda3DS） ---- */
+        private bool _hwRequested;                 // 核心调过 SET_HW_RENDER
+        private int _hwContextType;
+        private IntPtr _hwContextReset;
+
+        private bool _hwDepth, _hwStencil;
+        private int _hwVersionMajor = 3, _hwVersionMinor = 3;
+        private GlHost _glHost;
+        private byte[] _hwPixels;
+
+
+        /// <summary>核心是否要求硬件渲染（Citra/Azahar/Panda3DS 都是 true）。</summary>
+        public bool HwRenderRequested { get { return _hwRequested; } }
+
+        /// <summary>GL 上下文信息（诊断用）。</summary>
+        public string GlInfo
+        {
+            get
+            {
+                if (_hwFailed) return "GL 上下文创建失败";
+                return _glHost == null ? "" : _glHost.Version() + (_glHost.Error.Length > 0 ? " err=" + _glHost.Error : "");
+            }
+        }
+
+        private delegate void HwResetFn();
+        private delegate IntPtr HwGetFramebufferFn();
+        private delegate IntPtr HwGetProcAddressFn(string name);
+        private HwGetFramebufferFn _hwGetFboCb;
+        private HwGetProcAddressFn _hwProcCb;
+
+        /// <summary>核心问“我该往哪个 FBO 画” —— 返回我们自己的离屏 FBO。</summary>
+        private IntPtr HwGetFramebuffer()
+        {
+            if (_glHost == null) return IntPtr.Zero;
+            int w = _av.geometry.max_width > 0 ? (int)_av.geometry.max_width : 1024;
+            int h = _av.geometry.max_height > 0 ? (int)_av.geometry.max_height : 768;
+            if (w < 512) w = 512;
+            if (h < 384) h = 384;
+            return _glHost.EnsureFramebuffer(w, h);
+        }
+
+        /// <summary>核心通过这里取 GL 函数（wglGetProcAddress + opengl32 兜底）。</summary>
+        private IntPtr HwGetProcAddress(string name)
+        {
+            if (_glHost == null) return IntPtr.Zero;
+            return _glHost.GetProcAddress(name);
+        }
+        private byte[] _out;
+        private IntPtr _gamePathPtr;
+        private IntPtr _gameDataPtr;
+
+        public readonly object FrameLock = new object();
+        public volatile bool FrameReady;
+        public string CoreName = "";
+        public string CoreVersion = "";
+        public string RomHash = "";
+        public long RomSize;
+        /// <summary>当前 ROM 的机种（LoadGame 之前由前端设置）。只影响内存区命名等前端行为。</summary>
+        public RetroPlatform Platform = RetroPlatform.GBA;
+
+        public LibretroCore()
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            // 给核心一个固定根目录，用于写 notes\link-diag-*.txt 遥测
+            Environment.SetEnvironmentVariable("RETROTOOL_HOME", baseDir);
+            _systemDir = Path.Combine(baseDir, "system");
+            _defaultSaveDir = Path.Combine(baseDir, "saves", "Native");
+            _saveDir = _defaultSaveDir;
+            Directory.CreateDirectory(_systemDir);
+            Directory.CreateDirectory(_saveDir);
+        }
+
+        /// <summary>
+        /// 核心通过 RETRO_ENVIRONMENT_SET_MESSAGE 发来的提示（联机状态等）。
+        /// 在模拟线程触发，订阅方需要自己切回 UI 线程。
+        /// </summary>
+        public event Action<string> CoreMessage;
+
+        public Bitmap FrameBitmap
+        {
+            get { return _frame; }
+        }
+
+        public bool HasGame
+        {
+            get { return _loaded; }
+        }
+
+        public RetroSystemAvInfo AvInfo
+        {
+            get { return _av; }
+        }
+
+        public string PixelFormatName
+        {
+            get { return _pixelFormat.ToString(); }
+        }
+
+        public bool AudioOpen
+        {
+            get { return _audio != null && _audio.IsOpen; }
+        }
+
+        private bool _audioGapHeuristics = true;
+        private static void AudioFlagLog(string s)
+        {
+            if (Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_DBG") == null) return;
+            try
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "audio-flag.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " " + s + "\r\n", Encoding.UTF8);
+            }
+            catch { }
+        }
+        public bool AudioGapHeuristics
+        {
+            get { return _audioGapHeuristics; }
+            set
+            {
+                _audioGapHeuristics = value;
+                AudioFlagLog("set gap=" + value + " audioNull=" + (_audio == null));
+                if (_audio != null) _audio.GapHeuristics = value;
+            }
+        }
+
+        public int AudioInputRate
+        {
+            get { return _audio == null ? 0 : _audio.InputRate; }
+        }
+
+        public string AudioStats()
+        {
+            if (_audio == null) return "n/a";
+            return "underrun=" + _audio.UnderrunFrames + " clicks=" + _audio.AudibleUnderruns + " dropped=" + _audio.DroppedSamples + " fades=" + _audio.FadeCount +
+                " ramps=" + _audio.RampCount + " gap=" + _audio.GapHeuristics;
+        }
+
+        public int AudioRate
+        {
+            get { return _audio == null ? 0 : _audio.OutputRate; }
+        }
+
+        public bool AudioDeviceLost
+        {
+            get { return _audio != null && _audio.DeviceLost; }
+        }
+
+        /// <summary>当前实际使用的输出设备名（用于“关于”和诊断）。</summary>
+        public string AudioOutputName
+        {
+            get { return _audio == null ? "" : _audio.DeviceName; }
+        }
+
+        /// <summary>设置里选择的设备名；空字符串表示系统默认设备。</summary>
+        public string AudioDeviceName = "";
+
+        public int AudioDeviceId
+        {
+            get { return AudioPlayer.FindDeviceId(AudioDeviceName); }
+        }
+
+        private float _volume = 1.0f;
+        private float _audioSpeed = 1.0f;
+
+        public float AudioVolume
+        {
+            get { return _volume; }
+            set
+            {
+                if (value < 0f) value = 0f;
+                if (value > 1f) value = 1f;
+                _volume = value;
+                if (_audio != null)
+                {
+                    _audio.Volume = value;
+                }
+            }
+        }
+
+        /// <summary>声音跟随游戏变速（变调）；1.0 为正常速度。</summary>
+        public float AudioSpeed
+        {
+            get { return _audioSpeed; }
+            set
+            {
+                if (value < 0.1f) value = 0.1f;
+                if (value > 2f) value = 2f;
+                _audioSpeed = value;
+                if (_audio != null)
+                {
+                    _audio.Speed = value;
+                }
+            }
+        }
+
+        public double AudioQueuedMs
+        {
+            get { return _audio == null ? 0 : _audio.QueuedMilliseconds; }
+        }
+
+        public double AudioBufferMs
+        {
+            get { return _audio == null ? 0 : _audio.BufferMilliseconds; }
+        }
+
+        public MemoryRegion[] MemoryRegions
+        {
+            get { return _memoryRegions.ToArray(); }
+        }
+
+        /// <summary>
+        /// 只读出核心的 library_name / library_version（用于“添加核心”时识别），
+        /// 不初始化核心、不注册回调、不碰视频。
+        /// </summary>
+        public static bool PeekSystemInfo(string corePath, out string name, out string version)
+        {
+            name = "";
+            version = "";
+            IntPtr handle = IntPtr.Zero;
+            try
+            {
+                handle = LoadLibrary(Path.GetFullPath(corePath));
+                if (handle == IntPtr.Zero) return false;
+                IntPtr fn = GetProcAddress(handle, "retro_get_system_info");
+                if (fn == IntPtr.Zero) return false;
+                GetSystemInfoFn getInfo = (GetSystemInfoFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(GetSystemInfoFn));
+                RetroSystemInfo info;
+                getInfo(out info);
+                name = PtrToStr(info.library_name);
+                version = PtrToStr(info.library_version);
+                return !string.IsNullOrEmpty(name);
+            }
+            catch { return false; }
+            finally
+            {
+                if (handle != IntPtr.Zero) FreeLibrary(handle);
+            }
+        }
+        public void Load(string corePath)
+        {
+            _corePath = Path.GetFullPath(corePath);
+            string dir = Path.GetDirectoryName(_corePath);
+            SetDllDirectory(dir);
+            _handle = LoadLibrary(_corePath);
+            if (_handle == IntPtr.Zero)
+            {
+                throw new Exception("加载核心失败：" + _corePath + "\r\n错误码：" + Marshal.GetLastWin32Error());
+            }
+
+            _setEnv = GetFn<SetEnvFn>("retro_set_environment");
+            _setVideo = GetFn<SetVideoFn>("retro_set_video_refresh");
+            _setAudioSample = GetFn<SetAudioSampleFn>("retro_set_audio_sample");
+            _setAudioBatch = GetFn<SetAudioBatchFn>("retro_set_audio_sample_batch");
+            _setInputPoll = GetFn<SetInputPollFn>("retro_set_input_poll");
+            _setInputState = GetFn<SetInputStateFn>("retro_set_input_state");
+            _init = GetFn<VoidFn>("retro_init");
+            _deinit = GetFn<VoidFn>("retro_deinit");
+            _getSystemInfo = GetFn<GetSystemInfoFn>("retro_get_system_info");
+            _getAvInfo = GetFn<GetAvInfoFn>("retro_get_system_av_info");
+            _loadGame = GetFn<LoadGameFn>("retro_load_game");
+            _loadGameSpecial = GetFn<LoadGameSpecialFn>("retro_load_game_special");
+            _unloadGame = GetFn<VoidFn>("retro_unload_game");
+            _run = GetFn<VoidFn>("retro_run");
+            _reset = GetFn<VoidFn>("retro_reset");
+            _serializeSize = GetFn<SizeFn>("retro_serialize_size");
+            _serialize = GetFn<SerializeFn>("retro_serialize");
+            _unserialize = GetFn<SerializeFn>("retro_unserialize");
+            _getMemoryData = GetFn<MemDataFn>("retro_get_memory_data");
+            _getMemorySize = GetFn<MemSizeFn>("retro_get_memory_size");
+            _setControllerPort = GetFn<SetControllerFn>("retro_set_controller_port_device");
+            // 联机泵是自制核心才有的导出；官方核心没有，保持为 null 即可。
+            IntPtr pumpPtr = GetProcAddress(_handle, "retro_netlink_pump");
+            if (pumpPtr != IntPtr.Zero)
+            {
+                _pumpLink = (PumpLinkFn)Marshal.GetDelegateForFunctionPointer(pumpPtr, typeof(PumpLinkFn));
+            }
+            IntPtr syncPtr = GetProcAddress(_handle, "retro_netlink_sync_frame");
+            if (syncPtr != IntPtr.Zero)
+            {
+                _syncFrame = (SyncFrameFn)Marshal.GetDelegateForFunctionPointer(syncPtr, typeof(SyncFrameFn));
+            }
+            IntPtr servicePtr = GetProcAddress(_handle, "retro_netlink_service");
+            if (servicePtr != IntPtr.Zero)
+            {
+                _serviceLink = (ServiceLinkFn)Marshal.GetDelegateForFunctionPointer(servicePtr, typeof(ServiceLinkFn));
+            }
+            // GB RTC 落盘前先把时钟写进核心的 RTC 块（自制核心导出；官方核心没有）。
+            IntPtr rtcPtr = GetProcAddress(_handle, "retro_rtc_flush");
+            if (rtcPtr != IntPtr.Zero)
+            {
+                _rtcFlush = (RtcFlushFn)Marshal.GetDelegateForFunctionPointer(rtcPtr, typeof(RtcFlushFn));
+            }
+        }
+
+        /// <summary>把 GB RTC 时钟写进内存 RTC 块；不支持的核心什么都不做。</summary>
+        public void FlushRtc()
+        {
+            /* 没有载入游戏时绝不能调：mGBA 的 retro_rtc_flush 会去访问 core 的 GB 对象，
+               空载时是空指针 —— 实测“空窗口 → 菜单打开 ROM”会在这里 0xC0000005 崩掉。 */
+            if (_rtcFlush != null && _loaded)
+            {
+                _rtcFlush();
+            }
+        }
+
+        /// <summary>
+        /// 等音频队列时调用：让核心处理一次链路收发，最多等 timeoutMs 毫秒。
+        /// 返回实际等掉的毫秒数（0 = 当前没有联机会话 / 不需要等），
+        /// 调用方应补睡剩余时间，否则会快进。
+        /// </summary>
+        public int PumpLink(int timeoutMs)
+        {
+            if (_pumpLink == null) return 0;
+            return _pumpLink(timeoutMs);
+        }
+
+        /// <summary>
+        /// 帧锁步：等对端也走到同一帧，最多等 timeoutMs 毫秒。没有联机时立即返回。
+        /// </summary>
+        public int SyncFrame(int frame, int timeoutMs)
+        {
+            if (_syncFrame == null) return 0;
+            return _syncFrame(frame, timeoutMs);
+        }
+
+        /// <summary>旧核心没有这个导出；没有时前端按原行为立刻开跑。</summary>
+        public bool CanServiceLink
+        {
+            get { return _serviceLink != null; }
+        }
+
+        /// <summary>
+        /// 只推进 TCP 连接/握手，不跑模拟帧；返回连接状态（4 = READY）。
+        /// </summary>
+        public int ServiceLink(int timeoutMs)
+        {
+            if (_serviceLink == null) return 0;
+            return _serviceLink(timeoutMs);
+        }
+
+        public void Init()
+        {
+            _getSystemInfo(out _systemInfo);
+            CoreName = PtrToStr(_systemInfo.library_name);
+            CoreVersion = PtrToStr(_systemInfo.library_version);
+
+            _envCb = new EnvCb(OnEnvironment);
+            _videoCb = new VideoCb(OnVideo);
+            _audioSampleCb = new AudioSampleCb(OnAudioSample);
+            _audioBatchCb = new AudioBatchCb(OnAudioBatch);
+            _inputPollCb = new InputPollCb(OnInputPoll);
+            _inputStateCb = new InputStateCb(OnInputState);
+
+            _setEnv(_envCb);
+            _setVideo(_videoCb);
+            _setAudioSample(_audioSampleCb);
+            _setAudioBatch(_audioBatchCb);
+            _setInputPoll(_inputPollCb);
+            _setInputState(_inputStateCb);
+
+            _init();
+        }
+
+        /// <summary>核心声明的 content 子系统（NDS 核心：NDS Rom + GBA Rom）。</summary>
+        public readonly System.Collections.Generic.List<SubsystemInfo> Subsystems =
+            new System.Collections.Generic.List<SubsystemInfo>();
+
+        private readonly System.Collections.Generic.List<IntPtr> _specialKeepAlive =
+            new System.Collections.Generic.List<IntPtr>();
+
+        private void ParseSubsystems(IntPtr data)
+        {
+            Subsystems.Clear();
+            if (data == IntPtr.Zero) return;
+
+            int size = Marshal.SizeOf(typeof(RetroSubsystemInfo));
+            for (int i = 0; i < 16; i++)
+            {
+                IntPtr p = new IntPtr(data.ToInt64() + (long)i * size);
+                RetroSubsystemInfo raw = (RetroSubsystemInfo)Marshal.PtrToStructure(p, typeof(RetroSubsystemInfo));
+                if (raw.ident == IntPtr.Zero && raw.desc == IntPtr.Zero) break;
+
+                SubsystemInfo s = new SubsystemInfo();
+                s.Desc = PtrToStr(raw.desc);
+                s.Ident = PtrToStr(raw.ident);
+                s.NumRoms = (int)raw.num_roms;
+                s.Extensions = "";
+                if (raw.roms != IntPtr.Zero && raw.num_roms > 0)
+                {
+                    RetroSubsystemRomInfo rom0 = (RetroSubsystemRomInfo)Marshal.PtrToStructure(
+                        raw.roms, typeof(RetroSubsystemRomInfo));
+                    s.Extensions = PtrToStr(rom0.extensions);
+                    s.NeedFullpath = rom0.need_fullpath;
+                }
+                Subsystems.Add(s);
+                SubsystemLog(s.Desc + " | ident=" + s.Ident + " | roms=" + s.NumRoms +
+                    " | ext=" + s.Extensions + " | fullpath=" + s.NeedFullpath);
+            }
+        }
+
+        private static void SubsystemLog(string line)
+        {
+            if (Environment.GetEnvironmentVariable("RETROTOOL_SUBSYS_LOG") != "1") return;
+            try
+            {
+                string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "subsystem.log");
+                Directory.CreateDirectory(Path.GetDirectoryName(log));
+                File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + "\r\n", Encoding.UTF8);
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>
+        /// 多内容加载（NDS + Slot-2 GBA 卡）。gameType 用核心在 SET_SUBSYSTEM_INFO 里给的 ident
+        /// 对应的编号（= 数组下标），paths 的顺序就是子系统 rom 的顺序。
+        /// </summary>
+        public bool LoadGameSpecial(int gameType, string[] paths)
+        {
+            _memoryRegions.Clear();
+            if (paths == null || paths.Length == 0) return false;
+
+            byte[] first = File.ReadAllBytes(paths[0]);
+            RomSize = first.Length;
+            RomHash = StateSlotFile.HashBytes(first);
+
+            int n = paths.Length;
+            int structSize = Marshal.SizeOf(typeof(RetroGameInfo));
+            IntPtr array = Marshal.AllocHGlobal(structSize * n);
+            try
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    byte[] rom = i == 0 ? first : File.ReadAllBytes(paths[i]);
+                    IntPtr pathPtr = StringToHGlobalUtf8(paths[i]);
+                    IntPtr dataPtr = Marshal.AllocHGlobal(rom.Length);
+                    Marshal.Copy(rom, 0, dataPtr, rom.Length);
+                    _specialKeepAlive.Add(pathPtr);
+                    _specialKeepAlive.Add(dataPtr);
+
+                    RetroGameInfo info = new RetroGameInfo();
+                    info.path = pathPtr;
+                    info.data = dataPtr;
+                    info.size = new UIntPtr((uint)rom.Length);
+                    info.meta = IntPtr.Zero;
+                    if (_systemInfo.need_fullpath)
+                    {
+                        info.data = IntPtr.Zero;
+                        info.size = UIntPtr.Zero;
+                    }
+                    Marshal.StructureToPtr(info, new IntPtr(array.ToInt64() + (long)i * structSize), false);
+                }
+
+                bool ok = _loadGameSpecial((uint)gameType, array, new UIntPtr((uint)n));
+                if (!ok) return false;
+                return AfterLoad();
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(array);
+            }
+        }
+
+        public bool LoadGame(string romPath)
+        {
+            _memoryRegions.Clear();
+
+            byte[] rom = File.ReadAllBytes(romPath);
+            RomSize = rom.Length;
+            RomHash = StateSlotFile.HashBytes(rom);
+            _gamePathPtr = StringToHGlobalUtf8(romPath);
+            _gameDataPtr = Marshal.AllocHGlobal(rom.Length);
+            Marshal.Copy(rom, 0, _gameDataPtr, rom.Length);
+
+            RetroGameInfo info = new RetroGameInfo();
+            info.path = _gamePathPtr;
+            info.data = _gameDataPtr;
+            info.size = new UIntPtr((uint)rom.Length);
+            info.meta = IntPtr.Zero;
+
+            if (_systemInfo.need_fullpath)
+            {
+                info.data = IntPtr.Zero;
+                info.size = UIntPtr.Zero;
+            }
+
+            bool ok = _loadGame(ref info);
+            if (!ok)
+            {
+                return false;
+            }
+
+            return AfterLoad();
+        }
+
+        /// <summary>
+        /// 空内容启动：只跑 BIOS。单卡 multiboot 的子机就是“空卡开机”，
+        /// BIOS 会停在联机下载等待，等母机把程序传过来。要求核心支持
+        /// 无内容启动（netlink 核心 2026-10-31 起支持；旧核心会返回 false）。
+        /// </summary>
+        public bool LoadNoGame()
+        {
+            _memoryRegions.Clear();
+            RomSize = 0;
+            RomHash = string.Empty;
+            _gamePathPtr = IntPtr.Zero;
+            _gameDataPtr = IntPtr.Zero;
+
+            RetroGameInfo info = new RetroGameInfo();
+            info.path = IntPtr.Zero;
+            info.data = IntPtr.Zero;
+            info.size = UIntPtr.Zero;
+            info.meta = IntPtr.Zero;
+
+            if (!_loadGame(ref info))
+            {
+                return false;
+            }
+
+            return AfterLoad();
+        }
+
+        private bool AfterLoad()
+        {
+            _loaded = true;
+            _setControllerPort(0, DEVICE_JOYPAD);
+            _getAvInfo(out _av);
+
+            if (UseAudio)
+            {
+                if (_audio != null && _audio.IsOpen)
+                {
+                    // 复用已打开的设备：只清缓冲+淡入。每次换 ROM 都关流/开流会
+                    // 让设备唤醒、并把上一局波形截断，听感就是一声“啪”。
+                    _audio.Flush();
+                    _audio.Volume = _volume;
+                    _audio.Speed = _audioSpeed;
+                }
+                else
+                {
+                    if (_audio != null)
+                    {
+                        _audio.Close();
+                        _audio = null;
+                    }
+
+                    _audio = new AudioPlayer();
+                    _audio.GapHeuristics = _audioGapHeuristics;
+                    if (!_audio.Open((int)_av.timing.sample_rate, AudioDeviceId))
+                    {
+                        _audio = null;
+                    }
+                    else
+                    {
+                        _audio.Volume = _volume;
+                        _audio.Speed = _audioSpeed;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 关闭并用当前 AudioDeviceName / AudioVolume 重新打开音频。
+        /// 调用方必须持有模拟锁（与 retro_run 互斥），避免送数据和关闭并发。
+        /// </summary>
+        public bool ReopenAudio()
+        {
+            if (_audio != null)
+            {
+                _audio.Close();
+                _audio = null;
+            }
+
+            if (!_loaded || !UseAudio) return false;
+
+            AudioPlayer player = new AudioPlayer();
+            player.GapHeuristics = _audioGapHeuristics;
+            AudioFlagLog("create player gap=" + _audioGapHeuristics);
+            if (!player.Open((int)_av.timing.sample_rate, AudioDeviceId))
+            {
+                return false;
+            }
+
+            player.Volume = _volume;
+            player.Speed = _audioSpeed;
+            _audio = player;
+            return true;
+        }
+
+        /// <summary>已经跑过的帧数（诊断用：前端排帧 vs 核心实际帧）。</summary>
+        public long FrameCount;
+
+        /// <summary>每跑完一帧在渲染线程上回调（前端用它触发重绘）。</summary>
+        public Action FrameDone;
+
+        /// <summary>诊断：相邻两帧的最大间隔（ms）与“>40ms 的长间隔”次数。</summary>
+        public double MaxRunGapMs;
+        public long LongRunGaps;
+        public long RunGapTiny;    // <5ms：连发
+        public long RunGapMid;     // 5~25ms：正常
+        public long RunGapLong;    // 25~40ms：憋帧
+        public double MaxFrameMs;  // 单帧核心耗时峰值
+        public long SlowFrames;    // 单帧核心耗时 >20ms 的次数
+        private long _lastRunAt;
+
+        public void Run()
+        {
+            if (_loaded)
+            {
+                EnsureHwRender();
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (_lastRunAt != 0)
+                {
+                    double gap = (now - _lastRunAt) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    if (gap > MaxRunGapMs) MaxRunGapMs = gap;
+                    if (gap > 40.0) LongRunGaps++;
+                    if (gap < 5.0) RunGapTiny++;
+                    else if (gap < 25.0) RunGapMid++;
+                    else RunGapLong++;
+                }
+                _lastRunAt = now;
+
+                long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                _run();
+                FrameCount++;
+
+                double frameMs = (System.Diagnostics.Stopwatch.GetTimestamp() - frameStart) * 1000.0 /
+                    System.Diagnostics.Stopwatch.Frequency;
+                if (frameMs > MaxFrameMs) MaxFrameMs = frameMs;
+                if (frameMs > 20.0) SlowFrames++;
+
+                Action done = FrameDone;
+                if (done != null) done();
+            }
+        }
+
+        /// <summary>
+        /// 核心要求硬件渲染时，必须在“调用 retro_run 的线程”上建 GL 上下文并 make current，
+        /// 然后调核心的 context_reset；晚一步核心就会报 “Failed to set HW renderer”。
+        /// </summary>
+        private void EnsureHwRender()
+        {
+            if (!_hwRequested || _glHost != null) return;
+
+            GlHost host = new GlHost();
+            int major = _hwVersionMajor >= 3 ? _hwVersionMajor : 3;
+            int minor = _hwVersionMajor >= 3 ? _hwVersionMinor : 3;
+            if (!host.Create(major, minor))
+            {
+                try { host.Dispose(); } catch { }
+                _glHost = null;
+                _hwFailed = true;
+                return;
+            }
+            _glHost = host;
+            host.MakeCurrent();
+            if (_hwContextReset != IntPtr.Zero)
+            {
+                HwResetFn reset = (HwResetFn)Marshal.GetDelegateForFunctionPointer(_hwContextReset, typeof(HwResetFn));
+                reset();
+            }
+        }
+
+        private bool _hwFailed;
+
+        public void UnloadGame()
+        {
+            FlushSamples();
+
+            if (_audio != null)
+            {
+                // 不关设备：换 ROM 时只清缓冲，避免关流/开流的爆音。
+                _audio.Flush();
+            }
+
+            if (_loaded)
+            {
+                _unloadGame();
+                _loaded = false;
+            }
+            _memoryRegions.Clear();
+            RomHash = "";
+            RomSize = 0;
+
+            if (_gamePathPtr != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(_gamePathPtr);
+                _gamePathPtr = IntPtr.Zero;
+            }
+            if (_gameDataPtr != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(_gameDataPtr);
+                _gameDataPtr = IntPtr.Zero;
+            }
+        }
+
+        public void Reset()
+        {
+            if (_loaded)
+            {
+                _reset();
+            }
+        }
+
+        public byte[] Serialize()
+        {
+            if (!_loaded) return null;
+            UIntPtr size = _serializeSize();
+            long n = (long)size.ToUInt64();
+            if (n <= 0) return null;
+
+            IntPtr buf = Marshal.AllocHGlobal((int)n);
+            try
+            {
+                if (!_serialize(buf, size)) return null;
+                byte[] data = new byte[n];
+                Marshal.Copy(buf, data, 0, data.Length);
+                return data;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+
+        /// <summary>核心 serialize 一份状态需要多少字节（melonDS 约 6.5 MB）。0 = 核心没报。</summary>
+        public long SerializeSize
+        {
+            get
+            {
+                if (_serializeSize == null) return 0;
+                return (long)_serializeSize().ToUInt64();
+            }
+        }
+
+        public bool Unserialize(byte[] data)
+        {
+            if (!_loaded || data == null) return false;
+            IntPtr buf = Marshal.AllocHGlobal(data.Length);
+            try
+            {
+                Marshal.Copy(data, 0, buf, data.Length);
+                return _unserialize(buf, new UIntPtr((uint)data.Length));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+
+        public IntPtr GetMemoryData(uint id)
+        {
+            /* 空载时绝不能问核心要内存：mGBA 的 retro_get_memory_size 在没 load_game 时
+               会空指针访问（实测 0xC0000005，WER 报 mgba_libretro.dll）。 */
+            if (!_loaded) return IntPtr.Zero;
+            return _getMemoryData(id);
+        }
+
+        public long GetMemorySize(uint id)
+        {
+            if (!_loaded) return 0;
+            return (long)_getMemorySize(id).ToUInt64();
+        }
+
+        public IntPtr GetSaveRam()
+        {
+            return GetMemoryData(MEMORY_SAVE_RAM);
+        }
+
+        public long GetSaveRamSize()
+        {
+            return GetMemorySize(MEMORY_SAVE_RAM);
+        }
+
+        /// <summary>GB MBC3+RTC 卡（宝可梦金/银/水晶等）的时钟数据；其他卡返回 0。</summary>
+        public IntPtr GetRtcData()
+        {
+            return GetMemoryData(MEMORY_RTC);
+        }
+
+        public long GetRtcSize()
+        {
+            return GetMemorySize(MEMORY_RTC);
+        }
+
+        /// <summary>
+        /// 存档目录（核心通过 GET_SAVE_DIRECTORY 拿）。melonDS 自己按“ROM 名.sav”写盘，
+        /// 所以 NDS 可以在 LoadGame 之前指到 saves\Native\NDS\<游戏>\ 里。
+        /// 传 null 恢复默认（saves\Native）。
+        /// </summary>
+        public string SaveDirectory
+        {
+            get { return _saveDir; }
+            set
+            {
+                _saveDir = string.IsNullOrEmpty(value) ? _defaultSaveDir : value;
+                Directory.CreateDirectory(_saveDir);
+            }
+        }
+
+        public void SetButton(int id, bool down)
+        {
+            if (id >= 0 && id < _buttons.Length)
+            {
+                _buttons[id] = down;
+            }
+        }
+
+        public bool GetButton(int id)
+        {
+            if (id >= 0 && id < _buttons.Length)
+            {
+                return _buttons[id];
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 设置 libretro 核心选项；核心通过 RETRO_ENVIRONMENT_GET_VARIABLE 读取。
+        /// 必须在 retro_load_game 之前设置才生效（核心一般在初始化时读取一次）。
+        /// </summary>
+        public void SetCoreOption(string key, string value)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            if (value == null)
+            {
+                _coreOptions.Remove(key);
+            }
+            else
+            {
+                _coreOptions[key] = value;
+            }
+        }
+
+        public void ClearCoreOptions()
+        {
+            _coreOptions.Clear();
+        }
+
+        private T GetFn<T>(string name) where T : class
+        {
+            IntPtr p = GetProcAddress(_handle, name);
+            if (p == IntPtr.Zero)
+            {
+                throw new Exception("核心缺少导出函数：" + name);
+            }
+            return (T)(object)Marshal.GetDelegateForFunctionPointer(p, typeof(T));
+        }
+
+        private static string PtrToStr(IntPtr p)
+        {
+            if (p == IntPtr.Zero) return "";
+            return Marshal.PtrToStringAnsi(p);
+        }
+
+        /// <summary>读取核心给的 UTF-8 字符串（.NET Framework 没有 PtrToStringUTF8）。</summary>
+        private static string PtrToUtf8(IntPtr p)
+        {
+            if (p == IntPtr.Zero) return "";
+
+            int len = 0;
+            while (Marshal.ReadByte(p, len) != 0)
+            {
+                len++;
+                if (len > 4096) break;
+            }
+            if (len == 0) return "";
+
+            byte[] buf = new byte[len];
+            Marshal.Copy(p, buf, 0, len);
+            return Encoding.UTF8.GetString(buf);
+        }
+
+        // RETRO_ENVIRONMENT_SET_MESSAGE: struct retro_message { const char* msg; unsigned frames; }
+        private void ReadCoreMessage(IntPtr data)
+        {
+            if (data == IntPtr.Zero) return;
+
+            string text = PtrToUtf8(Marshal.ReadIntPtr(data));
+            if (text.Length == 0) return;
+
+            Action<string> handler = CoreMessage;
+            if (handler != null)
+            {
+                handler(text);
+            }
+        }
+
+        private readonly bool _envLog =
+            Environment.GetEnvironmentVariable("RETROTOOL_ENV_LOG") == "1";
+
+        private bool OnEnvironment(uint cmd, IntPtr data)
+        {
+            if (_envLog)
+            {
+                try
+                {
+                    string p = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "env.log");
+                    Directory.CreateDirectory(Path.GetDirectoryName(p));
+                    File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff") + " cmd=" + cmd +
+                        " (0x" + cmd.ToString("X") + ")\r\n", Encoding.UTF8);
+                }
+                catch
+                {
+                }
+            }
+            uint c = cmd & 0xFFFF;
+
+            switch (c)
+            {
+                case 1: // SET_ROTATION
+                    return true;
+                case 2: // GET_OVERSCAN
+                    return false;
+                case 3: // GET_CAN_DUPE
+                    Marshal.WriteByte(data, 1);
+                    return true;
+                case 6: // SET_MESSAGE
+                    ReadCoreMessage(data);
+                    return true;
+                case 7: // SHUTDOWN
+                    return true;
+                case 8: // SET_PERFORMANCE_LEVEL
+                    return true;
+                case 9: // GET_SYSTEM_DIRECTORY
+                    return WriteStringPtr(data, _systemDir);
+                case 10: // SET_PIXEL_FORMAT
+                    _pixelFormat = (RetroPixelFormat)Marshal.ReadInt32(data);
+                    return true;
+                case 11: // SET_INPUT_DESCRIPTORS
+                    return true;
+                case 13: // SET_DISK_CONTROL_INTERFACE
+                    return false;
+                case 14: // SET_HW_RENDER：核心要硬件渲染（Citra/Azahar/Panda3DS）
+                    if (data == IntPtr.Zero) return false;
+                    _hwRequested = true;
+                    _hwContextType = Marshal.ReadInt32(data, 0);
+                    /* 约定：context_reset 由“核心”填（前端在上下文就绪后调用）；
+                       get_current_framebuffer / get_proc_address 由“前端”填（核心调用）。 */
+                    _hwContextReset = Marshal.ReadIntPtr(data, 8);
+                    _hwDepth = Marshal.ReadByte(data, 32) != 0;
+                    _hwStencil = Marshal.ReadByte(data, 33) != 0;
+                    _hwVersionMajor = Marshal.ReadInt32(data, 36);
+                    _hwVersionMinor = Marshal.ReadInt32(data, 40);
+                    if (_hwVersionMajor < 3) { _hwVersionMajor = 3; _hwVersionMinor = 3; }
+
+                    _hwGetFboCb = HwGetFramebuffer;
+                    _hwProcCb = HwGetProcAddress;
+                    Marshal.WriteIntPtr(data, 16, Marshal.GetFunctionPointerForDelegate(_hwGetFboCb));
+                    Marshal.WriteIntPtr(data, 24, Marshal.GetFunctionPointerForDelegate(_hwProcCb));
+                    return true;
+                case 15: // GET_VARIABLE
+                    return WriteCoreVariable(data);
+                case 16: // SET_VARIABLES
+                    return true;
+                case 17: // GET_VARIABLE_UPDATE
+                    Marshal.WriteByte(data, 0);
+                    return true;
+                case 18: // SET_SUPPORT_NO_GAME
+                    return true;
+                case 19: // GET_LIBRETRO_PATH
+                    return WriteStringPtr(data, _corePath);
+                case 27: // GET_LOG_INTERFACE
+                    return false;
+                case 31: // GET_SAVE_DIRECTORY
+                    if (Environment.GetEnvironmentVariable("RETROTOOL_SAVEDIR_LOG") == "1")
+                    {
+                        try
+                        {
+                            string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "savedir.log");
+                            Directory.CreateDirectory(Path.GetDirectoryName(log));
+                            File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss.fff") + " " + _saveDir + "\r\n", Encoding.UTF8);
+                        }
+                        catch
+                        {
+                        }
+                    }
+                    return WriteStringPtr(data, _saveDir);
+                case 32: // SET_SYSTEM_AV_INFO
+                    _av = (RetroSystemAvInfo)Marshal.PtrToStructure(data, typeof(RetroSystemAvInfo));
+                    return true;
+
+                case 33: // SET_PROC_ADDRESS_CALLBACK
+                    return false;
+                case 34: // SET_SUBSYSTEM_INFO
+                    ParseSubsystems(data);
+                    return true;
+                case 35: // SET_CONTROLLER_INFO
+                    return true;
+                case 36: // SET_MEMORY_MAPS
+                    ParseMemoryMap(data);
+                    return true;
+                case 37: // SET_GEOMETRY
+                    _av.geometry = (RetroGameGeometry)Marshal.PtrToStructure(data, typeof(RetroGameGeometry));
+                    return true;
+                case 38: // GET_USERNAME
+                    return false;
+                case 39: // GET_LANGUAGE
+                    Marshal.WriteInt32(data, 0);
+                    return true;
+                case 44: // SET_SERIALIZATION_QUIRKS
+                    return true;
+                case 51: // GET_INPUT_BITMASKS
+                    return false;
+                case 52: // GET_CORE_OPTIONS_VERSION
+                    Marshal.WriteInt32(data, 0);
+                    return true;
+                case 53: // SET_CORE_OPTIONS
+                    return true;
+                case 54: // SET_CORE_OPTIONS_INTL
+                    return true;
+                case 55: // SET_CORE_OPTIONS_DISPLAY
+                    return true;
+                case 56: // GET_PREFERRED_HW_RENDER：我们只提供 OpenGL Core（3）
+                    if (data != IntPtr.Zero) Marshal.WriteInt32(data, 3);
+                    return true;
+                case 57: // GET_DISK_CONTROL_INTERFACE_VERSION
+                    return false;
+                case 67: // SET_CORE_OPTIONS_V2
+                    return true;
+                case 68: // SET_CORE_OPTIONS_V2_INTL
+                    return true;
+                case 69: // SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK
+                    return true;
+                case 25:
+                case 65561: // GET_SENSOR_INTERFACE（6 轴：加速度计 + 陀螺仪）
+                    if (data == IntPtr.Zero) return false;
+                    if (_sensorSetStateCb == null)
+                    {
+                        _sensorSetStateCb = new SensorSetStateCb(SensorSetState);
+                        _sensorGetInputCb = new SensorGetInputCb(SensorGetInput);
+                    }
+                    {
+                        RetroSensorInterface iface = new RetroSensorInterface();
+                        iface.set_state = Marshal.GetFunctionPointerForDelegate(_sensorSetStateCb);
+                        iface.get_input = Marshal.GetFunctionPointerForDelegate(_sensorGetInputCb);
+                        Marshal.StructureToPtr(iface, data, false);
+                    }
+                    return true;
+
+                case 26:
+                case 65562: // GET_CAMERA_INTERFACE（核心填好回调，前端给它喂图片帧）
+                    if (data == IntPtr.Zero) return false;
+                    try { StartCameraPump(data); } catch { }
+                    return true;
+
+                case 75:
+                case 65565: // GET_MICROPHONE_INTERFACE
+                    if (data == IntPtr.Zero) return false;
+                    if (_micOpenCb == null)
+                    {
+                        _micOpenCb = new MicOpenCb(MicOpen);
+                        _micCloseCb = new MicCloseCb(MicClose);
+                        _micGetParamsCb = new MicGetParamsCb(MicGetParams);
+                        _micSetStateCb = new MicSetStateCb(MicSetState);
+                        _micGetStateCb = new MicGetStateCb(MicGetState);
+                        _micReadCb = new MicReadCb(MicRead);
+                    }
+                    {
+                        RetroMicrophoneInterface iface = new RetroMicrophoneInterface();
+                        iface.version = 1;
+                        iface.open_mic = Marshal.GetFunctionPointerForDelegate(_micOpenCb);
+                        iface.close_mic = Marshal.GetFunctionPointerForDelegate(_micCloseCb);
+                        iface.get_params = Marshal.GetFunctionPointerForDelegate(_micGetParamsCb);
+                        iface.set_state = Marshal.GetFunctionPointerForDelegate(_micSetStateCb);
+                        iface.get_state = Marshal.GetFunctionPointerForDelegate(_micGetStateCb);
+                        iface.read_mic = Marshal.GetFunctionPointerForDelegate(_micReadCb);
+                        Marshal.StructureToPtr(iface, data, false);
+                    }
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        private void ParseMemoryMap(IntPtr data)
+        {
+            _memoryRegions.Clear();
+
+            IntPtr descPtr = Marshal.ReadIntPtr(data, 0);
+            int count = Marshal.ReadInt32(data, IntPtr.Size);
+            if (descPtr == IntPtr.Zero || count <= 0) return;
+
+            int size = Marshal.SizeOf(typeof(RetroMemoryDescriptor));
+            List<uint> seen = new List<uint>();
+
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr p = new IntPtr((long)descPtr + (long)i * size);
+                RetroMemoryDescriptor d = (RetroMemoryDescriptor)Marshal.PtrToStructure(p, typeof(RetroMemoryDescriptor));
+
+                if (d.ptr == IntPtr.Zero || d.len == UIntPtr.Zero) continue;
+
+                uint addr = (uint)d.start.ToUInt64();
+                int len = (int)d.len.ToUInt64();
+                if (len <= 0) continue;
+                if (seen.Contains(addr)) continue;
+                seen.Add(addr);
+
+                IntPtr ptr = d.ptr;
+                long offset = (long)d.offset.ToUInt64();
+                if (offset > 0 && offset < len)
+                {
+                    ptr = new IntPtr((long)ptr + offset);
+                    len -= (int)offset;
+                }
+
+                MemoryRegion r = new MemoryRegion();
+                r.Name = RegionName(addr);
+                r.Address = addr;
+                r.Pointer = ptr;
+                r.Length = len;
+                _memoryRegions.Add(r);
+            }
+        }
+
+        private string RegionName(uint addr)
+        {
+            return Platforms.RegionName(Platform, addr);
+        }
+
+        private bool WriteStringPtr(IntPtr data, string value)
+        {
+            if (value == null) return false;
+            IntPtr p = StringToHGlobalUtf8(value);
+            _envStrings.Add(p);
+            Marshal.WriteIntPtr(data, p);
+            return true;
+        }
+
+        /// <summary>
+        /// 把字符串写进非托管内存，按 UTF-8 编码。libretro 约定所有传给核心的 char* 都是 UTF-8。
+        /// 用 StringToHGlobalAnsi 会按系统 ANSI 码页（本机 936/GBK）编码：核心拿 GBK 字节去
+        /// fopen 含中文的存档目录/文件名时会失败，而且失败是静默的（melonDS 的 SRAM 落盘
+        /// 只在 fopen 成功时打印）。2026-11-26 实测：英文存档目录能写 .sav，中文目录一个字节都不写。
+        /// </summary>
+        private static IntPtr StringToHGlobalUtf8(string value)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(value ?? "");
+            IntPtr p = Marshal.AllocHGlobal(bytes.Length + 1);
+            Marshal.Copy(bytes, 0, p, bytes.Length);
+            Marshal.WriteByte(p, bytes.Length, 0);
+            return p;
+        }
+
+        // retro_variable { const char* key; const char* value; }
+        private bool WriteCoreVariable(IntPtr data)
+        {
+            if (data == IntPtr.Zero) return false;
+            string key = PtrToStr(Marshal.ReadIntPtr(data));
+            string value;
+            if (key.Length == 0 || !_coreOptions.TryGetValue(key, out value) || value == null)
+            {
+                return false;
+            }
+            /* libretro 核心选项按 UTF-8 传（核心用 strcmp 比较，例如 GB 调色板名里的 ↑↓←→）。
+               StringToHGlobalAnsi 会按系统 ANSI 码页（本机 936/GBK）编码，对不上核心里的
+               UTF-8 字符串，核心就会静默忽略这个选项。 */
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            IntPtr p = Marshal.AllocHGlobal(bytes.Length + 1);
+            Marshal.Copy(bytes, 0, p, bytes.Length);
+            Marshal.WriteByte(p, bytes.Length, 0);
+            _envStrings.Add(p);
+            Marshal.WriteIntPtr(data, IntPtr.Size, p);
+            return true;
+        }
+
+        private void OnVideo(IntPtr data, uint width, uint height, UIntPtr pitch)
+        {
+            if (_hwRequested)
+            {
+                if (data == IntPtr.Zero) { FrameReady = true; return; }
+                OnVideoHw(data, width, height);
+                return;
+            }
+
+            if (data == IntPtr.Zero)
+            {
+                FrameReady = true;
+                return;
+            }
+
+            int w = (int)width;
+            int h = (int)height;
+            int p = (int)pitch.ToUInt64();
+            if (w <= 0 || h <= 0) return;
+
+            lock (FrameLock)
+            {
+                try
+                {
+                EnsureFrame(w, h);
+                BitmapData bd = _frame.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                try
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        IntPtr src = new IntPtr((long)data + (long)y * p);
+                        IntPtr dst = new IntPtr((long)bd.Scan0 + (long)y * bd.Stride);
+
+                        if (_pixelFormat == RetroPixelFormat.XRGB8888)
+                        {
+                            Marshal.Copy(src, _tmp, 0, w * 4);
+                            Marshal.Copy(_tmp, 0, dst, w * 4);
+                        }
+                        else if (_pixelFormat == RetroPixelFormat.RGB565)
+                        {
+                            Marshal.Copy(src, _tmp, 0, w * 2);
+                            int si = 0;
+                            int di = 0;
+                            for (int x = 0; x < w; x++)
+                            {
+                                int v = _tmp[si] | (_tmp[si + 1] << 8);
+                                _out[di] = (byte)((v & 0x1F) * 255 / 31);
+                                _out[di + 1] = (byte)(((v >> 5) & 0x3F) * 255 / 63);
+                                _out[di + 2] = (byte)(((v >> 11) & 0x1F) * 255 / 31);
+                                _out[di + 3] = 255;
+                                si += 2;
+                                di += 4;
+                            }
+                            Marshal.Copy(_out, 0, dst, w * 4);
+                        }
+                        else
+                        {
+                            Marshal.Copy(src, _tmp, 0, w * 2);
+                            int si = 0;
+                            int di = 0;
+                            for (int x = 0; x < w; x++)
+                            {
+                                int v = _tmp[si] | (_tmp[si + 1] << 8);
+                                _out[di] = (byte)((v & 0x1F) * 255 / 31);
+                                _out[di + 1] = (byte)(((v >> 5) & 0x1F) * 255 / 31);
+                                _out[di + 2] = (byte)(((v >> 10) & 0x1F) * 255 / 31);
+                                _out[di + 3] = 255;
+                                si += 2;
+                                di += 4;
+                            }
+                            Marshal.Copy(_out, 0, dst, w * 4);
+                        }
+                    }
+                }
+                finally
+                {
+                    _frame.UnlockBits(bd);
+                }
+                }
+                catch (InvalidOperationException)
+                {
+                    /* 有窗口正在用这张 Bitmap（GDI+ 忙）：这帧不画，下帧再来。 */
+                    return;
+                }
+            }
+
+            FrameReady = true;
+        }
+
+        /// <summary>硬件渲染帧：核心画进我们的 FBO（data 就是 FBO id），这里读回来转成 Bitmap。</summary>
+        private void OnVideoHw(IntPtr fbo, uint width, uint height)
+        {
+            int w = (int)width;
+            int h = (int)height;
+            if (w <= 0 || h <= 0 || _glHost == null) return;
+
+            int need = w * h * 4;
+            if (_hwPixels == null || _hwPixels.Length < need) _hwPixels = new byte[need];
+
+            IntPtr buf = Marshal.AllocHGlobal(need);
+            try
+            {
+                _glHost.BindFramebuffer(fbo);
+                _glHost.ReadPixels(w, h, buf);
+                Marshal.Copy(buf, _hwPixels, 0, need);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+
+            lock (FrameLock)
+            {
+                try
+                {
+                EnsureFrame(w, h);
+                BitmapData bd = _frame.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly,
+                    PixelFormat.Format32bppRgb);
+                try
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        int srcRow = (h - 1 - y) * w * 4;   // GL 原点在左下，行序要翻
+                        IntPtr dst = new IntPtr((long)bd.Scan0 + (long)y * bd.Stride);
+                        for (int x = 0; x < w; x++)
+                        {
+                            int s = srcRow + x * 4;
+                            int d = x * 4;
+                            _out[d] = _hwPixels[s + 2];      // B
+                            _out[d + 1] = _hwPixels[s + 1];  // G
+                            _out[d + 2] = _hwPixels[s];      // R
+                            _out[d + 3] = 255;
+                        }
+                        Marshal.Copy(_out, 0, dst, w * 4);
+                    }
+                }
+                finally
+                {
+                    _frame.UnlockBits(bd);
+                }
+                }
+                catch (InvalidOperationException)
+                {
+                    /* 有窗口正在用这张 Bitmap（GDI+ 忙）：这帧不画，下帧再来。 */
+                    return;
+                }
+            }
+
+            FrameReady = true;
+        }
+
+        private int _frameW;
+        private int _frameH;
+
+        private void EnsureFrame(int w, int h)
+        {
+            /* 不读 _frame.Width/Height：那张 Bitmap 可能正被另一个窗口绘图中，
+               GDI+ 会抛 “对象当前正在其他地方使用”。尺寸用缓存值判断。 */
+            if (_frame != null && _frameW == w && _frameH == h)
+            {
+                return;
+            }
+
+            if (_frame != null)
+            {
+                _frame.Dispose();
+                _frame = null;
+            }
+
+            _frame = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+            _frameW = w;
+            _frameH = h;
+            _tmp = new byte[w * 4];
+            _out = new byte[w * 4];
+        }
+
+        private void OnAudioSample(short left, short right)
+        {
+            if (_audio == null || MuteAudio) return;
+
+            _sampleBuf[_sampleCount * 2] = left;
+            _sampleBuf[_sampleCount * 2 + 1] = right;
+            _sampleCount++;
+
+            if (_sampleCount >= 512)
+            {
+                FlushSamples();
+            }
+        }
+
+        private void FlushSamples()
+        {
+            if (_sampleCount > 0 && _audio != null)
+            {
+                _audio.Write(_sampleBuf, _sampleCount);
+            }
+            _sampleCount = 0;
+        }
+
+        private UIntPtr OnAudioBatch(IntPtr data, UIntPtr frames)
+        {
+            if (MuteAudio) return frames;
+
+            int n = (int)frames.ToUInt64();
+            if (n > 0 && _audio != null)
+            {
+                if (_sampleCount > 0)
+                {
+                    FlushSamples();
+                }
+                TapAudioBatch(data, n);
+                DumpAudioBatch(data, n);
+                _audio.Write(data, n);
+            }
+            return frames;
+        }
+
+        /// <summary>
+        /// 诊断：RETROTOOL_AUDIO_TAP=1 时把前 12 个音频批次的开头样本写到
+        /// notes\audio-tap-&lt;pid&gt;.txt，用来判断爆音是核心给的数据还是播放层引入的。
+        /// </summary>
+        private System.IO.FileStream _audioDump;
+        private long _audioDumpBytes;
+
+        /// <summary>RETROTOOL_AUDIO_DUMP=&lt;path&gt;：把核心音频原样落到 16bit 立体声裸 PCM（诊断用）。</summary>
+        private void DumpAudioBatch(IntPtr data, int frames)
+        {
+            string path = Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_DUMP");
+            if (string.IsNullOrEmpty(path) || frames <= 0) return;
+            try
+            {
+                if (_audioDump == null)
+                {
+                    _audioDump = new System.IO.FileStream(path, System.IO.FileMode.Create,
+                        System.IO.FileAccess.Write, System.IO.FileShare.Read);
+                }
+                int bytes = frames * 4;
+                byte[] buf = new byte[bytes];
+                Marshal.Copy(data, buf, 0, bytes);
+                _audioDump.Write(buf, 0, bytes);
+                _audioDumpBytes += bytes;
+            }
+            catch
+            {
+            }
+        }
+
+        private void TapAudioBatch(IntPtr data, int frames)
+        {
+            if (_audioTapBatches >= 12) return;
+            if (Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_TAP") == null) return;
+            ++_audioTapBatches;
+
+            int count = Math.Min(frames * 2, 512);
+            short[] tmp = new short[count];
+            Marshal.Copy(data, tmp, 0, count);
+
+            int firstNonZero = -1;
+            int peak = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int a = Math.Abs((int)tmp[i]);
+                if (a > peak) peak = a;
+                if (firstNonZero < 0 && a > 0) firstNonZero = i;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append("batch=").Append(_audioTapBatches).Append(" frames=").Append(frames)
+              .Append(" firstNonZero=").Append(firstNonZero).Append(" peak=").Append(peak)
+              .Append(" head=");
+            int head = Math.Min(count, 16);
+            for (int i = 0; i < head; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(tmp[i]);
+            }
+            sb.Append('\n');
+
+            try
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "audio-tap-" +
+                    System.Diagnostics.Process.GetCurrentProcess().Id + ".txt"), sb.ToString());
+            }
+            catch
+            {
+            }
+        }
+
+        private void OnInputPoll()
+        {
+        }
+
+        private short OnInputState(uint port, uint device, uint index, uint id)
+        {
+            if (port != 0) return 0;
+            if (device == DEVICE_JOYPAD && id < _buttons.Length && _buttons[id])
+            {
+                return 1;
+            }
+            /* 触摸（NDS/DS 核心）：libretro 指针坐标是 -32767..32767，
+               id 0/1 = X/Y，2 = 按下。melonDS 会把指针映射到下屏。 */
+            if (device == DEVICE_POINTER)
+            {
+                if (id == 0) return _pointerX;
+                if (id == 1) return _pointerY;
+                if (id == 2) return _pointerDown ? (short)1 : (short)0;
+            }
+            if (device == DEVICE_ANALOG)
+            {
+                /* index 0 = 左摇杆（3DS 圆盘摇杆），index 1 = 右摇杆（C 摇杆）。
+                   没接真实摇杆时，用十字键的方向做满偏（MK7 这类游戏也能转向）。 */
+                short ax = _analogX, ay = _analogY, rx = _analogRX, ry = _analogRY;
+                if (ax == 0 && ay == 0)
+                {
+                    if (_buttons[6]) ax = -32767;   // LEFT
+                    if (_buttons[7]) ax = 32767;    // RIGHT
+                    if (_buttons[4]) ay = -32767;   // UP（libretro 约定：Y 轴向上为负）
+                    if (_buttons[5]) ay = 32767;    // DOWN
+                }
+                if (index == 0)
+                {
+                    if (id == 0) return ax;
+                    if (id == 1) return ay;
+                }
+                if (index == 1)
+                {
+                    if (id == 0) return rx;
+                    if (id == 1) return ry;
+                }
+                return 0;
+            }
+            return 0;
+        }
+
+        private short _pointerX;
+        private short _pointerY;
+        private bool _pointerDown;
+
+        /* ---------------- 模拟摇杆（3DS 摇杆 / C 摇杆） ---------------- */
+
+        private short _analogX;
+        private short _analogY;
+        private short _analogRX;
+        private short _analogRY;
+
+        public void SetAnalog(int x, int y, int rx, int ry)
+        {
+            _analogX = ClampShort(x);
+            _analogY = ClampShort(y);
+            _analogRX = ClampShort(rx);
+            _analogRY = ClampShort(ry);
+        }
+
+        private static short ClampShort(int v)
+        {
+            if (v < -32767) v = -32767;
+            if (v > 32767) v = 32767;
+            return (short)v;
+        }
+
+        /* ---------------- 6 轴（加速度计 + 陀螺仪） ---------------- */
+
+        private bool _sensorAccelEnabled;
+        private bool _sensorGyroEnabled;
+        private float _accelX;
+        private float _accelY = -1.0f;   // 静止时 -1G（向下）
+        private float _accelZ;
+        private float _gyroX;
+        private float _gyroY;
+        private float _gyroZ;
+        private long _sensorGetCalls;
+
+        internal delegate bool SensorSetStateCb(uint port, int action, uint rate);
+        internal delegate float SensorGetInputCb(uint port, uint id);
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct RetroSensorInterface
+        {
+            public IntPtr set_state;
+            public IntPtr get_input;
+        }
+
+        private SensorSetStateCb _sensorSetStateCb;
+        private SensorGetInputCb _sensorGetInputCb;
+
+        internal long SensorGetCalls { get { return System.Threading.Interlocked.Read(ref _sensorGetCalls); } }
+        internal bool SensorAccelEnabled { get { return _sensorAccelEnabled; } }
+        internal bool SensorGyroEnabled { get { return _sensorGyroEnabled; } }
+
+        /// <summary>设置 6 轴数值：加速度单位 G（静止 Y=-1），陀螺仪单位 rad/s。</summary>
+        public void SetMotion(float ax, float ay, float az, float gx, float gy, float gz)
+        {
+            _accelX = ax; _accelY = ay; _accelZ = az;
+            _gyroX = gx; _gyroY = gy; _gyroZ = gz;
+        }
+
+        private bool SensorSetState(uint port, int action, uint rate)
+        {
+            switch (action)
+            {
+                case 0: _sensorAccelEnabled = true; return true;    // ACCELEROMETER_ENABLE
+                case 1: _sensorAccelEnabled = false; return true;   // DISABLE
+                case 2: _sensorGyroEnabled = true; return true;     // GYROSCOPE_ENABLE
+                case 3: _sensorGyroEnabled = false; return true;    // DISABLE
+            }
+            return false;
+        }
+
+        private float SensorGetInput(uint port, uint id)
+        {
+            System.Threading.Interlocked.Increment(ref _sensorGetCalls);
+            switch (id)
+            {
+                case 0: return _accelX;
+                case 1: return _accelY;
+                case 2: return _accelZ;
+                case 3: return _gyroX;
+                case 4: return _gyroY;
+                case 5: return _gyroZ;
+            }
+            return 0f;
+        }
+
+        /* ---------------- 摄像头（图片输入；支持 3DS 3D 照片 MPO 拆左右） ---------------- */
+
+        private IntPtr _cameraStruct;
+        private System.Threading.Thread _cameraThread;
+        private volatile bool _cameraRunning;
+        private string _cameraImagePath = "";
+        private Bitmap _cameraImage;
+        private bool _cameraStartedByUs;
+        private uint _cameraWidth;
+        private uint _cameraHeight;
+
+        internal delegate bool CameraStartCb();
+        internal delegate void CameraStopCb();
+        internal delegate void CameraFrameRawCb(IntPtr buffer, uint width, uint height, UIntPtr pitch);
+        internal delegate void CameraLifetimeCb();
+
+        /// <summary>设置摄像头图片（空字符串 = 关闭）。MPO（3DS 3D 照片）自动取左图。</summary>
+        public string CameraImagePath
+        {
+            get { return _cameraImagePath; }
+            set
+            {
+                _cameraImagePath = value ?? "";
+                try
+                {
+                    if (_cameraImage != null) { _cameraImage.Dispose(); _cameraImage = null; }
+                    if (_cameraImagePath.Length > 0 && File.Exists(_cameraImagePath))
+                    {
+                        _cameraImage = LoadCameraImage(_cameraImagePath);
+                    }
+                }
+                catch
+                {
+                    _cameraImage = null;
+                }
+            }
+        }
+
+        /// <summary>把 3DS 的 3D 照片（MPO = 多张 JPEG 拼接）拆成多张图片。</summary>
+        internal static List<Bitmap> SplitMpo(string path)
+        {
+            List<Bitmap> list = new List<Bitmap>();
+            byte[] all = File.ReadAllBytes(path);
+            List<int> starts = new List<int>();
+            for (int i = 0; i + 1 < all.Length; i++)
+            {
+                if (all[i] == 0xFF && all[i + 1] == 0xD8) starts.Add(i);   // SOI
+            }
+            if (starts.Count == 0)
+            {
+                using (MemoryStream ms = new MemoryStream(all))
+                {
+                    list.Add(new Bitmap(ms));
+                }
+                return list;
+            }
+            for (int k = 0; k < starts.Count; k++)
+            {
+                int begin = starts[k];
+                int end = (k + 1 < starts.Count) ? starts[k + 1] : all.Length;
+                if (end - begin < 2) continue;
+                byte[] part = new byte[end - begin];
+                Array.Copy(all, begin, part, 0, part.Length);
+                try
+                {
+                    using (MemoryStream ms = new MemoryStream(part))
+                    {
+                        list.Add(new Bitmap(ms));
+                    }
+                }
+                catch
+                {
+                }
+            }
+            return list;
+        }
+
+        private static Bitmap LoadCameraImage(string path)
+        {
+            if (path.EndsWith(".mpo", StringComparison.OrdinalIgnoreCase))
+            {
+                List<Bitmap> frames = SplitMpo(path);
+                if (frames.Count == 0) return null;
+                Bitmap first = frames[0];
+                for (int i = 1; i < frames.Count; i++) frames[i].Dispose();
+                return first;
+            }
+            byte[] bytes = File.ReadAllBytes(path);
+            using (MemoryStream ms = new MemoryStream(bytes))
+            {
+                return new Bitmap(ms);
+            }
+        }
+
+        private void StartCameraPump(IntPtr camStruct)
+        {
+            StopCameraPump();
+            _cameraStruct = camStruct;
+            if (camStruct == IntPtr.Zero) return;
+
+            try
+            {
+                _cameraWidth = (uint)Marshal.ReadInt32(camStruct, 8);
+                _cameraHeight = (uint)Marshal.ReadInt32(camStruct, 12);
+            }
+            catch { }
+            if (_cameraWidth == 0 || _cameraWidth > 2048) _cameraWidth = 640;
+            if (_cameraHeight == 0 || _cameraHeight > 2048) _cameraHeight = 480;
+            if (_cameraImage == null) return;
+
+            IntPtr startPtr = Marshal.ReadIntPtr(camStruct, 16);
+            IntPtr stopPtr = Marshal.ReadIntPtr(camStruct, 24);
+            IntPtr framePtr = Marshal.ReadIntPtr(camStruct, 32);
+            if (framePtr == IntPtr.Zero) return;
+
+            CameraStartCb start = startPtr != IntPtr.Zero
+                ? (CameraStartCb)Marshal.GetDelegateForFunctionPointer(startPtr, typeof(CameraStartCb)) : null;
+            CameraStopCb stop = stopPtr != IntPtr.Zero
+                ? (CameraStopCb)Marshal.GetDelegateForFunctionPointer(stopPtr, typeof(CameraStopCb)) : null;
+            CameraFrameRawCb frame = (CameraFrameRawCb)Marshal.GetDelegateForFunctionPointer(framePtr, typeof(CameraFrameRawCb));
+
+            _cameraStartedByUs = false;
+            if (start != null)
+            {
+                try { _cameraStartedByUs = start(); } catch { }
+            }
+
+            int w = (int)_cameraWidth;
+            int h = (int)_cameraHeight;
+            _cameraRunning = true;
+            _cameraThread = new System.Threading.Thread(delegate()
+            {
+                try
+                {
+                    while (_cameraRunning && !_disposed)
+                    {
+                        using (Bitmap frameBmp = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+                        {
+                            using (Graphics g = Graphics.FromImage(frameBmp))
+                            {
+                                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                                g.DrawImage(_cameraImage, new Rectangle(0, 0, w, h));
+                            }
+                            BitmapData bd = frameBmp.LockBits(new Rectangle(0, 0, w, h),
+                                ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                            try
+                            {
+                                frame(bd.Scan0, (uint)w, (uint)h, (UIntPtr)(uint)bd.Stride);
+                            }
+                            finally
+                            {
+                                frameBmp.UnlockBits(bd);
+                            }
+                        }
+                        System.Threading.Thread.Sleep(66);   // ~15fps
+                    }
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    if (stop != null && _cameraStartedByUs)
+                    {
+                        try { stop(); } catch { }
+                    }
+                }
+            });
+            _cameraThread.IsBackground = true;
+            _cameraThread.Start();
+        }
+
+        private void StopCameraPump()
+        {
+            _cameraRunning = false;
+            System.Threading.Thread t = _cameraThread;
+            _cameraThread = null;
+            if (t != null && t.IsAlive)
+            {
+                try { t.Join(500); } catch { }
+            }
+            _cameraStruct = IntPtr.Zero;
+        }
+
+        /* ---------------- 麦克风（模拟：静音/底噪/噪声） ---------------- */
+
+        public enum MicSource { None = 0, Static = 1, Noise = 2 }
+
+        private MicSource _micSource = MicSource.None;
+        private int _micRate = 42000;
+        private bool _micOpen;
+        private bool _micActive;
+        private Random _micRandom = new Random(20261127);
+
+        public MicSource MicrophoneSource
+        {
+            get { return _micSource; }
+            set { _micSource = value; }
+        }
+
+        internal delegate IntPtr MicOpenCb(IntPtr p);
+        internal delegate void MicCloseCb(IntPtr mic);
+        internal delegate bool MicGetParamsCb(IntPtr mic, IntPtr p);
+        internal delegate bool MicSetStateCb(IntPtr mic, bool state);
+        internal delegate bool MicGetStateCb(IntPtr mic, out bool state);
+        internal delegate IntPtr MicReadCb(IntPtr mic, IntPtr samples, UIntPtr count);
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct RetroMicrophoneParams
+        {
+            public uint rate;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct RetroMicrophoneInterface
+        {
+            public uint version;
+            public IntPtr open_mic;
+            public IntPtr close_mic;
+            public IntPtr get_params;
+            public IntPtr set_state;
+            public IntPtr get_state;
+            public IntPtr read_mic;
+            public IntPtr context;
+        }
+
+        private MicOpenCb _micOpenCb;
+        private MicCloseCb _micCloseCb;
+        private MicGetParamsCb _micGetParamsCb;
+        private MicSetStateCb _micSetStateCb;
+        private MicGetStateCb _micGetStateCb;
+        private MicReadCb _micReadCb;
+
+        /// <summary>测试用：直接读一段麦克风样本（16-bit 单声道）。</summary>
+        internal short[] ReadMicSamplesForTest(int frames)
+        {
+            short[] buf = new short[frames];
+            GenerateMic(buf, frames);
+            return buf;
+        }
+
+        private void GenerateMic(short[] dst, int frames)
+        {
+            switch (_micSource)
+            {
+                case MicSource.None:
+                    for (int i = 0; i < frames; i++) dst[i] = 0;
+                    break;
+                case MicSource.Static:
+                    for (int i = 0; i < frames; i++) dst[i] = (short)(_micRandom.Next(-120, 120));
+                    break;
+                default:
+                    /* 模拟“吹气/说话”：低频包络 + 噪声 */
+                    for (int i = 0; i < frames; i++)
+                    {
+                        double env = 0.5 + 0.5 * Math.Sin(i * 0.03);
+                        dst[i] = (short)(_micRandom.Next(-3000, 3000) * env);
+                    }
+                    break;
+            }
+        }
+
+        private IntPtr MicOpen(IntPtr p)
+        {
+            _micOpen = true;
+            if (p != IntPtr.Zero)
+            {
+                RetroMicrophoneParams prm = (RetroMicrophoneParams)Marshal.PtrToStructure(p, typeof(RetroMicrophoneParams));
+                if (prm.rate >= 8000 && prm.rate <= 192000) _micRate = (int)prm.rate;
+            }
+            return new IntPtr(1);
+        }
+
+        private void MicClose(IntPtr mic)
+        {
+            _micOpen = false;
+            _micActive = false;
+        }
+
+        private bool MicGetParams(IntPtr mic, IntPtr p)
+        {
+            if (p == IntPtr.Zero) return false;
+            RetroMicrophoneParams prm = new RetroMicrophoneParams();
+            prm.rate = (uint)_micRate;
+            Marshal.StructureToPtr(prm, p, false);
+            return true;
+        }
+
+        private bool MicSetState(IntPtr mic, bool state)
+        {
+            _micActive = state;
+            return _micOpen;
+        }
+
+        private bool MicGetState(IntPtr mic, out bool state)
+        {
+            state = _micActive;
+            return _micOpen;
+        }
+
+        private IntPtr MicRead(IntPtr mic, IntPtr samples, UIntPtr count)
+        {
+            int frames = (int)count.ToUInt64();
+            if (!_micOpen || !_micActive || frames <= 0) return IntPtr.Zero;
+            short[] buf = new short[frames];
+            GenerateMic(buf, frames);
+            Marshal.Copy(buf, 0, samples, frames);
+            return new IntPtr(frames);
+        }
+
+        /// <summary>设置指针（触摸）状态；x/y 范围 -32767..32767，超出会被夹住。</summary>
+        public void SetPointer(int x, int y, bool down)
+        {
+            if (x < -32767) x = -32767;
+            if (x > 32767) x = 32767;
+            if (y < -32767) y = -32767;
+            if (y > 32767) y = 32767;
+            _pointerX = (short)x;
+            _pointerY = (short)y;
+            _pointerDown = down;
+        }
+
+        public void ClearPointer()
+        {
+            _pointerDown = false;
+        }
+
+        private volatile bool _disposed;
+
+        public void Dispose()
+        {
+            _disposed = true;
+            if (_handle == IntPtr.Zero) return;
+
+            try
+            {
+                if (_glHost != null)
+                {
+                    _glHost.Dispose();
+                    _glHost = null;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                if (_audioDump != null)
+                {
+                    _audioDump.Flush();
+                    _audioDump.Dispose();
+                    _audioDump = null;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                StopCameraPump();
+                if (_cameraImage != null) { _cameraImage.Dispose(); _cameraImage = null; }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                UnloadGame();
+                _deinit();
+            }
+            catch
+            {
+            }
+
+            for (int i = 0; i < _envStrings.Count; i++)
+            {
+                Marshal.FreeHGlobal(_envStrings[i]);
+            }
+            _envStrings.Clear();
+
+            if (_frame != null)
+            {
+                _frame.Dispose();
+                _frame = null;
+            }
+
+            if (_audio != null)
+            {
+                _audio.Dispose();
+                _audio = null;
+            }
+
+            FreeLibrary(_handle);
+            _handle = IntPtr.Zero;
+        }
+    }
+}

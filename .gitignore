@@ -1,0 +1,28 @@
+﻿# 运行时/版权资源（ROM、BIOS、核心 DLL 不入库）
+cores/
+system/
+saves/
+config/
+notes/
+_scratch/
+LinkV2/
+build/
+bin/
+obj/
+
+# 编译产物 / 测试/调试工具
+*.exe
+*.dll
+*.pdb
+*.bak
+*.user
+*.suo
+*.log
+smoke-info.txt
+smoke-shot.png
+*-report.txt
+*.shot.png
+
+# IDE
+.vs/
+.vscode/

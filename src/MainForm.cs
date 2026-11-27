@@ -1,0 +1,5818 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace RetroTool
+{
+internal sealed class MainForm : Form
+{
+	private sealed class RewindSnapshot
+	{
+		public long Frame;
+
+		public byte[] Data;
+	}
+
+	private sealed class PeerWindow
+	{
+		public IntPtr Handle;
+
+		public DateTime Started;
+
+		public int Pid;
+	}
+
+	private const int NdsSplitGap = 24;
+
+	private const int NdsDragScreenNone = 0;
+
+	private const int NdsDragScreenTop = 1;
+
+	private const int NdsDragScreenBottom = 2;
+
+	private const string SAVE_EXT = ".sav";
+
+	private const int SnapshotInterval = 12;
+
+	private const int SnapshotWindow = 300;
+
+	private const int InputHistorySize = 7800;
+
+	private const int WM_NCHITTEST = 132;
+
+	private const int HTCLIENT = 1;
+
+	private const int HTCAPTION = 2;
+
+	private const int HTLEFT = 10;
+
+	private const int HTRIGHT = 11;
+
+	private const int HTTOP = 12;
+
+	private const int HTTOPLEFT = 13;
+
+	private const int HTTOPRIGHT = 14;
+
+	private const int HTBOTTOM = 15;
+
+	private const int HTBOTTOMLEFT = 16;
+
+	private const int HTBOTTOMRIGHT = 17;
+
+	private const int WM_APP_REPAINT = 32769;
+
+	private RetroPlatform _platform = RetroPlatform.GBA;
+
+	private bool _bootAnimation = true;
+
+	private string _gbModelChoice = "Auto";
+
+	private string _gbPalette = "Grayscale";
+
+	private bool _sgbBorders = true;
+
+	private string _ndsLayout = "Top/Bottom";
+
+	private int _ndsScreenGap;
+
+	private string _ndsTouchMode = "Touch";
+
+	private string _ndsConsoleMode = "DS";
+
+	private bool _ndsBootDirectly = true;
+
+	private bool _ndsSplitView = true;
+
+	private string _ndsGbaPath = "";
+
+	private bool _ndsGbaAsk = true;
+
+	private string _ndsAudioInterp = "Cubic";
+
+	private bool _windowFree;
+
+	private string _backgroundImage = "";
+
+	private Bitmap _backgroundBitmap;
+
+	private string _backgroundLoadedFrom;
+
+	private bool _ndsDualScreen;
+
+	private NdsBottomForm _bottomForm;
+
+	private Rectangle _ndsBottomBounds = Rectangle.Empty;
+
+	private bool _bottomTopmost;
+
+	private bool _ndsBottomChromeless;
+
+	private bool _ndsBottomFullscreen;
+
+	private string _3dMode = "off";
+
+	private int _3dFactor = 100;
+
+	private bool _motion3d = true;
+	private float _motionSpeed = 2.8f;
+	private float _motionReturn = 6.0f;
+
+	private string _micSource = "none";
+
+	private string _camImage = "";
+
+	private ToolStripMenuItem _mi3dOff;
+
+	private ToolStripMenuItem _mi3dAnaglyph;
+
+	private ToolStripMenuItem _mi3dSbs;
+
+	private ToolStripMenuItem _mi3dInterlaced;
+
+	private ToolStripMenuItem _mi3dReverse;
+
+	private ToolStripMenuItem _mi3dStrong;
+
+	private ToolStripMenuItem _mi3dWeak;
+
+	private ToolStripMenuItem _mi3dMenu;
+
+	private bool _bottomAutoAligned = true;
+
+	private bool _bottomMovingProgrammatic;
+
+	private ToolStripMenuItem _miBottomChromeless;
+
+	private ToolStripMenuItem _miBottomFullscreen;
+
+	private bool _ndsFreeLayout;
+
+	private RectangleF _ndsTopNorm = RectangleF.Empty;
+
+	private RectangleF _ndsBottomNorm = RectangleF.Empty;
+
+	private int _ndsDragScreen = 0;
+
+	private bool _ndsDragResize;
+
+	private bool _ndsDragMoved;
+
+	private Point _ndsDragStartPixel;
+
+	private RectangleF _ndsDragStartRect;
+
+	private bool _touchPending;
+
+	private Rectangle _ndsDragArea;
+
+	private int _ndsDragTop;
+
+	private string _coresDir;
+
+	private string _cliCorePath;
+
+	private string _activeCorePath;
+
+	private string _activeSaveDir;
+
+	private bool _touchDown;
+
+	private LibretroCore _core;
+
+	private readonly object _emuLock = new object();
+
+	private Thread _thread;
+
+	private volatile bool _running;
+
+	private volatile bool _paused;
+
+	private volatile bool _fastForward;
+
+	private volatile float _speed = 1f;
+
+	private volatile bool _frameMode;
+
+	private volatile bool _speedMuteAudio = true;
+
+	private long _frameIndex;
+
+	private readonly bool[] _liveButtons = new bool[16];
+	private readonly bool[] _padButtons = new bool[16];
+	private GamepadMapping _padMap;
+	private readonly Dictionary<string, GamepadMapping> _padMaps = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
+	private bool _kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight;
+	private bool _motPitchUp, _motPitchDown, _motYawLeft, _motYawRight, _motRollLeft, _motRollRight;
+	private bool _motionLocked;
+	private bool _motLockHeld;
+	private float _motPitchCur, _motYawCur, _motRollCur;
+	private int _kbAnalogX, _kbAnalogY;
+
+	private readonly List<int> _frameCombo = new List<int>();
+
+	private ushort _lastFrameInput;
+
+	private bool _pacingReset;
+
+	private readonly List<RewindSnapshot> _snapshots = new List<RewindSnapshot>();
+
+	private readonly object _rewindLock = new object();
+
+	private ushort[] _inputHistory = new ushort[7800];
+
+	private bool _rewindHeld;
+
+	private bool _rewinding;
+
+	private bool _pausedBeforeRewind;
+
+	private uint _linkFrame;
+
+	private long _lastRewindTick;
+
+	private long _perfAt;
+
+	private int _perfFrames;
+
+	private long _perfSyncMs;
+
+	private long _perfSyncMax;
+
+	private int _slot;
+
+	private System.Windows.Forms.Timer _timer;
+
+	private System.Windows.Forms.Timer _playerWatch;
+
+	private volatile bool _waitingForLink;
+
+	private Thread _linkWaitThread;
+
+	private string _romPath;
+
+	private string _gameName;
+
+	private string _saveRoot;
+
+	private string _sramPath;
+
+	private string _rtcPath;
+
+	private string _configDir;
+
+	private string _lastRomDir;
+
+	private KeyBindingConfig _keys;              // 当前机种的游戏键
+	private KeyBindingConfig _systemKeys;        // 系统功能快捷键（各机种共用）
+	private readonly Dictionary<string, KeyBindingConfig> _platformKeys = new Dictionary<string, KeyBindingConfig>(StringComparer.Ordinal);
+
+	private ScaleMode _scaleMode;
+
+	private InactiveMode _inactiveMode;
+
+	private int _volume = 100;
+
+	private string _audioDevice = "";
+
+	private bool _inactiveVolumeDropped;
+
+	private bool _autoPaused;
+
+	private MemorySearchForm _memoryForm;
+
+	private StateSlotFile _stateFile;
+
+	private MenuStrip _menu;
+
+	private ToolStripMenuItem _miPause;
+
+	private ToolStripMenuItem _miSpeedMenu;
+
+	private ToolStripMenuItem _miSave;
+
+	private ToolStripMenuItem _miLoad;
+
+	private ToolStripMenuItem _miStateManager;
+
+	private ToolStripMenuItem _miFullscreen;
+
+	private ToolStripMenuItem _miInteger;
+
+	private ToolStripMenuItem _miFit;
+
+	private ToolStripMenuItem _miStretch;
+
+	private ToolStripMenuItem _miMemory;
+
+	private ToolStripMenuItem _miRecent;
+
+	private ToolStripMenuItem _miReload;
+
+	private ToolStripMenuItem _miFrameStep;
+
+	private readonly List<string> _recent = new List<string>();
+
+	private ToolStripMenuItem _miSystemSettings;
+
+	private ToolStripMenuItem _miKeySettings;
+
+	private ToolStripMenuItem _miBoot;
+
+	private ToolStripMenuItem _miVolumeUp;
+
+	private ToolStripMenuItem _miVolumeDown;
+
+	private List<ToolStripMenuItem> _miSpeedItems;
+
+	private SlotListControl _saveList;
+
+	private SlotListControl _loadList;
+
+	private ToolStripDropDown _saveDrop;
+
+	private ToolStripDropDown _loadDrop;
+
+	private bool _fullscreen;
+
+	private bool _failed;
+
+	private bool _smoke;
+
+	private bool _skipSlot2Prompt;
+
+	private Font _overlayFont;
+
+	private Font _osdFont;
+
+	private Font _noRomFont;
+
+	private string _titleInfo = "";
+
+	private System.Windows.Forms.Timer _titleTimer;
+
+	private double _qMin = double.MaxValue;
+
+	private double _qMax;
+
+	private int _audioRecoverTicks;
+
+	private LinkMode _linkMode = LinkMode.Off;
+
+	private string _linkAddress = "127.0.0.1";
+
+	private int _linkPort = 12345;
+
+	private ToolStripMenuItem _miLink;
+
+	private string _linkMessage = "";
+
+	private DateTime _linkMessageUntil = DateTime.MinValue;
+
+	private static readonly int WM_RETROTOOL_TILE = RegisterWindowMessage("RetroTool.TileScreen.v2");
+
+	private readonly int _frameBorder = Dpi.S(4);
+
+	private int _playerSlot;
+
+	private string _playerCustomName = "";
+
+	private ToolStripButton _miPlayerInfo;
+
+	private readonly bool _legacyPacing = string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_PACING"), "audio", StringComparison.OrdinalIgnoreCase);
+
+	private readonly bool _legacyRepaint = string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_REPAINT"), "timer", StringComparison.OrdinalIgnoreCase);
+
+	private int _repaintPending;
+
+	internal long PaintCount;
+
+	internal long PaintTicks;
+
+	internal double MaxLockWaitMs;
+
+	internal double MaxPaceMs;
+
+	internal long GuardHits;
+
+	internal double MaxPaintGapMs;
+
+	internal long LongPaintGaps;
+
+	private long _lastPaintAt;
+
+	private string SettingsPath => Path.Combine(_configDir, "settings.txt");
+
+	private bool HasGame => _core != null && _core.HasGame && _romPath != null;
+
+	private int SlotCapacity => (_stateFile == null) ? 5 : _stateFile.Capacity;
+
+	private string PlayerDisplayName
+	{
+		get
+		{
+			if (_playerSlot < 1)
+			{
+				return "";
+			}
+			if (!string.IsNullOrEmpty(_playerCustomName))
+			{
+				return _playerCustomName;
+			}
+			return "玩家" + _playerSlot;
+		}
+	}
+
+	private double TopAspect => (_platform == RetroPlatform.ThreeDS) ? 1.6666666666666667 : 1.3333333333333333;
+
+	private bool IsTwoScreenPlatform => _platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS;
+
+	private Rectangle ContentArea
+	{
+		get
+		{
+			if (_fullscreen)
+			{
+				return base.ClientRectangle;
+			}
+			int frameBorder = _frameBorder;
+			return new Rectangle(frameBorder, 0, base.ClientSize.Width - 2 * frameBorder, base.ClientSize.Height - frameBorder);
+		}
+	}
+
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+	private static extern int RegisterWindowMessage(string lpString);
+
+	[DllImport("user32.dll")]
+	private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+	[DllImport("user32.dll")]
+	private static extern IntPtr GetForegroundWindow();
+
+	public MainForm(string romPath, string corePath, bool smoke, string linkMode = null, string linkAddress = null, int linkPort = 0, bool skipSlot2Prompt = false)
+	{
+		_slot = 1;
+		_paused = false;
+		_fastForward = false;
+		_smoke = smoke;
+		_skipSlot2Prompt = skipSlot2Prompt;
+		Text = "RetroTool";
+		MinimumSize = new Size(Dpi.S(320), Dpi.S(240));
+		LoadAppIcon();
+		base.StartPosition = FormStartPosition.CenterScreen;
+		BackColor = Color.Black;
+		base.KeyPreview = true;
+		AllowDrop = true;
+		base.DragEnter += OnDragEnterFile;
+		base.DragDrop += OnDragDropFile;
+		DoubleBuffered = true;
+		SetStyle(ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, value: true);
+		string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+		_saveRoot = Path.Combine(baseDirectory, "saves");
+		_configDir = Path.Combine(baseDirectory, "config");
+		Directory.CreateDirectory(_configDir);
+		_systemKeys = LoadSystemKeys();
+		_padMap = GetPadMap(PlatformRegistry.GbaId);
+		_keys = GetGameKeys(PlatformRegistry.GbaId);
+		LoadSettings(SettingsPath);
+		if (string.Equals(linkMode, "host", StringComparison.OrdinalIgnoreCase))
+		{
+			_linkMode = LinkMode.Host;
+			if (linkPort > 0 && linkPort <= 65535)
+			{
+				_linkPort = linkPort;
+			}
+		}
+		else if (string.Equals(linkMode, "join", StringComparison.OrdinalIgnoreCase))
+		{
+			_linkMode = LinkMode.Join;
+			if (linkPort > 0 && linkPort <= 65535)
+			{
+				_linkPort = linkPort;
+			}
+			if (!string.IsNullOrEmpty(linkAddress))
+			{
+				_linkAddress = linkAddress;
+			}
+		}
+		BuildMenu();
+		ApplyDefaultWindowSize();
+		Shown += delegate
+		{
+			if (!HasGame) ApplyBackgroundWindowSize();
+		};
+		base.Move += delegate
+		{
+			AutoFollowBottom();
+		};
+		base.ResizeEnd += delegate
+		{
+			AutoFollowBottom();
+		};
+		UpdateBottomMenuState();
+		Update3dMenuState();
+		_coresDir = Path.Combine(baseDirectory, "cores");
+		_cliCorePath = corePath;
+		RetroPlatform platform = ((romPath != null) ? Platforms.Detect(romPath) : RetroPlatform.GBA);
+		if (!EnsureCore(platform, SaveDirFor(platform, (romPath == null) ? null : Path.GetFileNameWithoutExtension(romPath))))
+		{
+			_failed = true;
+		}
+		else
+		{
+			if (romPath != null && !LoadInitialGame(romPath))
+			{
+				return;
+			}
+			UpdateTitle();
+			UpdateMenuState();
+			if (_core != null && _core.HasGame)
+			{
+				if (_linkMode != LinkMode.Off && _core.CanServiceLink)
+				{
+					StartLinkReadyWait();
+				}
+				else
+				{
+					StartThread();
+				}
+			}
+			if (_core != null)
+			{
+				_core.FrameDone = OnCoreFrameDone;
+			}
+			_timer = new System.Windows.Forms.Timer();
+			_timer.Interval = 15;
+			_timer.Tick += delegate
+			{
+				PollGamepad();
+				MotionTick(0.015f);
+				if (_rewindHeld)
+				{
+					RewindTick();
+				}
+				if (_core != null && _core.FrameReady)
+				{
+					_core.FrameReady = false;
+					Invalidate();
+				}
+				if (_core != null && _core.AudioOpen)
+				{
+					double audioQueuedMs = _core.AudioQueuedMs;
+					if (audioQueuedMs < _qMin)
+					{
+						_qMin = audioQueuedMs;
+					}
+					if (audioQueuedMs > _qMax)
+					{
+						_qMax = audioQueuedMs;
+					}
+				}
+				if (_core != null && _core.AudioDeviceLost)
+				{
+					_audioRecoverTicks++;
+					if (_audioRecoverTicks >= 120)
+					{
+						_audioRecoverTicks = 0;
+						bool flag;
+						lock (_emuLock)
+						{
+							flag = _core.ReopenAudio();
+						}
+						if (flag)
+						{
+							ShowTitleInfo("声音已切换到可用的输出设备");
+						}
+					}
+				}
+			};
+			_timer.Start();
+			_titleTimer = new System.Windows.Forms.Timer();
+			_titleTimer.Interval = 5000;
+			_titleTimer.Tick += delegate
+			{
+				_titleTimer.Stop();
+				_titleInfo = "";
+				UpdateTitle();
+			};
+			_playerWatch = new System.Windows.Forms.Timer();
+			_playerWatch.Interval = 2000;
+			_playerWatch.Tick += delegate
+			{
+				if (!base.IsDisposed && _playerSlot >= 1 && FindOtherMainWindows().Count <= 0)
+				{
+					SetPlayerSlot(0);
+				}
+			};
+			_playerWatch.Start();
+			base.FormClosed += delegate
+			{
+				if (_playerWatch != null)
+				{
+					_playerWatch.Stop();
+					_playerWatch.Dispose();
+					_playerWatch = null;
+				}
+				_waitingForLink = false;
+			};
+		}
+	}
+
+	private void LoadAppIcon()
+	{
+		try
+		{
+			using Stream stream = typeof(MainForm).Assembly.GetManifestResourceStream("RetroTool.app.ico");
+			if (stream != null)
+			{
+				base.Icon = new Icon(stream, 64, 64);
+			}
+		}
+		catch
+		{
+		}
+		if (base.Icon == null)
+		{
+			try
+			{
+				base.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	private double CurrentAspect()
+	{
+		if (_platform == RetroPlatform.NDS && _ndsSplitView)
+		{
+			return 32.0 / 51.0;
+		}
+		if (_core != null && _core.HasGame && _core.AvInfo.geometry.base_height != 0)
+		{
+			double num = (double)_core.AvInfo.geometry.base_width / (double)_core.AvInfo.geometry.base_height;
+			if (num > 0.2 && num < 5.0)
+			{
+				return num;
+			}
+		}
+		return Platforms.IsGbFamily(_platform) ? 1.1111111111111112 : 1.5;
+	}
+
+	private void ApplyDefaultWindowSize()
+	{
+		if (!_ndsFreeLayout)
+		{
+			double num = CurrentAspect();
+			Rectangle workingArea = Screen.PrimaryScreen.WorkingArea;
+			int num2 = ((_menu != null) ? _menu.Height : 24);
+			int num3 = SystemInformation.CaptionHeight + SystemInformation.FrameBorderSize.Height * 2;
+			int num4 = workingArea.Height - num3 - Dpi.S(48);
+			if (num4 < Dpi.S(240))
+			{
+				num4 = Dpi.S(240);
+			}
+			int num5 = num4 - num2;
+			if (num5 < Dpi.S(160))
+			{
+				num5 = Dpi.S(160);
+			}
+			int num6 = (int)Math.Round((double)num5 * num);
+			int num7 = workingArea.Width - Dpi.S(64);
+			if (num6 > num7)
+			{
+				num6 = num7;
+				num5 = (int)Math.Round((double)num6 / num);
+				num4 = num5 + num2;
+			}
+			base.ClientSize = new Size(num6, num4);
+		}
+	}
+
+	private void AdjustWindowAspect()
+	{
+		if (_windowFree || _ndsFreeLayout || _fullscreen || base.WindowState == FormWindowState.Maximized)
+		{
+			return;
+		}
+		double num = CurrentAspect();
+		int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		int num3 = base.ClientSize.Height - num2;
+		if (num3 > 0)
+		{
+			double num4 = (double)base.ClientSize.Width / (double)num3;
+			if (Math.Abs(num4 - num) / num > 0.02)
+			{
+				ApplyDefaultWindowSize();
+			}
+		}
+	}
+
+	private void OnDragEnterFile(object sender, DragEventArgs e)
+	{
+		if (e.Data.GetDataPresent(DataFormats.FileDrop))
+		{
+			e.Effect = DragDropEffects.Copy;
+		}
+	}
+
+	private void OnDragDropFile(object sender, DragEventArgs e)
+	{
+		if (_core != null)
+		{
+			string[] array = (string[])e.Data.GetData(DataFormats.FileDrop);
+			if (array != null && array.Length != 0)
+			{
+				LoadRom(array[0]);
+			}
+		}
+	}
+
+	private bool LoadInitialGame(string path)
+	{
+		try
+		{
+			_romPath = Path.GetFullPath(path);
+			_gameName = Path.GetFileNameWithoutExtension(_romPath);
+			_titleInfo = "";
+			_platform = Platforms.Detect(_romPath);
+		RefreshGameKeys();
+			if (!EnsureCore(_platform, SaveDirFor(_platform, _gameName)))
+			{
+				_failed = true;
+				return false;
+			}
+			_core.Platform = _platform;
+			if (!Platforms.SupportsLink(_platform) && _linkMode != LinkMode.Off)
+			{
+				_linkMode = LinkMode.Off;
+				_titleInfo = "GB/GBC 不支持 GBA 联机线，已关闭联机";
+			}
+			ApplyLinkOptions();
+			ApplyPlatformOptions();
+			_core.AudioGapHeuristics = Platforms.IsGbFamily(_platform);
+			if (!MaybeAskSlot2(_gameName))
+			{
+				_failed = true;
+				return false;
+			}
+			if (!LoadGameWithSlot2(_romPath))
+			{
+				MessageBox.Show("核心无法加载这个 ROM。", "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				_failed = true;
+				return false;
+			}
+			SetupSram();
+			SetupStateFile();
+			_lastRomDir = Path.GetDirectoryName(_romPath);
+			ResetPlaybackState();
+			ApplyDefaultWindowSize();
+			SaveSettings(SettingsPath);
+			UpdateBottomWindow();
+			return true;
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show(ex.Message, "初始化失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+			_failed = true;
+			return false;
+		}
+	}
+
+	private void BuildMenu()
+	{
+		_menu = new MenuStrip();
+		_menu.Font = new Font("Microsoft YaHei", 9f);
+		ToolStripMenuItem toolStripMenuItem = new ToolStripMenuItem("文件(&F)");
+		ToolStripMenuItem toolStripMenuItem2 = new ToolStripMenuItem("打开 ROM…");
+		toolStripMenuItem2.ShortcutKeys = Keys.O | Keys.Control;
+		toolStripMenuItem2.Click += delegate
+		{
+			OpenRomDialog();
+		};
+		toolStripMenuItem.DropDownItems.Add(toolStripMenuItem2);
+		ToolStripMenuItem toolStripMenuItem3 = new ToolStripMenuItem("ROM 操作");
+		ToolStripMenuItem toolStripMenuItem4 = new ToolStripMenuItem("CIA 转 CCI…");
+		toolStripMenuItem4.Click += delegate
+		{
+			ConvertCiaToCci();
+		};
+		toolStripMenuItem3.DropDownItems.Add(toolStripMenuItem4);
+		ToolStripMenuItem toolStripMenuItem5 = new ToolStripMenuItem("3DS ROM 解密…");
+		toolStripMenuItem5.Click += delegate
+		{
+			Decrypt3dsRom();
+		};
+		toolStripMenuItem3.DropDownItems.Add(toolStripMenuItem5);
+		toolStripMenuItem.DropDownItems.Add(toolStripMenuItem3);
+		_miRecent = new ToolStripMenuItem("打开历史");
+		_miRecent.DropDownOpening += delegate
+		{
+			BuildRecentMenu();
+		};
+		toolStripMenuItem.DropDownItems.Add(_miRecent);
+		_miReload = new ToolStripMenuItem("重载 ROM");
+		_miReload.ShortcutKeys = Keys.R | Keys.Control;
+		_miReload.Click += delegate
+		{
+			ReloadRom();
+		};
+		toolStripMenuItem.DropDownItems.Add(_miReload);
+		toolStripMenuItem.DropDownItems.Add(new ToolStripSeparator());
+		ToolStripMenuItem toolStripMenuItem6 = new ToolStripMenuItem("退出");
+		toolStripMenuItem6.Click += delegate
+		{
+			Close();
+		};
+		toolStripMenuItem.DropDownItems.Add(toolStripMenuItem6);
+		ToolStripMenuItem toolStripMenuItem7 = new ToolStripMenuItem("游戏(&G)");
+		ToolStripMenuItem toolStripMenuItem8 = (_miSpeedMenu = new ToolStripMenuItem("速度"));
+		_miSpeedItems = new List<ToolStripMenuItem>();
+		float[] array = new float[7] { 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f };
+		string[] array2 = new string[7] { "10%", "25%", "50%", "75%", "100%", "150%", "200%" };
+		for (int num = 0; num < array.Length; num++)
+		{
+			float num2 = array[num];
+			ToolStripMenuItem item = new ToolStripMenuItem(array2[num]);
+			item.Tag = num2;
+			item.Click += delegate
+			{
+				SetSpeed((float)item.Tag);
+			};
+			toolStripMenuItem8.DropDownItems.Add(item);
+			_miSpeedItems.Add(item);
+		}
+		toolStripMenuItem7.DropDownItems.Add(toolStripMenuItem8);
+		_miFrameStep = new ToolStripMenuItem("单帧步进");
+		_miFrameStep.Click += delegate
+		{
+			StepFrame();
+		};
+		toolStripMenuItem7.DropDownItems.Add(_miFrameStep);
+		toolStripMenuItem7.DropDownItems.Add(new ToolStripSeparator());
+		_miPause = new ToolStripMenuItem("暂停 / 继续");
+		_miPause.Click += delegate
+		{
+			TogglePause();
+		};
+		toolStripMenuItem7.DropDownItems.Add(_miPause);
+		toolStripMenuItem7.DropDownItems.Add(new ToolStripSeparator());
+		_miSave = new ToolStripMenuItem("即时存档（Ctrl+F1~F12）");
+		_saveList = new SlotListControl();
+		_saveDrop = SlotMenu.Create(_saveList, loadMode: false, delegate(int slot)
+		{
+			SaveState(slot);
+		}, delegate
+		{
+			AddStateSlot();
+		});
+		_saveDrop.Opening += delegate
+		{
+			_saveList.Configure(_stateFile, loadMode: false, _slot);
+		};
+		_miSave.DropDown = _saveDrop;
+		toolStripMenuItem7.DropDownItems.Add(_miSave);
+		_miLoad = new ToolStripMenuItem("即时读档（Shift+F1~F12）");
+		_loadList = new SlotListControl();
+		_loadDrop = SlotMenu.Create(_loadList, loadMode: true, delegate(int slot)
+		{
+			LoadState(slot);
+		}, delegate
+		{
+			AddStateSlot();
+		});
+		_loadDrop.Opening += delegate
+		{
+			_loadList.Configure(_stateFile, loadMode: true, _slot);
+		};
+		_miLoad.DropDown = _loadDrop;
+		toolStripMenuItem7.DropDownItems.Add(_miLoad);
+		toolStripMenuItem7.DropDownItems.Add(new ToolStripSeparator());
+		_miStateManager = new ToolStripMenuItem("即时存档管理器…");
+		_miStateManager.Click += delegate
+		{
+			OpenStateManager();
+		};
+		toolStripMenuItem7.DropDownItems.Add(_miStateManager);
+		ToolStripMenuItem toolStripMenuItem9 = new ToolStripMenuItem("设置(&S)");
+		_miSystemSettings = new ToolStripMenuItem("系统设置…");
+		_miSystemSettings.ShortcutKeyDisplayString = "F1";
+		_miSystemSettings.Click += delegate
+		{
+			OpenSystemSettings();
+		};
+		toolStripMenuItem9.DropDownItems.Add(_miSystemSettings);
+		_miKeySettings = new ToolStripMenuItem("按键设置…");
+		_miKeySettings.Click += delegate
+		{
+			OpenKeySettings();
+		};
+		toolStripMenuItem9.DropDownItems.Add(_miKeySettings);
+		_miBoot = new ToolStripMenuItem("开机画面（启动动画）");
+		_miBoot.CheckOnClick = true;
+		_miBoot.Checked = _bootAnimation;
+		_miBoot.CheckedChanged += delegate
+		{
+			if (_miBoot.Checked != _bootAnimation)
+			{
+				_bootAnimation = _miBoot.Checked;
+				SaveSettings(SettingsPath);
+				ShowTitleInfo(_bootAnimation ? "开机画面：播放（下次打开 ROM 生效）" : "开机画面：跳过（下次打开 ROM 生效）");
+			}
+		};
+		toolStripMenuItem9.DropDownItems.Add(_miBoot);
+		toolStripMenuItem9.DropDownItems.Add(new ToolStripSeparator());
+		_miVolumeUp = new ToolStripMenuItem("音量增大");
+		_miVolumeUp.ShortcutKeyDisplayString = "Ctrl+↑";
+		_miVolumeUp.Click += delegate
+		{
+			AdjustVolume(10);
+		};
+		toolStripMenuItem9.DropDownItems.Add(_miVolumeUp);
+		_miVolumeDown = new ToolStripMenuItem("音量减小");
+		_miVolumeDown.ShortcutKeyDisplayString = "Ctrl+↓";
+		_miVolumeDown.Click += delegate
+		{
+			AdjustVolume(-10);
+		};
+		toolStripMenuItem9.DropDownItems.Add(_miVolumeDown);
+		ToolStripMenuItem toolStripMenuItem10 = new ToolStripMenuItem("工具(&T)");
+		_miMemory = new ToolStripMenuItem("游侠修改…");
+		_miMemory.Click += delegate
+		{
+			OpenMemorySearch();
+		};
+		toolStripMenuItem10.DropDownItems.Add(_miMemory);
+		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
+		_miLink = new ToolStripMenuItem("联机（GBA 联机线）…");
+		_miLink.Click += delegate
+		{
+			OpenLinkSettings();
+		};
+		toolStripMenuItem10.DropDownItems.Add(_miLink);
+		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
+		ToolStripMenuItem toolStripMenuItem11 = new ToolStripMenuItem("3DS：CIA 转 CCI…");
+		toolStripMenuItem11.Click += delegate
+		{
+			ConvertCiaToCci();
+		};
+		toolStripMenuItem10.DropDownItems.Add(toolStripMenuItem11);
+		ToolStripMenuItem toolStripMenuItem12 = new ToolStripMenuItem("帮助(&H)");
+		ToolStripMenuItem toolStripMenuItem13 = new ToolStripMenuItem("关于");
+		toolStripMenuItem13.Click += delegate
+		{
+			ShowAbout();
+		};
+		toolStripMenuItem12.DropDownItems.Add(toolStripMenuItem13);
+		_menu.Items.Add(toolStripMenuItem);
+		_menu.Items.Add(toolStripMenuItem7);
+		_menu.Items.Add(toolStripMenuItem9);
+		_menu.Items.Add(toolStripMenuItem10);
+		_menu.Items.Add(toolStripMenuItem12);
+		_miPlayerInfo = new ToolStripButton();
+		_miPlayerInfo.Alignment = ToolStripItemAlignment.Right;
+		_miPlayerInfo.DisplayStyle = ToolStripItemDisplayStyle.Text;
+		_miPlayerInfo.AutoSize = true;
+		_miPlayerInfo.Visible = false;
+		_miPlayerInfo.Font = new Font("Microsoft YaHei", 9f, FontStyle.Bold);
+		_miPlayerInfo.Padding = new Padding(Dpi.S(10), 0, Dpi.S(10), 0);
+		_miPlayerInfo.Click += delegate
+		{
+			EditPlayerName();
+		};
+		_menu.Items.Add(_miPlayerInfo);
+		base.MainMenuStrip = _menu;
+		base.Controls.Add(_menu);
+		UpdateMenuText();
+		UpdateScaleMenu();
+	}
+
+	private void UpdateMenuText()
+	{
+		_miPause.ShortcutKeyDisplayString = KeyBindingConfig.KeyName(_systemKeys.Get("pause"));
+		if (_miFullscreen != null)
+		{
+			_miFullscreen.ShortcutKeyDisplayString = KeyBindingConfig.KeyName(_systemKeys.Get("fullscreen"));
+		}
+		if (_miMemory != null)
+		{
+			_miMemory.ShortcutKeyDisplayString = KeyBindingConfig.KeyName(_systemKeys.Get("memorysearch"));
+		}
+	}
+
+	private void UpdateScaleMenu()
+	{
+		if (_miInteger != null)
+		{
+			_miInteger.Checked = _scaleMode == ScaleMode.Integer;
+			_miFit.Checked = _scaleMode == ScaleMode.Fit;
+			_miStretch.Checked = _scaleMode == ScaleMode.Stretch;
+		}
+	}
+
+	private void UpdateMenuState()
+	{
+		bool hasGame = HasGame;
+		if (_miPause != null)
+		{
+			_miPause.Enabled = hasGame;
+		}
+		if (_miSpeedMenu != null)
+		{
+			_miSpeedMenu.Enabled = hasGame;
+		}
+		if (_miSave != null)
+		{
+			_miSave.Enabled = hasGame;
+		}
+		if (_miLoad != null)
+		{
+			_miLoad.Enabled = hasGame;
+		}
+		if (_miStateManager != null)
+		{
+			_miStateManager.Enabled = hasGame;
+		}
+		bool enabled = hasGame && _core != null && _core.MemoryRegions != null && _core.MemoryRegions.Length > 0;
+		if (_miMemory != null)
+		{
+			_miMemory.Enabled = enabled;
+		}
+		if (_miLink != null)
+		{
+			_miLink.Enabled = hasGame && Platforms.SupportsLink(_platform);
+		}
+	}
+
+	private void AddStateSlot()
+	{
+		if (_stateFile == null)
+		{
+			return;
+		}
+		if (!_stateFile.AddSlot())
+		{
+			MessageBox.Show("最多只能有 " + 30 + " 个存档位。", "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+			return;
+		}
+		_slot = _stateFile.Capacity;
+		try
+		{
+			_stateFile.Save();
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("新增栏位后写入即时存档文件失败：\r\n\r\n" + ex.Message, "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+		}
+		RefreshSlotLists();
+		_saveList.ScrollToBottom();
+		UpdateTitle();
+	}
+
+	private void RefreshSlotLists()
+	{
+		if (_saveList != null)
+		{
+			_saveList.Configure(_stateFile, loadMode: false, _slot);
+		}
+		if (_loadList != null)
+		{
+			_loadList.Configure(_stateFile, loadMode: true, _slot);
+		}
+	}
+
+	private void SetupStateFile()
+	{
+		_stateFile = null;
+		if (_romPath == null)
+		{
+			return;
+		}
+		string platform = Platforms.Name(_platform);
+		string text = StateSlotFile.PathForRom(_romPath, LinkConfig.SaveSuffix(_linkMode));
+		StateSlotFile stateSlotFile = null;
+		string text2 = null;
+		try
+		{
+			if (File.Exists(text))
+			{
+				stateSlotFile = StateSlotFile.Load(text, _romPath, _core.RomHash, _core.RomSize, _core.CoreName, platform);
+			}
+			else
+			{
+				stateSlotFile = StateSlotFile.Create(_romPath, _core.RomHash, _core.RomSize, _core.CoreName, platform, LinkConfig.SaveSuffix(_linkMode));
+				stateSlotFile.ImportLegacy(SaveManager.StateDirectory(_saveRoot, platform, _gameName));
+			}
+		}
+		catch (StateFileException ex)
+		{
+			text2 = ex.Message;
+		}
+		catch (Exception ex2)
+		{
+			text2 = ex2.Message;
+		}
+		if (text2 != null)
+		{
+			MessageBox.Show("ROM 同目录下的即时存档文件无法使用，本次已忽略。\r\n\r\n" + text2 + "\r\n\r\n文件：" + text, "即时存档不兼容", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			stateSlotFile = StateSlotFile.Create(_romPath, _core.RomHash, _core.RomSize, _core.CoreName, platform, LinkConfig.SaveSuffix(_linkMode));
+		}
+		_stateFile = stateSlotFile;
+		if (_slot > _stateFile.Capacity)
+		{
+			_slot = 1;
+		}
+		RefreshSlotLists();
+	}
+
+	private void SetScaleMode(ScaleMode mode)
+	{
+		_scaleMode = mode;
+		SaveSettings(SettingsPath);
+		UpdateScaleMenu();
+		UpdateTitle();
+		Invalidate();
+	}
+
+	private void PushRecent(string path)
+	{
+		if (!string.IsNullOrEmpty(path))
+		{
+			_recent.RemoveAll((string s) => string.Equals(s, path, StringComparison.OrdinalIgnoreCase));
+			_recent.Insert(0, path);
+			while (_recent.Count > 10)
+			{
+				_recent.RemoveAt(_recent.Count - 1);
+			}
+			SaveSettings(SettingsPath);
+		}
+	}
+
+	private void BuildRecentMenu()
+	{
+		if (_miRecent == null)
+		{
+			return;
+		}
+		_miRecent.DropDownItems.Clear();
+		if (_recent.Count == 0)
+		{
+			ToolStripMenuItem toolStripMenuItem = new ToolStripMenuItem("（还没有打开过 ROM）");
+			toolStripMenuItem.Enabled = false;
+			_miRecent.DropDownItems.Add(toolStripMenuItem);
+			return;
+		}
+		foreach (string item in _recent)
+		{
+			string p = item;
+			ToolStripMenuItem toolStripMenuItem2 = new ToolStripMenuItem(Path.GetFileName(p));
+			toolStripMenuItem2.ToolTipText = p;
+			toolStripMenuItem2.Click += delegate
+			{
+				if (!File.Exists(p))
+				{
+					MessageBox.Show(this, "未找到文件：\r\n" + p, "打开历史", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				}
+				else
+				{
+					LoadRom(p);
+				}
+			};
+			_miRecent.DropDownItems.Add(toolStripMenuItem2);
+		}
+	}
+
+	private void ReloadRom()
+	{
+		if (string.IsNullOrEmpty(_romPath))
+		{
+			MessageBox.Show(this, "当前没有加载 ROM。", "重载 ROM", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+		}
+		else if (!File.Exists(_romPath))
+		{
+			MessageBox.Show(this, "未找到文件：\r\n" + _romPath, "重载 ROM", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+		}
+		else
+		{
+			LoadRom(_romPath);
+		}
+	}
+
+	private void OpenRomDialog()
+	{
+		string text = AskForRom();
+		if (text != null)
+		{
+			LoadRom(text);
+		}
+	}
+
+	private void ConvertCiaToCci()
+	{
+		using CiaConvertForm ciaConvertForm = new CiaConvertForm();
+		DialogResult dialogResult = ciaConvertForm.ShowDialog(this);
+		if (dialogResult == DialogResult.OK && !string.IsNullOrEmpty(ciaConvertForm.OutputPath) && File.Exists(ciaConvertForm.OutputPath))
+		{
+			LoadRom(ciaConvertForm.OutputPath);
+		}
+	}
+
+	private void Decrypt3dsRom()
+	{
+		using CiaConvertForm ciaConvertForm = new CiaConvertForm(decryptMode: true);
+		DialogResult dialogResult = ciaConvertForm.ShowDialog(this);
+		if (dialogResult == DialogResult.OK && !string.IsNullOrEmpty(ciaConvertForm.OutputPath) && File.Exists(ciaConvertForm.OutputPath))
+		{
+			LoadRom(ciaConvertForm.OutputPath);
+		}
+	}
+
+	private void LoadRom(string path)
+	{
+		if (_memoryForm != null && !_memoryForm.IsDisposed)
+		{
+			_memoryForm.Close();
+		}
+		string romPath = _romPath;
+		_running = false;
+		if (_thread != null && _thread.IsAlive)
+		{
+			_thread.Join(2000);
+		}
+		try
+		{
+			SaveSram();
+		}
+		catch
+		{
+		}
+		try
+		{
+			string fullPath = Path.GetFullPath(path);
+			string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
+			RetroPlatform platform = Platforms.Detect(fullPath);
+			_core.UnloadGame();
+			_core.FrameReady = false;
+			for (int i = 0; i < 16; i++)
+			{
+				_core.SetButton(i, down: false);
+			}
+			if (!EnsureCore(platform, SaveDirFor(platform, fileNameWithoutExtension)))
+			{
+				TryRestore(romPath);
+				return;
+			}
+			_platform = platform;
+		RefreshGameKeys();
+			_core.Platform = _platform;
+			bool flag = _linkMode != LinkMode.Off;
+			if (!Platforms.SupportsLink(_platform) && flag)
+			{
+				_linkMode = LinkMode.Off;
+			}
+			ApplyLinkOptions();
+			ApplyPlatformOptions();
+			_core.AudioGapHeuristics = Platforms.IsGbFamily(_platform);
+			if (!MaybeAskSlot2(fileNameWithoutExtension))
+			{
+				TryRestore(romPath);
+				return;
+			}
+			if (!LoadGameWithSlot2(fullPath))
+			{
+				MessageBox.Show("核心无法加载这个 ROM。", "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				TryRestore(romPath);
+				return;
+			}
+			_romPath = fullPath;
+			_gameName = fileNameWithoutExtension;
+			_titleInfo = "";
+			if (!Platforms.SupportsLink(_platform) && flag)
+			{
+				_titleInfo = "GB/GBC 不支持 GBA 联机线，已关闭联机";
+			}
+			SetupSram();
+			_slot = 1;
+			_paused = false;
+			_fastForward = false;
+			_lastRomDir = Path.GetDirectoryName(_romPath);
+			PushRecent(_romPath);
+			SetupStateFile();
+			ResetPlaybackState();
+			AdjustWindowAspect();
+			SaveSettings(SettingsPath);
+			UpdateBottomWindow();
+			UpdateTitle();
+			UpdateMenuState();
+			Invalidate();
+			StartThread();
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("打开 ROM 失败：" + ex.Message, "打开 ROM", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+			TryRestore(romPath);
+		}
+	}
+
+	private void TryRestore(string rom)
+	{
+		if (rom == null)
+		{
+			return;
+		}
+		try
+		{
+			_romPath = rom;
+			_gameName = Path.GetFileNameWithoutExtension(rom);
+			_titleInfo = "";
+			_platform = Platforms.Detect(rom);
+		RefreshGameKeys();
+			if (EnsureCore(_platform, SaveDirFor(_platform, Path.GetFileNameWithoutExtension(rom))))
+			{
+				_core.Platform = _platform;
+				if (!Platforms.SupportsLink(_platform))
+				{
+					_linkMode = LinkMode.Off;
+				}
+				ApplyLinkOptions();
+				ApplyPlatformOptions();
+				_core.AudioGapHeuristics = Platforms.IsGbFamily(_platform);
+				if (LoadGameWithSlot2(rom))
+				{
+					SetupSram();
+					SetupStateFile();
+					ResetPlaybackState();
+					UpdateBottomWindow();
+					StartThread();
+					UpdateTitle();
+					UpdateMenuState();
+					Invalidate();
+				}
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	private void ApplyLinkOptions()
+	{
+		if (_core == null)
+		{
+			return;
+		}
+		_core.ClearCoreOptions();
+		if (Platforms.SupportsLink(_platform) && _linkMode != LinkMode.Off)
+		{
+			_core.SetCoreOption("retrotool_link_mode", (_linkMode == LinkMode.Host) ? "host" : "join");
+			_core.SetCoreOption("retrotool_link_port", _linkPort.ToString());
+			if (_linkMode == LinkMode.Join)
+			{
+				_core.SetCoreOption("retrotool_link_address", _linkAddress);
+			}
+		}
+	}
+
+	private void ApplyPlatformOptions()
+	{
+		if (_core == null)
+		{
+			return;
+		}
+		_core.SetCoreOption("mgba_use_bios", "ON");
+		_core.SetCoreOption("mgba_skip_bios", _bootAnimation ? "OFF" : "ON");
+		if (_platform == RetroPlatform.NDS)
+		{
+			_core.SetCoreOption("melonds_screen_layout", string.IsNullOrEmpty(_ndsLayout) ? "Top/Bottom" : _ndsLayout);
+			_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
+			_core.SetCoreOption("melonds_touch_mode", string.IsNullOrEmpty(_ndsTouchMode) ? "Touch" : _ndsTouchMode);
+			_core.SetCoreOption("melonds_console_mode", string.IsNullOrEmpty(_ndsConsoleMode) ? "DS" : _ndsConsoleMode);
+			_core.SetCoreOption("melonds_boot_directly", _ndsBootDirectly ? "enabled" : "disabled");
+			string value = Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_INTERP");
+			if (string.IsNullOrEmpty(value))
+			{
+				value = _ndsAudioInterp;
+			}
+			if (string.IsNullOrEmpty(value))
+			{
+				value = "Cubic";
+			}
+			string value2 = Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_BITS");
+			if (string.IsNullOrEmpty(value2))
+			{
+				value2 = "16-bit";
+			}
+			_core.SetCoreOption("melonds_audio_interpolation", value);
+			_core.SetCoreOption("melonds_audio_bitrate", value2);
+			return;
+		}
+		if (_platform == RetroPlatform.ThreeDS)
+		{
+			_core.SetCoreOption("citra_render_3d", string.IsNullOrEmpty(_3dMode) ? "off" : _3dMode);
+			_core.SetCoreOption("citra_factor_3d", _3dFactor.ToString());
+			_core.SetCoreOption("citra_layout_option", "default");
+			_core.SetCoreOption("citra_resolution_factor", "1");
+			_core.SetCoreOption("citra_enable_motion", _motion3d ? "enabled" : "disabled");
+			_core.SetCoreOption("citra_motion_sensitivity", "100");
+			_core.SetMotion(0f, -1f, 0f, 0f, 0f, 0f);
+			_core.MicrophoneSource = ParseMicSource(_micSource);
+			_core.CameraImagePath = _camImage;
+			_core.SetCoreOption("citra_swap_screen", "false");
+		}
+		if (Platforms.IsGbFamily(_platform))
+		{
+			_core.SetCoreOption("mgba_gb_model", GbDisplay.ResolveModel(_gbModelChoice, _platform));
+			_core.SetCoreOption("mgba_sgb_borders", _sgbBorders ? "ON" : "OFF");
+			string text = (string.IsNullOrEmpty(_gbPalette) ? "Grayscale" : _gbPalette);
+			if (GbDisplay.IsKnownPalette(text))
+			{
+				_core.SetCoreOption("mgba_gb_colors", text);
+			}
+		}
+	}
+
+	private void SetupSram()
+	{
+		string text = SaveManager.NativeDirectory(_saveRoot, Platforms.Name(_platform), _gameName);
+		Directory.CreateDirectory(text);
+		_sramPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
+		_rtcPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".rtc");
+		LoadSram();
+	}
+
+	private void StartThread()
+	{
+		_running = true;
+		_thread = new Thread(RunLoop);
+		_thread.IsBackground = true;
+		_thread.Start();
+	}
+
+	private void StartLinkReadyWait()
+	{
+		_waitingForLink = true;
+		ShowTitleInfo("联机：等待对方连接…");
+		_linkWaitThread = new Thread(LinkReadyLoop);
+		_linkWaitThread.IsBackground = true;
+		_linkWaitThread.Start();
+	}
+
+	private void LinkReadyLoop()
+	{
+		while (_waitingForLink && !base.IsDisposed)
+		{
+			if (_core == null)
+			{
+				return;
+			}
+			int num = _core.ServiceLink(10);
+			if (num == 4)
+			{
+				break;
+			}
+		}
+		if (!_waitingForLink || base.IsDisposed)
+		{
+			return;
+		}
+		DateTime dateTime = DateTime.UtcNow.AddMilliseconds(500.0);
+		while (_waitingForLink && !base.IsDisposed && DateTime.UtcNow < dateTime)
+		{
+			Thread.Sleep(5);
+		}
+		if (!_waitingForLink || base.IsDisposed)
+		{
+			return;
+		}
+		try
+		{
+			BeginInvoke((MethodInvoker)delegate
+			{
+				if (_waitingForLink && !base.IsDisposed)
+				{
+					_waitingForLink = false;
+					ShowTitleInfo("联机：已连接，开始");
+					StartThread();
+				}
+			});
+		}
+		catch
+		{
+		}
+	}
+
+	private static string FindCore()
+	{
+		string text = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cores");
+		if (!Directory.Exists(text))
+		{
+			return null;
+		}
+		string[] array = new string[3] { "mgba_libretro.dll", "vba_next_libretro.dll", "gambatte_libretro.dll" };
+		for (int i = 0; i < array.Length; i++)
+		{
+			string text2 = Path.Combine(text, array[i]);
+			if (File.Exists(text2))
+			{
+				return text2;
+			}
+		}
+		string[] files = Directory.GetFiles(text, "*_libretro.dll");
+		if (files.Length > 0)
+		{
+			return files[0];
+		}
+		return null;
+	}
+
+	private bool LoadGameWithSlot2(string path)
+	{
+		if (_core == null)
+		{
+			return false;
+		}
+		if (_platform == RetroPlatform.NDS && !string.IsNullOrEmpty(_ndsGbaPath) && File.Exists(_ndsGbaPath))
+		{
+			int num = 1;
+			if (num >= 0)
+			{
+				if (_core.LoadGameSpecial(num, new string[2] { path, _ndsGbaPath }))
+				{
+					_titleInfo = "Slot-2：" + Path.GetFileNameWithoutExtension(_ndsGbaPath);
+					return true;
+				}
+				_titleInfo = "Slot-2 GBA 卡加载失败，已按单卡启动";
+			}
+		}
+		return _core.LoadGame(path);
+	}
+
+	private bool MaybeAskSlot2(string gameName)
+	{
+		if (_platform != RetroPlatform.NDS || !_ndsGbaAsk || _smoke || _skipSlot2Prompt)
+		{
+			return true;
+		}
+		using Slot2PromptForm slot2PromptForm = new Slot2PromptForm(gameName, _ndsGbaPath);
+		if (slot2PromptForm.ShowDialog(this) != DialogResult.OK)
+		{
+			return false;
+		}
+		_ndsGbaPath = ((slot2PromptForm.ResultPath == null) ? "" : slot2PromptForm.ResultPath);
+		if (slot2PromptForm.DontAskAgain)
+		{
+			_ndsGbaAsk = false;
+		}
+		try
+		{
+			SaveSettings(SettingsPath);
+		}
+		catch
+		{
+		}
+		return true;
+	}
+
+	private static string Slot2Label(string path)
+	{
+		if (string.IsNullOrEmpty(path))
+		{
+			return "没有插 GBA 卡";
+		}
+		return "插了「" + Path.GetFileName(path) + "」";
+	}
+
+	private static string CoreFileNameFor(RetroPlatform platform)
+	{
+		return platform switch
+		{
+			RetroPlatform.NDS => "melonDS_libretro.dll", 
+			RetroPlatform.ThreeDS => "azahar_libretro.dll", 
+			_ => "mgba_libretro.dll", 
+		};
+	}
+
+	private string ResolveCorePath(RetroPlatform platform)
+	{
+		if (!string.IsNullOrEmpty(_cliCorePath))
+		{
+			return _cliCorePath;
+		}
+		string text = CoreFileNameFor(platform);
+		if (Directory.Exists(_coresDir))
+		{
+			string text2 = Path.Combine(_coresDir, text);
+			if (File.Exists(text2))
+			{
+				return text2;
+			}
+			if (platform == RetroPlatform.ThreeDS)
+			{
+				string[] array = new string[3] { "azahar_libretro.dll", "citra_libretro.dll", "panda3ds_libretro.dll" };
+				for (int i = 0; i < array.Length; i++)
+				{
+					string text3 = Path.Combine(_coresDir, array[i]);
+					if (File.Exists(text3))
+					{
+						return text3;
+					}
+				}
+				return null;
+			}
+			string[] files = Directory.GetFiles(_coresDir, "*_libretro.dll");
+			for (int i = 0; i < files.Length; i++)
+			{
+				if (string.Equals(Path.GetFileName(files[i]), text, StringComparison.OrdinalIgnoreCase))
+				{
+					return files[i];
+				}
+			}
+		}
+		return (platform == RetroPlatform.NDS) ? null : FindCore();
+	}
+
+	private string SaveDirFor(RetroPlatform platform, string gameName)
+	{
+		if (string.IsNullOrEmpty(gameName))
+		{
+			return null;
+		}
+		return platform switch
+		{
+			RetroPlatform.NDS => Path.Combine(_saveRoot, "Native", "NDS", SaveManager.Sanitize(gameName)), 
+			RetroPlatform.ThreeDS => Path.Combine(_saveRoot, "Native", "3DS", SaveManager.Sanitize(gameName)), 
+			_ => null, 
+		};
+	}
+
+	private bool EnsureCore(RetroPlatform platform)
+	{
+		return EnsureCore(platform, null);
+	}
+
+	private bool EnsureCore(RetroPlatform platform, string saveDir)
+	{
+		string text = ResolveCorePath(platform);
+		if (text == null)
+		{
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			return false;
+		}
+		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
+		{
+			_core.Platform = platform;
+			_core.FrameDone = OnCoreFrameDone;
+			return true;
+		}
+		if (_core != null)
+		{
+			try
+			{
+				_core.Dispose();
+			}
+			catch
+			{
+			}
+			_core = null;
+		}
+		try
+		{
+			LibretroCore libretroCore = new LibretroCore();
+			libretroCore.Load(text);
+			if (!string.IsNullOrEmpty(saveDir))
+			{
+				libretroCore.SaveDirectory = saveDir;
+			}
+			if (platform == RetroPlatform.ThreeDS)
+			{
+				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", "3ds");
+			}
+			libretroCore.Init();
+			libretroCore.AudioDeviceName = _audioDevice;
+			libretroCore.AudioVolume = (float)_volume / 100f;
+			libretroCore.CoreMessage += delegate(string text2)
+			{
+				try
+				{
+					BeginInvoke((MethodInvoker)delegate
+					{
+						_linkMessage = text2;
+						_linkMessageUntil = DateTime.Now.AddSeconds(5.0);
+						ShowTitleInfo(text2);
+						Invalidate();
+					});
+				}
+				catch
+				{
+				}
+			};
+			libretroCore.Platform = platform;
+			libretroCore.FrameDone = OnCoreFrameDone;
+			_core = libretroCore;
+			_activeCorePath = text;
+			_activeSaveDir = saveDir;
+			return true;
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show(ex.Message, "加载核心失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+			_core = null;
+			return false;
+		}
+	}
+
+	private string AskForRom()
+	{
+		using (OpenFileDialog openFileDialog = new OpenFileDialog())
+		{
+			openFileDialog.Title = "打开 ROM（GBA / GB / GBC）";
+			openFileDialog.Filter = Platforms.RomFilter;
+			openFileDialog.RestoreDirectory = true;
+			if (!string.IsNullOrEmpty(_lastRomDir) && Directory.Exists(_lastRomDir))
+			{
+				openFileDialog.InitialDirectory = _lastRomDir;
+			}
+			if (openFileDialog.ShowDialog(this) == DialogResult.OK)
+			{
+				return openFileDialog.FileName;
+			}
+		}
+		return null;
+	}
+
+	private void RunLoop()
+	{
+		double num = 60.0;
+		if (_core != null)
+		{
+			double fps = _core.AvInfo.timing.fps;
+			if (fps > 1.0)
+			{
+				num = fps;
+			}
+		}
+		double num2 = 1000.0 / num;
+		Stopwatch stopwatch = Stopwatch.StartNew();
+		double num3 = 0.0;
+		_perfAt = Environment.TickCount;
+		while (_running)
+		{
+			if (_paused)
+			{
+				Thread.Sleep(10);
+				num3 = stopwatch.Elapsed.TotalMilliseconds;
+				continue;
+			}
+			long ticks = stopwatch.Elapsed.Ticks;
+			lock (_emuLock)
+			{
+				double num4 = (double)(stopwatch.Elapsed.Ticks - ticks) * 1000.0 / 10000.0;
+				if (num4 > MaxLockWaitMs)
+				{
+					MaxLockWaitMs = num4;
+				}
+				if (!_paused)
+				{
+					RunOneFrame();
+					_linkFrame++;
+					if (!_fastForward)
+					{
+						int num5 = _core.SyncFrame((int)_linkFrame, 25);
+						_perfFrames++;
+						_perfSyncMs += num5;
+						if (num5 > _perfSyncMax)
+						{
+							_perfSyncMax = num5;
+						}
+					}
+				}
+			}
+			if (_fastForward)
+			{
+				continue;
+			}
+			if (_pacingReset)
+			{
+				_pacingReset = false;
+				num3 = stopwatch.Elapsed.TotalMilliseconds;
+			}
+			bool flag = Math.Abs(_speed - 1f) < 0.001f && _core.AudioOpen && !_core.MuteAudio && _linkMode == LinkMode.Off;
+			if (flag && _legacyPacing)
+			{
+				int num6 = 0;
+				while (_running && !_paused && !_fastForward && _core.AudioQueuedMs > 30.0 && num6 < 80)
+				{
+					int num7 = _core.PumpLink(1);
+					if (num7 < 1)
+					{
+						Thread.Sleep(1 - num7);
+					}
+					num6++;
+					GuardHits++;
+				}
+				num3 = stopwatch.Elapsed.TotalMilliseconds;
+			}
+			else if (flag)
+			{
+				int num8 = 0;
+				while (_running && !_paused && !_fastForward && _core.AudioQueuedMs > 60.0 && num8 < 200)
+				{
+					int num7 = _core.PumpLink(1);
+					if (num7 < 1)
+					{
+						Thread.Sleep(1 - num7);
+					}
+					num8++;
+					GuardHits++;
+				}
+				double totalMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
+				double num9 = (_core.AudioQueuedMs - 32.0) * 0.02;
+				if (num9 > 0.6)
+				{
+					num9 = 0.6;
+				}
+				if (num9 < -0.6)
+				{
+					num9 = -0.6;
+				}
+				num3 += num2 + num9;
+				double totalMilliseconds2 = stopwatch.Elapsed.TotalMilliseconds;
+				if (num3 < totalMilliseconds2 - num2 * 2.0)
+				{
+					num3 = totalMilliseconds2;
+				}
+				double totalMilliseconds3 = stopwatch.Elapsed.TotalMilliseconds;
+				FrameClock.WaitUntil(stopwatch, num3);
+				double num10 = stopwatch.Elapsed.TotalMilliseconds - totalMilliseconds3;
+				double num11 = stopwatch.Elapsed.TotalMilliseconds - totalMilliseconds;
+				if (num11 > MaxPaceMs)
+				{
+					MaxPaceMs = num11;
+				}
+			}
+			else
+			{
+				double num12 = num2 / (double)Math.Max(0.05f, _speed);
+				num3 += num12;
+				double totalMilliseconds4 = stopwatch.Elapsed.TotalMilliseconds;
+				if (num3 < totalMilliseconds4 - num12 * 2.0)
+				{
+					num3 = totalMilliseconds4;
+				}
+				int num13 = (int)(num3 - totalMilliseconds4);
+				if (num13 > 0)
+				{
+					Thread.Sleep(num13);
+				}
+			}
+			if (_linkMode != LinkMode.Off && _perfFrames > 0 && Environment.TickCount - _perfAt >= 1000)
+			{
+				try
+				{
+					long num14 = Environment.TickCount - _perfAt;
+					string contents = $"t={DateTime.Now:HH:mm:ss} fps={(double)_perfFrames * 1000.0 / (double)num14:0.0} sync_frames={_perfFrames} sync_ms={_perfSyncMs} sync_max={_perfSyncMax} audio_q={_core.AudioQueuedMs:0.0} q_min={((_qMin == double.MaxValue) ? (-1.0) : _qMin):0.0} q_max={_qMax:0.0}\r\n";
+					string text = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+					Directory.CreateDirectory(text);
+					File.AppendAllText(Path.Combine(text, "perf-" + Process.GetCurrentProcess().Id + ".txt"), contents);
+				}
+				catch
+				{
+				}
+				_perfAt = Environment.TickCount;
+				_perfFrames = 0;
+				_perfSyncMs = 0L;
+				_perfSyncMax = 0L;
+				_qMin = double.MaxValue;
+				_qMax = 0.0;
+			}
+		}
+	}
+
+	protected override void OnShown(EventArgs e)
+	{
+		base.OnShown(e);
+		if (_failed)
+		{
+			Close();
+			return;
+		}
+		if (!_smoke)
+		{
+			TryArrangeWindows();
+		}
+		if (_ndsDualScreen && _bottomForm != null && !_bottomForm.IsDisposed && _bottomAutoAligned)
+		{
+			FitMainForDualStack();
+			AlignAndFitBottom();
+			UpdateBottomMenuState();
+		}
+		if (!_smoke)
+		{
+			return;
+		}
+		System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+		t.Interval = 2500;
+		t.Tick += delegate
+		{
+			t.Stop();
+			try
+			{
+				using (Bitmap bitmap = new Bitmap(base.ClientSize.Width, base.ClientSize.Height))
+				{
+					DrawToBitmap(bitmap, new Rectangle(0, 0, base.ClientSize.Width, base.ClientSize.Height));
+					bitmap.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "smoke-shot.png"), ImageFormat.Png);
+				}
+				StringBuilder stringBuilder = new StringBuilder();
+				stringBuilder.Append("audio_open=").Append(_core.AudioOpen).Append('\n');
+				stringBuilder.Append("audio_rate=").Append(_core.AudioRate).Append('\n');
+				stringBuilder.Append("audio_input_rate=").Append(_core.AudioInputRate).Append('\n');
+				stringBuilder.Append("audio_stats=").Append(_core.AudioStats()).Append('\n');
+				stringBuilder.Append("audio_device=").Append(_core.AudioOutputName).Append('\n');
+				stringBuilder.Append("audio_volume=").Append(_core.AudioVolume.ToString("0.00")).Append('\n');
+				stringBuilder.Append("dpi=").Append(Dpi.Factor.ToString("0.00")).Append('\n');
+				stringBuilder.Append("screen=").Append(Screen.PrimaryScreen.Bounds.Width).Append('x')
+					.Append(Screen.PrimaryScreen.Bounds.Height)
+					.Append('\n');
+				stringBuilder.Append("audio_buffer_ms=").Append(_core.AudioBufferMs.ToString("0.0")).Append('\n');
+				stringBuilder.Append("audio_queued_ms=").Append(_core.AudioQueuedMs.ToString("0.0")).Append('\n');
+				stringBuilder.Append("audio_q_min=").Append((_qMin == double.MaxValue) ? (-1.0) : _qMin).Append('\n');
+				stringBuilder.Append("audio_q_max=").Append(_qMax).Append('\n');
+				stringBuilder.Append("scale=").Append(_scaleMode.ToString()).Append('\n');
+				stringBuilder.Append("platform=").Append(Platforms.Name(_platform)).Append('\n');
+				stringBuilder.Append("bootanim=").Append(_bootAnimation ? "On" : "Off").Append('\n');
+				stringBuilder.Append("gbmodel=").Append(_gbModelChoice).Append('\n');
+				stringBuilder.Append("gbpal=").Append(_gbPalette).Append('\n');
+				stringBuilder.Append("sgbborders=").Append(_sgbBorders ? "On" : "Off").Append('\n');
+				stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
+				stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
+				stringBuilder.Append("ndsview=").Append(_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")).Append('\n');
+				stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
+				stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
+				stringBuilder.Append("ndsfreetop=").Append(NormRectToString(_ndsTopNorm)).Append('\n');
+				stringBuilder.Append("ndsfreebottom=").Append(NormRectToString(_ndsBottomNorm)).Append('\n');
+				stringBuilder.Append("ndsgba=").Append((_ndsGbaPath == null) ? "" : Path.GetFileName(_ndsGbaPath)).Append('\n');
+				stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
+				stringBuilder.Append("link_menu=").Append(_miLink != null && _miLink.Enabled).Append('\n');
+				stringBuilder.Append("av=").Append(_core.AvInfo.geometry.base_width).Append('x')
+					.Append(_core.AvInfo.geometry.base_height)
+					.Append('\n');
+				StringBuilder stringBuilder2 = new StringBuilder();
+				MemoryRegion[] memoryRegions = _core.MemoryRegions;
+				foreach (MemoryRegion memoryRegion in memoryRegions)
+				{
+					stringBuilder2.Append(memoryRegion.Name).Append(':').Append(memoryRegion.Length)
+						.Append(' ');
+				}
+				stringBuilder.Append("regions=").Append(stringBuilder2.ToString()).Append('\n');
+				File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "smoke-info.txt"), stringBuilder.ToString());
+			}
+			catch
+			{
+			}
+			Close();
+		};
+		t.Start();
+	}
+
+	protected override void OnResize(EventArgs e)
+	{
+		base.OnResize(e);
+		Invalidate();
+	}
+
+	protected override void WndProc(ref Message m)
+	{
+		if (m.Msg == 32769)
+		{
+			Interlocked.Exchange(ref _repaintPending, 0);
+			if (_core != null)
+			{
+				_core.FrameReady = false;
+			}
+			if (base.WindowState != FormWindowState.Minimized)
+			{
+				Invalidate();
+				Update();
+			}
+			if (_bottomForm != null && !_bottomForm.IsDisposed)
+			{
+				_bottomForm.RenderNow();
+			}
+			m.Result = IntPtr.Zero;
+			return;
+		}
+		if (m.Msg == WM_RETROTOOL_TILE)
+		{
+			int num = m.WParam.ToInt32();
+			ApplyTileLayout(num & 0xFF, (num >> 8) & 0xFF, (num >> 16) & 0xFF);
+			m.Result = IntPtr.Zero;
+			return;
+		}
+		base.WndProc(ref m);
+		if (m.Msg != 132 || m.Result.ToInt32() != 1)
+		{
+			return;
+		}
+		int num2 = HitTestResizeBorder(m.LParam);
+		if (num2 != 1)
+		{
+			m.Result = new IntPtr(num2);
+		}
+		else if (_windowFree && !_fullscreen)
+		{
+			long num3 = m.LParam.ToInt64();
+			int num4 = (short)(num3 & 0xFFFF);
+			int num5 = (short)((num3 >> 16) & 0xFFFF);
+			Point p = PointToClient(new Point(num4, num5));
+			int num6 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+			if (p.Y >= num6 && !NdsFreePointOnScreen(p))
+			{
+				m.Result = new IntPtr(2);
+			}
+		}
+	}
+
+	private int HitTestResizeBorder(IntPtr lParam)
+	{
+		if (_fullscreen || base.WindowState != FormWindowState.Normal)
+		{
+			return 1;
+		}
+		long num = lParam.ToInt64();
+		int num2 = (short)(num & 0xFFFF);
+		int num3 = (short)((num >> 16) & 0xFFFF);
+		Point point = PointToClient(new Point(num2, num3));
+		int num4 = Dpi.S(10);
+		int num5 = base.ClientSize.Width;
+		int num6 = base.ClientSize.Height;
+		int num7 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		bool flag = point.Y >= 0 && point.Y < num7;
+		bool flag2 = !flag && point.X >= 0 && point.X < num4;
+		bool flag3 = !flag && point.X <= num5 && point.X >= num5 - num4;
+		bool flag4 = false;
+		bool flag5 = point.Y <= num6 && point.Y >= num6 - num4;
+		if (flag2 && flag4)
+		{
+			return 13;
+		}
+		if (flag3 && flag4)
+		{
+			return 14;
+		}
+		if (flag2 && flag5)
+		{
+			return 16;
+		}
+		if (flag3 && flag5)
+		{
+			return 17;
+		}
+		if (flag2)
+		{
+			return 10;
+		}
+		if (flag3)
+		{
+			return 11;
+		}
+		if (flag4)
+		{
+			return 12;
+		}
+		if (flag5)
+		{
+			return 15;
+		}
+		return 1;
+	}
+
+	private void TryArrangeWindows()
+	{
+		if (_windowFree)
+		{
+			return;
+		}
+		List<PeerWindow> list = FindOtherMainWindows();
+		int num = list.Count + 1;
+		if (num > 4)
+		{
+			SetPlayerSlot(0);
+			return;
+		}
+		if (num == 1)
+		{
+			SetPlayerSlot(0);
+			return;
+		}
+		PeerWindow peerWindow = list[0];
+		for (int i = 1; i < list.Count; i++)
+		{
+			if (list[i].Started < peerWindow.Started)
+			{
+				peerWindow = list[i];
+			}
+		}
+		int num2 = ScreenIndexOf(Screen.FromHandle(peerWindow.Handle));
+		List<PeerWindow> list2 = new List<PeerWindow>(list);
+		Process currentProcess = Process.GetCurrentProcess();
+		PeerWindow peerWindow2 = new PeerWindow();
+		peerWindow2.Handle = base.Handle;
+		peerWindow2.Pid = currentProcess.Id;
+		try
+		{
+			peerWindow2.Started = currentProcess.StartTime;
+		}
+		catch
+		{
+			peerWindow2.Started = DateTime.MinValue;
+		}
+		list2.Add(peerWindow2);
+		list2.Sort(delegate(PeerWindow a, PeerWindow b)
+		{
+			int num5 = a.Started.CompareTo(b.Started);
+			return (num5 != 0) ? num5 : a.Pid.CompareTo(b.Pid);
+		});
+		int num3 = ((num != 2) ? 1 : 0);
+		for (int i = 0; i < list2.Count; i++)
+		{
+			int num4 = i + 1;
+			if (list2[i].Handle == base.Handle)
+			{
+				ApplyTileLayout(num4, num3, num2);
+				continue;
+			}
+			int value = (num2 << 16) | (num3 << 8) | num4;
+			PostMessage(list2[i].Handle, WM_RETROTOOL_TILE, new IntPtr(value), IntPtr.Zero);
+		}
+		Activate();
+	}
+
+	private static int ScreenIndexOf(Screen screen)
+	{
+		Screen[] allScreens = Screen.AllScreens;
+		for (int i = 0; i < allScreens.Length; i++)
+		{
+			if (string.Equals(allScreens[i].DeviceName, screen.DeviceName, StringComparison.OrdinalIgnoreCase))
+			{
+				return i;
+			}
+		}
+		return 0;
+	}
+
+	private static List<PeerWindow> FindOtherMainWindows()
+	{
+		List<PeerWindow> list = new List<PeerWindow>();
+		Process currentProcess = Process.GetCurrentProcess();
+		int id = currentProcess.Id;
+		string processName = currentProcess.ProcessName;
+		string executablePath = Application.ExecutablePath;
+		Process[] processesByName = Process.GetProcessesByName(processName);
+		foreach (Process process in processesByName)
+		{
+			if (process.Id == id)
+			{
+				process.Dispose();
+				continue;
+			}
+			try
+			{
+				string text = null;
+				try
+				{
+					text = process.MainModule.FileName;
+				}
+				catch
+				{
+				}
+				if (text != null && !string.Equals(text, executablePath, StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+				process.Refresh();
+				IntPtr mainWindowHandle = process.MainWindowHandle;
+				if (!(mainWindowHandle == IntPtr.Zero))
+				{
+					PeerWindow peerWindow = new PeerWindow();
+					peerWindow.Handle = mainWindowHandle;
+					peerWindow.Pid = process.Id;
+					try
+					{
+						peerWindow.Started = process.StartTime;
+					}
+					catch
+					{
+						peerWindow.Started = DateTime.MinValue;
+					}
+					list.Add(peerWindow);
+				}
+			}
+			catch
+			{
+			}
+			finally
+			{
+				process.Dispose();
+			}
+		}
+		return list;
+	}
+
+	private void ApplyTileLayout(int slot, int mode, int screenIndex)
+	{
+		if (base.IsDisposed || !base.IsHandleCreated)
+		{
+			return;
+		}
+		try
+		{
+			if (_fullscreen)
+			{
+				ToggleFullscreen();
+			}
+			if (base.WindowState != FormWindowState.Normal)
+			{
+				base.WindowState = FormWindowState.Normal;
+			}
+			SetPlayerSlot(slot);
+			Screen[] allScreens = Screen.AllScreens;
+			if (screenIndex < 0 || screenIndex >= allScreens.Length)
+			{
+				screenIndex = 0;
+			}
+			Rectangle workingArea = allScreens[screenIndex].WorkingArea;
+			int num = workingArea.Width / 2;
+			int num2 = workingArea.Height / 2;
+			Rectangle bounds;
+			if (mode == 0)
+			{
+				bounds = ((slot == 2) ? new Rectangle(workingArea.Left + num, workingArea.Top, workingArea.Width - num, workingArea.Height) : new Rectangle(workingArea.Left, workingArea.Top, num, workingArea.Height));
+			}
+			else
+			{
+				switch (slot)
+				{
+				default:
+					return;
+				case 1:
+					bounds = new Rectangle(workingArea.Left, workingArea.Top, num, num2);
+					break;
+				case 2:
+					bounds = new Rectangle(workingArea.Left + num, workingArea.Top, workingArea.Width - num, num2);
+					break;
+				case 3:
+					bounds = new Rectangle(workingArea.Left, workingArea.Top + num2, num, workingArea.Height - num2);
+					break;
+				case 4:
+					bounds = new Rectangle(workingArea.Left + num, workingArea.Top + num2, workingArea.Width - num, workingArea.Height - num2);
+					break;
+				}
+			}
+			base.Bounds = bounds;
+		}
+		catch
+		{
+		}
+	}
+
+	private void SetPlayerSlot(int slot)
+	{
+		if (slot < 0 || slot > 4)
+		{
+			slot = 0;
+		}
+		bool flag = _playerSlot != slot;
+		_playerSlot = slot;
+		UpdatePlayerButton();
+		if (flag)
+		{
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private void UpdatePlayerButton()
+	{
+		if (_miPlayerInfo == null)
+		{
+			return;
+		}
+		bool flag = _playerSlot >= 1;
+		_miPlayerInfo.Visible = flag;
+		if (flag)
+		{
+			_miPlayerInfo.Text = PlayerDisplayName;
+			_miPlayerInfo.ToolTipText = "玩家" + _playerSlot + "，点击修改名称";
+			if (_menu != null)
+			{
+				_menu.PerformLayout();
+			}
+		}
+	}
+
+	private void EditPlayerName()
+	{
+		if (_playerSlot < 1)
+		{
+			return;
+		}
+		using PlayerNameForm playerNameForm = new PlayerNameForm("玩家 " + _playerSlot + " 名称", PlayerDisplayName);
+		if (playerNameForm.ShowDialog(this) == DialogResult.OK)
+		{
+			string text = playerNameForm.PlayerName;
+			if (text == null)
+			{
+				text = "";
+			}
+			text = text.Trim();
+			if (text.Length > 10)
+			{
+				text = text.Substring(0, 10);
+			}
+			if (string.Equals(text, "玩家" + _playerSlot, StringComparison.Ordinal))
+			{
+				text = "";
+			}
+			_playerCustomName = text;
+			UpdatePlayerButton();
+		}
+	}
+
+	protected override void OnDeactivate(EventArgs e)
+	{
+		base.OnDeactivate(e);
+		if (_core == null)
+		{
+			return;
+		}
+		StopRewind();
+		ReleaseAllButtons();
+		_frameCombo.Clear();
+		try
+		{
+			BeginInvoke(new Action(ApplyInactiveIfReallyInactive));
+		}
+		catch
+		{
+			ApplyInactiveIfReallyInactive();
+		}
+	}
+
+	private bool IsOwnWindowForeground()
+	{
+		IntPtr foregroundWindow = GetForegroundWindow();
+		if (foregroundWindow == IntPtr.Zero)
+		{
+			return false;
+		}
+		if (foregroundWindow == base.Handle)
+		{
+			return true;
+		}
+		if (_bottomForm != null && !_bottomForm.IsDisposed && foregroundWindow == _bottomForm.Handle)
+		{
+			return true;
+		}
+		return false;
+	}
+
+	private void ApplyInactiveIfReallyInactive()
+	{
+		if (_core == null || base.IsDisposed || IsOwnWindowForeground())
+		{
+			return;
+		}
+		if (_inactiveMode == InactiveMode.Pause)
+		{
+			if (!_paused)
+			{
+				_autoPaused = true;
+				_paused = true;
+				UpdateTitle();
+				Invalidate();
+			}
+		}
+		else if (_inactiveMode == InactiveMode.Volume20)
+		{
+			_inactiveVolumeDropped = true;
+			ApplyVolume();
+		}
+	}
+
+	private void RestoreInactiveEffects()
+	{
+		if (_core == null)
+		{
+			return;
+		}
+		if (_memoryForm != null && !_memoryForm.IsDisposed)
+		{
+			_paused = false;
+			UpdateTitle();
+			Invalidate();
+		}
+		if (_inactiveMode == InactiveMode.Pause)
+		{
+			if (_autoPaused)
+			{
+				_autoPaused = false;
+				_paused = false;
+				UpdateTitle();
+				Invalidate();
+			}
+		}
+		else if (_inactiveMode == InactiveMode.Volume20)
+		{
+			_inactiveVolumeDropped = false;
+			ApplyVolume();
+		}
+	}
+
+	protected override void OnActivated(EventArgs e)
+	{
+		base.OnActivated(e);
+		RestoreInactiveEffects();
+	}
+
+	internal void NotifyAuxWindowActive()
+	{
+		RestoreInactiveEffects();
+	}
+
+	internal void NotifyAuxWindowInactive()
+	{
+		try
+		{
+			BeginInvoke(new Action(ApplyInactiveIfReallyInactive));
+		}
+		catch
+		{
+			ApplyInactiveIfReallyInactive();
+		}
+	}
+
+	private void OnCoreFrameDone()
+	{
+		if (_legacyRepaint || Interlocked.Exchange(ref _repaintPending, 1) != 0)
+		{
+			return;
+		}
+		try
+		{
+			if (base.IsHandleCreated)
+			{
+				PostMessage(base.Handle, 32769, IntPtr.Zero, IntPtr.Zero);
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	private void DrawThreeDsSplit(Graphics g, Bitmap frame, Rectangle area, int top)
+	{
+		Rectangle inner = new Rectangle(area.X, area.Y + top, area.Width, Math.Max(1, area.Height - top));
+		Rectangle topRect, bottomRect;
+		int gap;
+		ScreenGeometry.ThreeDsSplitLayout(frame.Width, frame.Height, ScreenGeometry.ThreeDsRealGapPx, inner,
+			out topRect, out bottomRect, out gap);
+		if (topRect.Width <= 0 || bottomRect.Width <= 0) return;
+		g.InterpolationMode = InterpolationMode.NearestNeighbor;
+		g.PixelOffsetMode = PixelOffsetMode.Half;
+		g.DrawImage(frame, topRect, new Rectangle(0, 0, 400, 240), GraphicsUnit.Pixel);
+		g.DrawImage(frame, bottomRect, new Rectangle(40, 240, 320, 240), GraphicsUnit.Pixel);
+		Rectangle band = new Rectangle(topRect.X, topRect.Bottom, topRect.Width, gap);
+		using (SolidBrush b = new SolidBrush(Color.FromArgb(22, 24, 28))) g.FillRectangle(b, band);
+		using (Pen edge = new Pen(Color.FromArgb(60, 64, 72)))
+		{
+			g.DrawLine(edge, band.Left, band.Top, band.Right - 1, band.Top);
+			g.DrawLine(edge, band.Left, band.Bottom - 1, band.Right - 1, band.Bottom - 1);
+		}
+	}
+
+	/// <summary>窗口客户区尺寸：图片完整显示（不裁切、不变形），大图按屏幕等比缩小，小图保持原尺寸。</summary>
+	internal static Size ClientSizeForBackground(int iw, int ih, int maxW, int maxH, int menuH)
+	{
+		if (iw <= 0 || ih <= 0) return Size.Empty;
+		float scale = Math.Min(1f, Math.Min((float)maxW / iw, (float)maxH / ih));
+		int w = Math.Max(1, (int)Math.Round(iw * scale));
+		int h = Math.Max(1, (int)Math.Round(ih * scale));
+		return new Size(w, h + menuH);
+	}
+
+	/// <summary>按背景图调整主窗口：客户区正好等于图片显示尺寸（含菜单高度），并在当前屏幕居中。</summary>
+	private void ApplyBackgroundWindowSize()
+	{
+		if (_windowFree || _fullscreen || HasGame) return;
+		Bitmap bitmap = EnsureBackground();
+		if (bitmap == null) return;
+		Rectangle working = Screen.FromControl(this).WorkingArea;
+		int chromeW = Math.Max(0, Width - ClientSize.Width);
+		int chromeH = Math.Max(0, Height - ClientSize.Height);
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		Size want = ClientSizeForBackground(bitmap.Width, bitmap.Height,
+			Math.Max(160, working.Width - chromeW), Math.Max(120, working.Height - chromeH - menuH), menuH);
+		if (want.IsEmpty) return;
+		ClientSize = want;
+		Location = new Point(working.Left + (working.Width - Width) / 2,
+			working.Top + (working.Height - Height) / 2);
+		Invalidate();
+	}
+
+	private void DrawBackdrop(Graphics g)
+	{
+		Bitmap bitmap = EnsureBackground();
+		if (bitmap != null)
+		{
+			Rectangle contentArea = ContentArea;
+			if (contentArea.Width > 0 && contentArea.Height > 0)
+			{
+				float val = (float)contentArea.Width / (float)bitmap.Width;
+				float val2 = (float)contentArea.Height / (float)bitmap.Height;
+				float num = Math.Max(val, val2);
+				int num2 = (int)Math.Ceiling((float)bitmap.Width * num);
+				int num3 = (int)Math.Ceiling((float)bitmap.Height * num);
+				Rectangle rect = new Rectangle(contentArea.X + (contentArea.Width - num2) / 2, contentArea.Y + (contentArea.Height - num3) / 2, num2, num3);
+				InterpolationMode interpolationMode = g.InterpolationMode;
+				g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+				g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+				g.DrawImage(bitmap, rect);
+				g.InterpolationMode = interpolationMode;
+			}
+		}
+	}
+
+	private void LogBackground(string message)
+	{
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "bg.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + message + "\r\n", Encoding.UTF8);
+		}
+		catch { }
+	}
+
+	private Bitmap EnsureBackground()
+	{
+		if (string.IsNullOrEmpty(_backgroundImage))
+		{
+			return null;
+		}
+		if (_backgroundBitmap != null && string.Equals(_backgroundLoadedFrom, _backgroundImage, StringComparison.OrdinalIgnoreCase))
+		{
+			return _backgroundBitmap;
+		}
+		ReleaseBackground();
+		try
+		{
+			if (!File.Exists(_backgroundImage))
+			{
+				LogBackground("missing: " + _backgroundImage);
+				return null;
+			}
+			using (FileStream stream = File.OpenRead(_backgroundImage))
+			{
+				_backgroundBitmap = new Bitmap(stream);
+			}
+			_backgroundLoadedFrom = _backgroundImage;
+			LogBackground("loaded: " + _backgroundImage + " (" + _backgroundBitmap.Width + "x" + _backgroundBitmap.Height + ")");
+			return _backgroundBitmap;
+		}
+		catch (Exception ex)
+		{
+			LogBackground("load failed: " + _backgroundImage + " : " + ex.Message);
+			ReleaseBackground();
+			return null;
+		}
+	}
+
+	private void ReleaseBackground()
+	{
+		if (_backgroundBitmap != null)
+		{
+			_backgroundBitmap.Dispose();
+			_backgroundBitmap = null;
+		}
+		_backgroundLoadedFrom = null;
+	}
+
+	protected override void OnPaint(PaintEventArgs e)
+	{
+		long timestamp = Stopwatch.GetTimestamp();
+		if (_lastPaintAt != 0)
+		{
+			double num = (double)(timestamp - _lastPaintAt) * 1000.0 / (double)Stopwatch.Frequency;
+			if (num > MaxPaintGapMs)
+			{
+				MaxPaintGapMs = num;
+			}
+			if (num > 40.0)
+			{
+				LongPaintGaps++;
+			}
+		}
+		_lastPaintAt = timestamp;
+		PaintCount++;
+		e.Graphics.Clear(Color.Black);
+		Rectangle contentArea = ContentArea;
+		int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		if (!HasGame) DrawBackdrop(e.Graphics);
+		if (_core != null)
+		{
+			lock (_core.FrameLock)
+			{
+				Bitmap frameBitmap = _core.FrameBitmap;
+				if (frameBitmap != null)
+				{
+					e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+					e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+					e.Graphics.SmoothingMode = SmoothingMode.None;
+					if (IsTwoScreenPlatform && _ndsDualScreen && frameBitmap.Height >= 2)
+					{
+						DrawNdsHalf(e.Graphics, frameBitmap, contentArea, num2, 0);
+					}
+					else if (_platform == RetroPlatform.NDS && _ndsSplitView && frameBitmap.Height >= 2)
+					{
+						DrawNdsSplit(e.Graphics, frameBitmap, contentArea, num2);
+					}
+					else if (_platform == RetroPlatform.ThreeDS && frameBitmap.Height >= 2)
+					{
+						DrawThreeDsSplit(e.Graphics, frameBitmap, contentArea, num2);
+					}
+					else
+					{
+						Rectangle rect = FrameDestRect(frameBitmap, contentArea, num2);
+						e.Graphics.DrawImage(frameBitmap, rect);
+					}
+				}
+			}
+		}
+		if (_waitingForLink)
+		{
+			if (_noRomFont == null)
+			{
+				_noRomFont = new Font("Microsoft YaHei", 12f);
+			}
+			TextRenderer.DrawText(e.Graphics, "联机：等待对方连接…", _noRomFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.FromArgb(210, 210, 210), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+		}
+		if (_paused && !_frameMode && !_rewinding)
+		{
+			using (SolidBrush brush = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
+			{
+				e.Graphics.FillRectangle(brush, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2));
+			}
+			if (_overlayFont == null)
+			{
+				_overlayFont = new Font("Microsoft YaHei", 12f);
+			}
+			string text = string.Format("暂停\r\n\r\nCtrl+F1~F12 存档 / Shift+F1~F12 读档（当前槽位 {0}/{1}）\r\n游戏 → 即时存档管理器 可看快照和备注\r\nF1 设置    F2 切换缩放\r\n逐帧 {2}    倒带 {3}\r\n{4} 继续", _slot, SlotCapacity, KeyBindingConfig.KeyName(_systemKeys.Get("framestep")), KeyBindingConfig.KeyName(_systemKeys.Get("rewind")), KeyBindingConfig.KeyName(_systemKeys.Get("pause")));
+			TextRenderer.DrawText(e.Graphics, text, _overlayFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+		}
+		if (HasGame && (_paused || _frameMode || Math.Abs(_speed - 1f) > 0.001f))
+		{
+			DrawOsd(e.Graphics, contentArea, num2);
+		}
+		DrawLinkBanner(e.Graphics, contentArea, num2);
+		DrawWindowFrame(e.Graphics);
+		PaintTicks += Stopwatch.GetTimestamp() - timestamp;
+	}
+
+	private void DrawNdsHalf(Graphics g, Bitmap frame, Rectangle area, int top, int halfIndex)
+	{
+		if (frame == null || frame.Height < 2)
+		{
+			return;
+		}
+		Rectangle srcRect = ((halfIndex == 0) ? ScreenGeometry.TopRect(frame, _platform) : ScreenGeometry.BottomRect(frame, _platform));
+		if (srcRect.Width < 2 || srcRect.Height < 2)
+		{
+			return;
+		}
+		int num = area.Width;
+		int num2 = area.Height - top;
+		if (num > 0 && num2 > 0)
+		{
+			int num3;
+			int num4;
+			int num5;
+			int num6;
+			if (_scaleMode == ScaleMode.Stretch)
+			{
+				num3 = num;
+				num4 = num2;
+				num5 = 0;
+				num6 = 0;
+			}
+			else if (_scaleMode == ScaleMode.Fit)
+			{
+				double num7 = Math.Min((double)num / (double)srcRect.Width, (double)num2 / (double)srcRect.Height);
+				num3 = Math.Max(1, (int)Math.Round((double)srcRect.Width * num7));
+				num4 = Math.Max(1, (int)Math.Round((double)srcRect.Height * num7));
+				num5 = (num - num3) / 2;
+				num6 = (num2 - num4) / 2;
+			}
+			else
+			{
+				int num8 = Math.Max(1, Math.Min(num / srcRect.Width, num2 / srcRect.Height));
+				num3 = srcRect.Width * num8;
+				num4 = srcRect.Height * num8;
+				num5 = (num - num3) / 2;
+				num6 = (num2 - num4) / 2;
+			}
+			Rectangle destRect = new Rectangle(area.X + num5, area.Y + top + num6, num3, num4);
+			g.InterpolationMode = InterpolationMode.NearestNeighbor;
+			g.PixelOffsetMode = PixelOffsetMode.Half;
+			g.DrawImage(frame, destRect, srcRect, GraphicsUnit.Pixel);
+		}
+	}
+
+	private void NdsSplitRects(Bitmap frame, Rectangle area, int top, out Rectangle topRect, out Rectangle bottomRect, out int scale, out int gap)
+	{
+		topRect = Rectangle.Empty;
+		bottomRect = Rectangle.Empty;
+		scale = 0;
+		gap = 0;
+		if (frame == null || frame.Height < 2) return;
+		int gapPx = (_ndsScreenGap > 0) ? _ndsScreenGap : ScreenGeometry.NdsRealGapPx;
+		Rectangle inner = new Rectangle(area.X, area.Y + top, area.Width, Math.Max(1, area.Height - top));
+		ScreenGeometry.NdsSplitLayout(frame.Width, frame.Height, gapPx, inner, out topRect, out bottomRect, out gap);
+		if (!topRect.IsEmpty)
+		{
+			scale = topRect.Width;
+		}
+	}
+
+	private void ResetNdsFreeLayout()
+	{
+		_ndsTopNorm = new RectangleF(0.02f, 0.01f, 0.96f, 0.47f);
+		_ndsBottomNorm = new RectangleF(0.02f, 0.52f, 0.96f, 0.47f);
+	}
+
+	private static Rectangle NdsNormToPixel(RectangleF norm, Rectangle area, int top)
+	{
+		int num = area.Width;
+		int num2 = area.Height - top;
+		int num3 = area.X + (int)Math.Round(norm.X * (float)num);
+		int num4 = area.Y + top + (int)Math.Round(norm.Y * (float)num2);
+		int num5 = Math.Max(1, (int)Math.Round(norm.Width * (float)num));
+		int num6 = Math.Max(1, (int)Math.Round(norm.Height * (float)num2));
+		return new Rectangle(num3, num4, num5, num6);
+	}
+
+	private void DrawNdsFree(Graphics g, Bitmap frame, Rectangle area, int top)
+	{
+		if (frame == null || frame.Height < 2)
+		{
+			return;
+		}
+		EnsureNdsFreeLayout();
+		Rectangle destRect = NdsNormToPixel(_ndsTopNorm, area, top);
+		Rectangle destRect2 = NdsNormToPixel(_ndsBottomNorm, area, top);
+		int num = frame.Height / 2;
+		g.InterpolationMode = InterpolationMode.NearestNeighbor;
+		g.PixelOffsetMode = PixelOffsetMode.Half;
+		g.DrawImage(frame, destRect, new Rectangle(0, 0, frame.Width, num), GraphicsUnit.Pixel);
+		g.DrawImage(frame, destRect2, new Rectangle(0, num, frame.Width, num), GraphicsUnit.Pixel);
+		using (Pen pen = new Pen(Color.FromArgb(140, 150, 165)))
+		{
+			g.DrawRectangle(pen, destRect.X, destRect.Y, destRect.Width - 1, destRect.Height - 1);
+			g.DrawRectangle(pen, destRect2.X, destRect2.Y, destRect2.Width - 1, destRect2.Height - 1);
+		}
+		int num2 = Math.Max(6, Dpi.S(8));
+		using SolidBrush brush = new SolidBrush(Color.FromArgb(210, 226, 236));
+		g.FillRectangle(brush, destRect.Right - num2, destRect.Bottom - num2, num2, num2);
+		g.FillRectangle(brush, destRect2.Right - num2, destRect2.Bottom - num2, num2, num2);
+	}
+
+	private void EnsureNdsFreeLayout()
+	{
+		if (_ndsTopNorm.Width <= 0f || _ndsTopNorm.Height <= 0f || _ndsBottomNorm.Width <= 0f || _ndsBottomNorm.Height <= 0f)
+		{
+			ResetNdsFreeLayout();
+		}
+	}
+
+	private void DrawNdsSplit(Graphics g, Bitmap frame, Rectangle area, int top)
+	{
+		NdsSplitRects(frame, area, top, out var topRect, out var bottomRect, out var _, out var gap);
+		if (topRect.Width > 0 && bottomRect.Width > 0)
+		{
+			int num = frame.Height / 2;
+			g.DrawImage(frame, topRect, new Rectangle(0, 0, frame.Width, num), GraphicsUnit.Pixel);
+			g.DrawImage(frame, bottomRect, new Rectangle(0, num, frame.Width, num), GraphicsUnit.Pixel);
+			Rectangle band = new Rectangle(topRect.X, topRect.Bottom, topRect.Width, gap);
+			DrawNdsHinge(g, band);
+		}
+	}
+
+	private static void DrawNdsHinge(Graphics g, Rectangle band)
+	{
+		if (band.Width <= 0 || band.Height <= 0) return;
+		using (LinearGradientBrush brush = new LinearGradientBrush(band,
+			Color.FromArgb(26, 28, 32), Color.FromArgb(14, 15, 18), 90f))
+		{
+			g.FillRectangle(brush, band);
+		}
+		using (Pen edge = new Pen(Color.FromArgb(70, 74, 82)))
+		{
+			g.DrawLine(edge, band.Left, band.Top, band.Right - 1, band.Top);
+			g.DrawLine(edge, band.Left, band.Bottom - 1, band.Right - 1, band.Bottom - 1);
+		}
+	}
+
+	private Rectangle FrameDestRect(Bitmap frame, Rectangle area, int top)
+	{
+		int num = area.Width;
+		int num2 = area.Height - top;
+		if (num <= 0 || num2 <= 0 || frame == null)
+		{
+			return Rectangle.Empty;
+		}
+		int num3;
+		int num4;
+		int num5;
+		int num6;
+		if (_scaleMode == ScaleMode.Stretch)
+		{
+			num3 = num;
+			num4 = num2;
+			num5 = 0;
+			num6 = 0;
+		}
+		else if (_scaleMode == ScaleMode.Fit)
+		{
+			double num7 = Math.Min((double)num / (double)frame.Width, (double)num2 / (double)frame.Height);
+			num3 = (int)Math.Round((double)frame.Width * num7);
+			num4 = (int)Math.Round((double)frame.Height * num7);
+			if (num3 < 1)
+			{
+				num3 = 1;
+			}
+			if (num4 < 1)
+			{
+				num4 = 1;
+			}
+			num5 = (num - num3) / 2;
+			num6 = (num2 - num4) / 2;
+		}
+		else
+		{
+			int num8 = Math.Max(1, Math.Min(num / frame.Width, num2 / frame.Height));
+			num3 = frame.Width * num8;
+			num4 = frame.Height * num8;
+			num5 = (num - num3) / 2;
+			num6 = (num2 - num4) / 2;
+		}
+		return new Rectangle(area.X + num5, area.Y + top + num6, num3, num4);
+	}
+
+	protected override void OnMouseDown(MouseEventArgs e)
+	{
+		base.OnMouseDown(e);
+		if (e.Button == MouseButtons.Left)
+		{
+			if (NdsFreeInteractive() && NdsFreeHit(e.Location, out var screen, out var onHandle, out var _))
+			{
+				BeginNdsDragInput(screen, onHandle, e.Location);
+			}
+			else
+			{
+				UpdateTouchPointer(e.Location, down: true);
+			}
+		}
+	}
+
+	protected override void OnMouseMove(MouseEventArgs e)
+	{
+		base.OnMouseMove(e);
+		int screen;
+		bool onHandle;
+		Rectangle rect;
+		if (_ndsDragScreen != 0)
+		{
+			DragNdsTo(e.Location);
+		}
+		else if (_touchPending)
+		{
+			int num4 = Math.Abs(e.X - _ndsDragStartPixel.X);
+			int num5 = Math.Abs(e.Y - _ndsDragStartPixel.Y);
+			if (num4 + num5 > Dpi.S(4))
+			{
+				_touchPending = false;
+				BeginNdsDrag(2, resize: false, _ndsDragStartPixel);
+				DragNdsTo(e.Location);
+			}
+		}
+		else if (_touchDown)
+		{
+			UpdateTouchPointer(e.Location, down: true);
+		}
+		else if (NdsFreeInteractive() && NdsFreeHit(e.Location, out screen, out onHandle, out rect))
+		{
+			Cursor = (onHandle ? Cursors.SizeNWSE : Cursors.SizeAll);
+		}
+		else if (Cursor != Cursors.Default && !_fullscreen)
+		{
+			Cursor = Cursors.Default;
+		}
+	}
+
+	protected override void OnMouseUp(MouseEventArgs e)
+	{
+		base.OnMouseUp(e);
+		if (e.Button == MouseButtons.Left)
+		{
+			if (_ndsDragScreen != 0)
+			{
+				EndNdsDrag();
+			}
+			else if (_touchPending)
+			{
+				_touchPending = false;
+				UpdateTouchPointer(e.Location, down: true);
+				UpdateTouchPointer(e.Location, down: false);
+			}
+			else
+			{
+				UpdateTouchPointer(e.Location, down: false);
+			}
+		}
+	}
+
+	private bool NdsFreePointOnScreen(Point p)
+	{
+		if (_platform != RetroPlatform.NDS || !_ndsFreeLayout || _core == null || !_core.HasGame)
+		{
+			return false;
+		}
+		Rectangle contentArea = ContentArea;
+		int top = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		EnsureNdsFreeLayout();
+		return NdsNormToPixel(_ndsTopNorm, contentArea, top).Contains(p) || NdsNormToPixel(_ndsBottomNorm, contentArea, top).Contains(p);
+	}
+
+	private bool NdsFreeInteractive()
+	{
+		return _platform == RetroPlatform.NDS && _ndsFreeLayout && _core != null && _core.HasGame;
+	}
+
+	private bool NdsFreeHit(Point p, out int screen, out bool onHandle, out Rectangle rect)
+	{
+		screen = 0;
+		onHandle = false;
+		rect = Rectangle.Empty;
+		if (!NdsFreeInteractive())
+		{
+			return false;
+		}
+		Rectangle contentArea = ContentArea;
+		int top = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		EnsureNdsFreeLayout();
+		Rectangle rectangle = NdsNormToPixel(_ndsTopNorm, contentArea, top);
+		Rectangle rectangle2 = NdsNormToPixel(_ndsBottomNorm, contentArea, top);
+		int num = Math.Max(8, Dpi.S(10));
+		if (new Rectangle(rectangle.Right - num, rectangle.Bottom - num, num, num).Contains(p))
+		{
+			screen = 1;
+			onHandle = true;
+			rect = rectangle;
+			return true;
+		}
+		if (new Rectangle(rectangle2.Right - num, rectangle2.Bottom - num, num, num).Contains(p))
+		{
+			screen = 2;
+			onHandle = true;
+			rect = rectangle2;
+			return true;
+		}
+		if (rectangle.Contains(p))
+		{
+			screen = 1;
+			rect = rectangle;
+			return true;
+		}
+		if (rectangle2.Contains(p))
+		{
+			screen = 2;
+			rect = rectangle2;
+			return true;
+		}
+		return false;
+	}
+
+	private void BeginNdsDragInput(int screen, bool resize, Point at)
+	{
+		if (!resize && screen == 2)
+		{
+			_touchPending = true;
+			_ndsDragScreen = 0;
+			_ndsDragStartPixel = at;
+		}
+		else
+		{
+			BeginNdsDrag(screen, resize, at);
+		}
+	}
+
+	private void BeginNdsDrag(int screen, bool resize, Point at)
+	{
+		_ndsDragScreen = screen;
+		_ndsDragResize = resize;
+		_ndsDragMoved = false;
+		_ndsDragStartPixel = at;
+		_ndsDragArea = ContentArea;
+		_ndsDragTop = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		_ndsDragStartRect = ((screen == 1) ? _ndsTopNorm : _ndsBottomNorm);
+	}
+
+	private void DragNdsTo(Point p)
+	{
+		if (_ndsDragScreen == 0)
+		{
+			return;
+		}
+		int num = _ndsDragArea.Width;
+		int num2 = _ndsDragArea.Height - _ndsDragTop;
+		if (num <= 0 || num2 <= 0)
+		{
+			return;
+		}
+		double num3 = (double)(p.X - _ndsDragStartPixel.X) / (double)num;
+		double num4 = (double)(p.Y - _ndsDragStartPixel.Y) / (double)num2;
+		if (Math.Abs(num3) > 0.0005 || Math.Abs(num4) > 0.0005)
+		{
+			_ndsDragMoved = true;
+		}
+		RectangleF ndsDragStartRect = _ndsDragStartRect;
+		if (_ndsDragResize)
+		{
+			ndsDragStartRect.Width = (float)Math.Max(0.059999998658895493, Math.Min(1.0, (double)_ndsDragStartRect.Width + num3));
+			ndsDragStartRect.Height = (float)Math.Max(0.059999998658895493, Math.Min(1.0, (double)_ndsDragStartRect.Height + num4));
+			if (ndsDragStartRect.Right > 1f)
+			{
+				ndsDragStartRect.Width = 1f - ndsDragStartRect.X;
+			}
+			if (ndsDragStartRect.Bottom > 1f)
+			{
+				ndsDragStartRect.Height = 1f - ndsDragStartRect.Y;
+			}
+		}
+		else
+		{
+			ndsDragStartRect.X = (float)Math.Max(0.0, Math.Min(1.0 - (double)ndsDragStartRect.Width, (double)_ndsDragStartRect.X + num3));
+			ndsDragStartRect.Y = (float)Math.Max(0.0, Math.Min(1.0 - (double)ndsDragStartRect.Height, (double)_ndsDragStartRect.Y + num4));
+		}
+		if (_ndsDragScreen == 1)
+		{
+			_ndsTopNorm = ndsDragStartRect;
+		}
+		else
+		{
+			_ndsBottomNorm = ndsDragStartRect;
+		}
+		Invalidate();
+	}
+
+	private void EndNdsDrag()
+	{
+		if (_ndsDragScreen != 0 && _ndsDragMoved)
+		{
+			SaveSettings(SettingsPath);
+			ShowTitleInfo("NDS 画面布局已调整（设置 → NDS 可重置）");
+		}
+		_ndsDragScreen = 0;
+		_ndsDragResize = false;
+		_ndsDragMoved = false;
+		Cursor = Cursors.Default;
+		Invalidate();
+	}
+
+	private void UpdateTouchPointer(Point p, bool down)
+	{
+		if (!IsTwoScreenPlatform || _core == null || !_core.HasGame || _ndsDualScreen)
+		{
+			return;
+		}
+		Rectangle contentArea = ContentArea;
+		int top = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		Rectangle bottomRect = Rectangle.Empty;
+		int num = 0;
+		bool ndsFreeLayout = _ndsFreeLayout;
+		Rectangle rectangle;
+		lock (_core.FrameLock)
+		{
+			Bitmap frameBitmap = _core.FrameBitmap;
+			if (frameBitmap == null)
+			{
+				rectangle = Rectangle.Empty;
+			}
+			else if (ndsFreeLayout)
+			{
+				EnsureNdsFreeLayout();
+				Rectangle rectangle2 = NdsNormToPixel(_ndsTopNorm, contentArea, top);
+				bottomRect = NdsNormToPixel(_ndsBottomNorm, contentArea, top);
+				rectangle = rectangle2;
+				num = frameBitmap.Height / 2;
+			}
+			else if (_platform == RetroPlatform.NDS && _ndsSplitView)
+			{
+				NdsSplitRects(frameBitmap, contentArea, top, out var rectangle2, out bottomRect, out var _, out var _);
+				rectangle = rectangle2;
+				num = frameBitmap.Height / 2;
+			}
+			else if (_platform == RetroPlatform.ThreeDS && frameBitmap.Height >= 2)
+			{
+				int gap3;
+				Rectangle top3;
+				ScreenGeometry.ThreeDsSplitLayout(frameBitmap.Width, frameBitmap.Height, ScreenGeometry.ThreeDsRealGapPx,
+					contentArea, out top3, out bottomRect, out gap3);
+				rectangle = top3;
+			}
+			else
+			{
+				rectangle = FrameDestRect(frameBitmap, contentArea, top);
+			}
+		}
+		int num4;
+		int num5;
+		if (ndsFreeLayout)
+		{
+			if (bottomRect.Width <= 0 || !bottomRect.Contains(p))
+			{
+				return;
+			}
+			double num2 = (double)(p.X - bottomRect.X) / (double)bottomRect.Width * 256.0;
+			double num3 = (double)num + (double)(p.Y - bottomRect.Y) / (double)bottomRect.Height * (double)num;
+			num4 = (int)Math.Round(num2 / 256.0 * 65534.0 - 32767.0);
+			num5 = (int)Math.Round(num3 / 384.0 * 65534.0 - 32767.0);
+		}
+		else if (_platform == RetroPlatform.NDS && _ndsSplitView)
+		{
+			if (bottomRect.Width <= 0 || !bottomRect.Contains(p))
+			{
+				return;
+			}
+			double num6 = (double)bottomRect.Width / 256.0;
+			double num2 = (double)(p.X - bottomRect.X) / num6;
+			double num3 = (double)num + (double)(p.Y - bottomRect.Y) / num6;
+			num4 = (int)Math.Round(num2 / 256.0 * 65534.0 - 32767.0);
+			num5 = (int)Math.Round(num3 / 384.0 * 65534.0 - 32767.0);
+		}
+		else if (_platform == RetroPlatform.ThreeDS)
+		{
+			if (bottomRect.Width <= 0 || !bottomRect.Contains(p))
+			{
+				return;
+			}
+			double sx = (double)bottomRect.Width / 320.0;
+			double sy = (double)bottomRect.Height / 240.0;
+			double fx = 40.0 + (double)(p.X - bottomRect.X) / sx;
+			double fy = 240.0 + (double)(p.Y - bottomRect.Y) / sy;
+			num4 = (int)Math.Round(fx / 400.0 * 65534.0 - 32767.0);
+			num5 = (int)Math.Round(fy / 480.0 * 65534.0 - 32767.0);
+		}
+		else
+		{
+			if (rectangle.Width <= 0 || rectangle.Height <= 0)
+			{
+				return;
+			}
+			int num7 = p.X - rectangle.X;
+			int num8 = p.Y - rectangle.Y;
+			if (num7 < 0)
+			{
+				num7 = 0;
+			}
+			if (num7 >= rectangle.Width)
+			{
+				num7 = rectangle.Width - 1;
+			}
+			if (num8 < 0)
+			{
+				num8 = 0;
+			}
+			if (num8 >= rectangle.Height)
+			{
+				num8 = rectangle.Height - 1;
+			}
+			num4 = (int)Math.Round((double)num7 / (double)rectangle.Width * 65534.0 - 32767.0);
+			num5 = (int)Math.Round((double)num8 / (double)rectangle.Height * 65534.0 - 32767.0);
+		}
+		_core.SetPointer(num4, num5, down);
+		_touchDown = down;
+		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_DEBUG") == "1")
+		{
+			ShowTitleInfo("touch " + num4 + "," + num5 + (down ? " down" : " up") + (_ndsSplitView ? " split" : " combined") + " dest=" + rectangle.X + "," + rectangle.Y + "," + rectangle.Width + "x" + rectangle.Height + " click=" + p.X + "," + p.Y);
+		}
+	}
+
+	private void DrawWindowFrame(Graphics g)
+	{
+		int frameBorder = _frameBorder;
+		if (_fullscreen || frameBorder <= 0)
+		{
+			return;
+		}
+		int num = base.ClientSize.Width;
+		int num2 = base.ClientSize.Height;
+		int num3 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		if (num3 > num2 - frameBorder)
+		{
+			num3 = num2 - frameBorder;
+		}
+		using (SolidBrush brush = new SolidBrush(Color.FromArgb(52, 56, 64)))
+		{
+			g.FillRectangle(brush, 0, num3, frameBorder, num2 - num3);
+			g.FillRectangle(brush, num - frameBorder, num3, frameBorder, num2 - num3);
+			g.FillRectangle(brush, 0, num2 - frameBorder, num, frameBorder);
+		}
+		int num4 = Math.Max(1, Dpi.S(1));
+		using SolidBrush brush2 = new SolidBrush(Color.FromArgb(92, 98, 110));
+		g.FillRectangle(brush2, frameBorder - num4, num3, num4, num2 - num3);
+		g.FillRectangle(brush2, num - frameBorder, num3, num4, num2 - num3);
+		g.FillRectangle(brush2, frameBorder - num4, num2 - frameBorder, num - 2 * frameBorder + 2 * num4, num4);
+	}
+
+	private void DrawLinkBanner(Graphics g, Rectangle area, int top)
+	{
+		if (_linkMessage.Length != 0 && !(DateTime.Now > _linkMessageUntil))
+		{
+			if (_osdFont == null)
+			{
+				_osdFont = new Font("Microsoft YaHei", 10f, FontStyle.Bold);
+			}
+			Size size = TextRenderer.MeasureText(g, _linkMessage, _osdFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
+			int num = Dpi.S(6);
+			int num2 = area.X + area.Width - size.Width - Dpi.S(10) - num;
+			int num3 = area.Y + top + Dpi.S(8);
+			using (SolidBrush brush = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
+			{
+				g.FillRectangle(brush, new Rectangle(num2 - num, num3 - num, size.Width + num * 2, size.Height + num * 2));
+			}
+			TextRenderer.DrawText(g, _linkMessage, _osdFont, new Rectangle(num2, num3, size.Width, size.Height), Color.White, TextFormatFlags.NoPadding);
+		}
+	}
+
+	private void DrawOsd(Graphics g, Rectangle area, int top)
+	{
+		if (_osdFont == null)
+		{
+			_osdFont = new Font("Microsoft YaHei", 10f, FontStyle.Bold);
+		}
+		string text = "帧 " + _frameIndex + "   " + SpeedLabel();
+		string text2 = "";
+		string[] array = new string[12]
+		{
+			"B", "", "Sel", "Start", "↑", "↓", "←", "→", "A", "",
+			"L", "R"
+		};
+		if (_frameMode)
+		{
+			for (int i = 0; i < _frameCombo.Count; i++)
+			{
+				int num = _frameCombo[i];
+				if (num >= 0 && num < array.Length && array[num].Length != 0)
+				{
+					if (text2.Length > 0)
+					{
+						text2 += " ";
+					}
+					text2 += array[num];
+				}
+			}
+		}
+		else
+		{
+			for (int i = 0; i < array.Length; i++)
+			{
+				if (array[i].Length != 0 && _liveButtons[i])
+				{
+					if (text2.Length > 0)
+					{
+						text2 += " ";
+					}
+					text2 += array[i];
+				}
+			}
+		}
+		if (text2.Length > 0)
+		{
+			text = text + "   " + text2;
+		}
+		Point point = new Point(area.X + Dpi.S(10), area.Y + top + Dpi.S(8));
+		Size size = TextRenderer.MeasureText(g, text, _osdFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
+		int num2 = Dpi.S(4);
+		using (SolidBrush brush = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
+		{
+			g.FillRectangle(brush, new Rectangle(point.X - num2, point.Y - num2, size.Width + num2 * 2, size.Height + num2 * 2));
+		}
+		TextRenderer.DrawText(g, text, _osdFont, new Rectangle(point.X, point.Y, size.Width, size.Height), Color.White, TextFormatFlags.NoPadding);
+	}
+
+	protected override bool IsInputKey(Keys keyData)
+	{
+		if (keyData == Keys.Tab)
+		{
+			return true;
+		}
+		for (int i = 0; i < Actions.All.Length; i++)
+		{
+			if ((_keys != null && keyData == _keys.Get(Actions.All[i])) ||
+				(_systemKeys != null && keyData == _systemKeys.Get(Actions.All[i])))
+			{
+				return true;
+			}
+		}
+		return base.IsInputKey(keyData);
+	}
+
+	protected override void OnPreviewKeyDown(PreviewKeyDownEventArgs e)
+	{
+		if (e.KeyCode == Keys.Tab)
+		{
+			e.IsInputKey = true;
+		}
+		base.OnPreviewKeyDown(e);
+	}
+
+	protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+	{
+		if (HandleCommandKey(keyData))
+		{
+			return true;
+		}
+		return base.ProcessCmdKey(ref msg, keyData);
+	}
+
+	internal bool HandleCommandKey(Keys keyData)
+	{
+		bool flag = (keyData & Keys.Control) == Keys.Control;
+		bool flag2 = (keyData & Keys.Shift) == Keys.Shift;
+		if (HasGame && keyData == _systemKeys.Get("framestep"))
+		{
+			StepFrame();
+			return true;
+		}
+		if (HasGame && keyData == _systemKeys.Get("rewindstep"))
+		{
+			StepBackFrame();
+			return true;
+		}
+		if (flag && !flag2 && (keyData & Keys.Alt) == 0)
+		{
+			if ((keyData & Keys.KeyCode) == Keys.Up)
+			{
+				AdjustVolume(10);
+				return true;
+			}
+			if ((keyData & Keys.KeyCode) == Keys.Down)
+			{
+				AdjustVolume(-10);
+				return true;
+			}
+		}
+		if (flag != flag2)
+		{
+			int num = FunctionKeySlot(keyData & Keys.KeyCode);
+			if (num > 0)
+			{
+				if (HasGame)
+				{
+					if (flag)
+					{
+						SaveState(num);
+					}
+					else
+					{
+						LoadState(num);
+					}
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static int FunctionKeySlot(Keys key)
+	{
+		return key switch
+		{
+			Keys.F1 => 1, 
+			Keys.F2 => 2, 
+			Keys.F3 => 3, 
+			Keys.F4 => 4, 
+			Keys.F5 => 5, 
+			Keys.F6 => 6, 
+			Keys.F7 => 7, 
+			Keys.F8 => 8, 
+			Keys.F9 => 9, 
+			Keys.F10 => 10, 
+			Keys.F11 => 11, 
+			Keys.F12 => 12, 
+			_ => 0, 
+		};
+	}
+
+	internal void HandleGameKeyDown(Keys keyCode)
+	{
+		KeyEventArgs e = new KeyEventArgs(keyCode);
+		OnKeyDown(e);
+	}
+
+	internal void HandleGameKeyUp(Keys keyCode)
+	{
+		KeyEventArgs e = new KeyEventArgs(keyCode);
+		OnKeyUp(e);
+	}
+
+	protected override void OnKeyDown(KeyEventArgs e)
+	{
+		base.OnKeyDown(e);
+		if (e.KeyCode == Keys.F1)
+		{
+			OpenSystemSettings();
+			e.Handled = true;
+		}
+		else if (e.KeyCode == Keys.F2)
+		{
+			SetScaleMode((ScaleMode)((int)(_scaleMode + 1) % 3));
+			e.Handled = true;
+		}
+		else
+		{
+			if (!HasGame)
+			{
+				return;
+			}
+			if (MatchesAction(e, "framestep"))
+			{
+				StepFrame();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "rewindstep"))
+			{
+				StepBackFrame();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "rewind"))
+			{
+				StartRewind();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "memorysearch"))
+			{
+				OpenMemorySearch();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "pause"))
+			{
+				TogglePause();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "fullscreen"))
+			{
+				ToggleFullscreen();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "fastforward"))
+			{
+				_fastForward = true;
+				UpdateAudioMute();
+				e.Handled = true;
+				return;
+			}
+			if (HandleStickKey(e.KeyCode, true))
+			{
+				e.Handled = true;
+				return;
+			}
+			int num = _keys.LibretroIdFor(e.KeyCode);
+			if (num >= 0)
+			{
+				PressButton(num, down: true);
+				e.Handled = true;
+			}
+		}
+	}
+
+	protected override void OnKeyUp(KeyEventArgs e)
+	{
+		base.OnKeyUp(e);
+		if (!HasGame)
+		{
+			return;
+		}
+		if (MatchesAction(e, "rewind"))
+		{
+			StopRewind();
+			e.Handled = true;
+			return;
+		}
+		if (MatchesAction(e, "fastforward"))
+		{
+			_fastForward = false;
+			UpdateAudioMute();
+			e.Handled = true;
+			return;
+		}
+		if (HandleStickKey(e.KeyCode, false))
+		{
+			e.Handled = true;
+			return;
+		}
+		int num = _keys.LibretroIdFor(e.KeyCode);
+		if (num >= 0)
+		{
+			PressButton(num, down: false);
+			e.Handled = true;
+		}
+	}
+
+	private bool MatchesAction(KeyEventArgs e, string action)
+	{
+		Keys keys = _systemKeys.Get(action);
+		return keys != Keys.None && (e.KeyData & ~Keys.Alt) == keys;
+	}
+
+	private void OpenStateManager()
+	{
+		if (!HasGame || _stateFile == null)
+		{
+			return;
+		}
+		bool paused = _paused;
+		_paused = true;
+		UpdateTitle();
+		Invalidate();
+		try
+		{
+			using StateManagerForm stateManagerForm = new StateManagerForm(_stateFile, _gameName, delegate(int slot)
+			{
+				LoadState(slot);
+			}, delegate(int slot)
+			{
+				SaveState(slot);
+			}, () => UndoLastState());
+			stateManagerForm.ShowDialog(this);
+		}
+		finally
+		{
+			_paused = paused;
+			RefreshSlotLists();
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private byte[] CaptureSnapshot()
+	{
+		if (_core == null)
+		{
+			return null;
+		}
+		lock (_core.FrameLock)
+		{
+			Bitmap frameBitmap = _core.FrameBitmap;
+			if (frameBitmap == null)
+			{
+				return null;
+			}
+			try
+			{
+				using Bitmap bitmap = new Bitmap(frameBitmap.Width, frameBitmap.Height, PixelFormat.Format32bppRgb);
+				using (Graphics graphics = Graphics.FromImage(bitmap))
+				{
+					graphics.DrawImage(frameBitmap, 0, 0, frameBitmap.Width, frameBitmap.Height);
+				}
+				using MemoryStream memoryStream = new MemoryStream();
+				bitmap.Save(memoryStream, ImageFormat.Png);
+				return memoryStream.ToArray();
+			}
+			catch
+			{
+				return null;
+			}
+		}
+	}
+
+	private void OpenMemorySearch()
+	{
+		if (!HasGame)
+		{
+			return;
+		}
+		if (_memoryForm != null && !_memoryForm.IsDisposed)
+		{
+			_memoryForm.Activate();
+			return;
+		}
+		_paused = true;
+		UpdateTitle();
+		Invalidate();
+		_memoryForm = new MemorySearchForm(_core, delegate(bool paused)
+		{
+			_paused = paused;
+			UpdateTitle();
+			Invalidate();
+		}, _gameName, _romPath);
+		_memoryForm.FormClosed += delegate
+		{
+			_memoryForm = null;
+		};
+		_memoryForm.Show(this);
+	}
+
+	private void OpenSystemSettings()
+	{
+		bool paused = _paused;
+		_paused = true;
+		bool flag = false;
+		bool flag2 = false;
+		bool flag3 = false;
+		bool flag4 = false;
+		bool flag5 = false;
+		try
+		{
+			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn);
+			string backgroundBefore = _backgroundImage;
+			systemSettingsForm.BackgroundChanged += delegate
+			{
+				string picked = systemSettingsForm.ResultBackgroundImage;
+				if (string.Equals(picked, _backgroundImage, StringComparison.OrdinalIgnoreCase)) return;
+				_backgroundImage = picked;
+				LogBackground("picked: " + picked + " exists=" + File.Exists(picked));
+				ReleaseBackground();
+				ApplyBackgroundWindowSize();
+				Invalidate();
+				try { SaveSettings(SettingsPath); } catch { }
+			};
+			DialogResult settingsResult = systemSettingsForm.ShowDialog(this);
+			if (settingsResult != DialogResult.OK && !string.Equals(backgroundBefore, _backgroundImage, StringComparison.OrdinalIgnoreCase))
+			{
+				/* 取消：恢复原来的背景 */
+				_backgroundImage = backgroundBefore;
+				ReleaseBackground();
+				Invalidate();
+				try { SaveSettings(SettingsPath); } catch { }
+			}
+			if (settingsResult == DialogResult.OK)
+			{
+				_scaleMode = systemSettingsForm.ResultScaleMode;
+				_inactiveMode = systemSettingsForm.ResultInactiveMode;
+				string resultAudioDevice = systemSettingsForm.ResultAudioDevice;
+				bool reopenDevice = !string.Equals(_audioDevice, resultAudioDevice, StringComparison.OrdinalIgnoreCase);
+				_volume = systemSettingsForm.ResultVolume;
+				_audioDevice = resultAudioDevice;
+				_speedMuteAudio = systemSettingsForm.ResultSpeedMuteAudio;
+				string resultGbModel = systemSettingsForm.ResultGbModel;
+				string resultGbPalette = systemSettingsForm.ResultGbPalette;
+				bool resultSgbBorders = systemSettingsForm.ResultSgbBorders;
+				flag = !string.Equals(_gbModelChoice, resultGbModel, StringComparison.Ordinal) || !string.Equals(_gbPalette, resultGbPalette, StringComparison.Ordinal) || _sgbBorders != resultSgbBorders;
+				_gbModelChoice = resultGbModel;
+				_gbPalette = resultGbPalette;
+				_sgbBorders = resultSgbBorders;
+				flag2 = systemSettingsForm.ResultBootAnimation != _bootAnimation;
+				_bootAnimation = systemSettingsForm.ResultBootAnimation;
+				if (_miBoot != null && _miBoot.Checked != _bootAnimation)
+				{
+					_miBoot.Checked = _bootAnimation;
+				}
+				bool flag6 = !string.Equals(_ndsGbaPath, systemSettingsForm.ResultNdsGbaPath, StringComparison.OrdinalIgnoreCase);
+				flag3 = !string.Equals(_ndsLayout, systemSettingsForm.ResultNdsLayout, StringComparison.Ordinal) || _ndsScreenGap != systemSettingsForm.ResultNdsScreenGap || !string.Equals(_ndsTouchMode, systemSettingsForm.ResultNdsTouchMode, StringComparison.Ordinal) || !string.Equals(_ndsConsoleMode, systemSettingsForm.ResultNdsConsoleMode, StringComparison.Ordinal) || _ndsBootDirectly != systemSettingsForm.ResultNdsBootDirectly || flag6;
+				_ndsLayout = systemSettingsForm.ResultNdsLayout;
+				_ndsScreenGap = systemSettingsForm.ResultNdsScreenGap;
+				_ndsTouchMode = systemSettingsForm.ResultNdsTouchMode;
+				_ndsConsoleMode = systemSettingsForm.ResultNdsConsoleMode;
+				_ndsBootDirectly = systemSettingsForm.ResultNdsBootDirectly;
+				_ndsGbaPath = systemSettingsForm.ResultNdsGbaPath;
+				_ndsGbaAsk = systemSettingsForm.ResultNdsGbaAsk;
+				_ndsAudioInterp = systemSettingsForm.ResultNdsAudioInterp;
+				string resultNdsView = systemSettingsForm.ResultNdsView;
+				bool flag7 = string.Equals(resultNdsView, "Free", StringComparison.Ordinal);
+				bool flag8 = string.Equals(resultNdsView, "Split", StringComparison.Ordinal);
+				if (flag7 && !_ndsDualScreen)
+				{
+					_ndsBottomBounds = Rectangle.Empty;
+					_bottomAutoAligned = true;
+				}
+				_ndsDualScreen = flag7;
+				_ndsFreeLayout = false;
+				if (flag8 != _ndsSplitView)
+				{
+					_ndsSplitView = flag8;
+				}
+				_bottomTopmost = systemSettingsForm.ResultNdsBottomTopmost;
+				_ndsBottomChromeless = systemSettingsForm.ResultNdsBottomChromeless;
+				_ndsBottomFullscreen = systemSettingsForm.ResultNdsBottomFullscreen;
+				_3dMode = systemSettingsForm.ResultThreedMode;
+				_3dFactor = systemSettingsForm.ResultThreedFactor;
+				_motion3d = systemSettingsForm.ResultMotion3d;
+				_motionSpeed = systemSettingsForm.ResultMotionSpeed;
+				_motionReturn = systemSettingsForm.ResultMotionReturn;
+				if (_platform == RetroPlatform.ThreeDS && _core != null)
+				{
+					_motionLocked = false;
+					_motPitchCur = _motYawCur = _motRollCur = 0f;
+					_core.SetMotion(0f, -1f, 0f, 0f, 0f, 0f);
+				}
+				_micSource = systemSettingsForm.ResultMicSource;
+				_camImage = systemSettingsForm.ResultCamImage;
+				if (_core != null)
+				{
+					if (_platform == RetroPlatform.ThreeDS)
+					{
+						_core.SetCoreOption("citra_enable_motion", _motion3d ? "enabled" : "disabled");
+					}
+					_core.MicrophoneSource = ParseMicSource(_micSource);
+					_core.CameraImagePath = _camImage;
+				}
+				if (_platform == RetroPlatform.ThreeDS)
+				{
+					_ndsDualScreen = systemSettingsForm.ResultThreeDsDual;
+				}
+				if (_bottomForm != null && !_bottomForm.IsDisposed)
+				{
+					_bottomForm.Chromeless = _ndsBottomChromeless;
+					_bottomForm.FullscreenMode = _ndsBottomFullscreen;
+					if (!_ndsBottomFullscreen && _bottomAutoAligned)
+					{
+						AlignAndFitBottom();
+					}
+				}
+				UpdateBottomWindow();
+				UpdateBottomWindow();
+				if (!flag7 && !_windowFree && HasGame)
+				{
+					ApplyDefaultWindowSize();
+				}
+				Invalidate();
+				_windowFree = systemSettingsForm.ResultWindowFree;
+				string resultBackgroundImage = systemSettingsForm.ResultBackgroundImage;
+				if (!string.Equals(resultBackgroundImage, _backgroundImage, StringComparison.OrdinalIgnoreCase))
+				{
+					_backgroundImage = resultBackgroundImage;
+					ReleaseBackground();
+					if (!HasGame) ApplyBackgroundWindowSize();
+				}
+				bool resultFullscreen = systemSettingsForm.ResultFullscreen;
+				if (resultFullscreen != _fullscreen)
+				{
+					ToggleFullscreen();
+				}
+				SaveSettings(SettingsPath);
+				ApplyAudioSettings(reopenDevice);
+				UpdateAudioMute();
+				_autoPaused = false;
+				UpdateScaleMenu();
+				UpdateTitle();
+				Invalidate();
+				flag5 = systemSettingsForm.ReopenRequested;
+			}
+		}
+		finally
+		{
+			_paused = paused;
+			UpdateTitle();
+			Invalidate();
+		}
+		if (flag5)
+		{
+			OpenSystemSettings();
+			return;
+		}
+		if ((flag || flag2 || flag3) && HasGame)
+		{
+			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 画面选项只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+		}
+		if (flag4 && _romPath != null)
+		{
+			LoadRom(_romPath);
+		}
+		else if (flag || flag2 || flag3)
+		{
+			ShowTitleInfo("设置已保存，重新打开 ROM 后生效");
+		}
+	}
+
+	private KeyBindingConfig LoadSystemKeys()
+	{
+		string path = Path.Combine(_configDir, "keys-system.txt");
+		if (File.Exists(path)) return KeyBindingConfig.Load(path);
+		string legacy = Path.Combine(_configDir, "keys.txt");
+		KeyBindingConfig cfg = File.Exists(legacy) ? KeyBindingConfig.Load(legacy) : KeyBindingConfig.CreateDefault();
+		try { cfg.Save(path); } catch { }
+		return cfg;
+	}
+
+	private GamepadMapping GetPadMap(string tabId)
+	{
+		GamepadMapping map;
+		if (_padMaps.TryGetValue(tabId, out map)) return map;
+		string path = Path.Combine(_configDir, "gamepad-" + tabId + ".txt");
+		if (File.Exists(path))
+		{
+			map = GamepadMapping.Load(path);
+		}
+		else
+		{
+			string legacy = Path.Combine(_configDir, "gamepad.txt");
+			map = File.Exists(legacy) ? GamepadMapping.Load(legacy) : GamepadMapping.CreateDefault();
+			try { map.Save(path); } catch { }
+		}
+		_padMaps[tabId] = map;
+		return map;
+	}
+
+	private KeyBindingConfig GetGameKeys(string tabId)
+	{
+		KeyBindingConfig cfg;
+		if (_platformKeys.TryGetValue(tabId, out cfg)) return cfg;
+		string path = Path.Combine(_configDir, "keys-" + tabId + ".txt");
+		if (File.Exists(path))
+		{
+			cfg = KeyBindingConfig.Load(path);
+		}
+		else
+		{
+			string legacy = Path.Combine(_configDir, "keys.txt");
+			cfg = File.Exists(legacy) ? KeyBindingConfig.Load(legacy) : KeyBindingConfig.CreateDefaultFor(tabId);
+			try { cfg.Save(path); } catch { }
+		}
+		if (string.Equals(tabId, PlatformRegistry.ThreeDsId, StringComparison.Ordinal) &&
+			cfg.Get(Actions.StickUp) == Keys.None && cfg.Get(Actions.StickDown) == Keys.None &&
+			cfg.Get(Actions.StickLeft) == Keys.None && cfg.Get(Actions.StickRight) == Keys.None)
+		{
+			/* 老配置没有键盘摇杆项：补上默认 T/F/G/H。 */
+			cfg.Set(Actions.StickUp, Keys.T);
+			cfg.Set(Actions.StickDown, Keys.G);
+			cfg.Set(Actions.StickLeft, Keys.F);
+			cfg.Set(Actions.StickRight, Keys.H);
+			try { cfg.Save(path); } catch { }
+		}
+		if (string.Equals(tabId, PlatformRegistry.ThreeDsId, StringComparison.Ordinal) &&
+			cfg.Get(Actions.MotionPitchUp) == Keys.None && cfg.Get(Actions.MotionRollRight) == Keys.None)
+		{
+			/* 老配置没有动作感应键：补上默认 PageUp/Down、Home/End、Insert/Delete。 */
+			cfg.Set(Actions.MotionPitchUp, Keys.PageUp);
+			cfg.Set(Actions.MotionPitchDown, Keys.PageDown);
+			cfg.Set(Actions.MotionYawLeft, Keys.Home);
+			cfg.Set(Actions.MotionYawRight, Keys.End);
+			cfg.Set(Actions.MotionRollLeft, Keys.Insert);
+			cfg.Set(Actions.MotionRollRight, Keys.Delete);
+			cfg.Set(Actions.MotionLock, Keys.F8);
+			try { cfg.Save(path); } catch { }
+		}
+		_platformKeys[tabId] = cfg;
+		return cfg;
+	}
+
+	private void RefreshGameKeys()
+	{
+		_keys = GetGameKeys(PlatformRegistry.TabIdFor(_platform));
+	}
+
+	private void OpenKeySettings()
+	{
+		bool paused = _paused;
+		_paused = true;
+		try
+		{
+			using KeySettingsForm keySettingsForm = new KeySettingsForm(_systemKeys, _platformKeys, _padMaps);
+			if (keySettingsForm.ShowDialog(this) == DialogResult.OK)
+			{
+				_systemKeys = keySettingsForm.ResultSystem;
+				_systemKeys.Save(Path.Combine(_configDir, "keys-system.txt"));
+				foreach (KeyValuePair<string, KeyBindingConfig> kv in keySettingsForm.ResultPlatformKeys)
+				{
+					_platformKeys[kv.Key] = kv.Value;
+					kv.Value.Save(Path.Combine(_configDir, "keys-" + kv.Key + ".txt"));
+				}
+				foreach (KeyValuePair<string, GamepadMapping> kv in keySettingsForm.ResultPlatformPads)
+				{
+					_padMaps[kv.Key] = kv.Value;
+					kv.Value.Save(Path.Combine(_configDir, "gamepad-" + kv.Key + ".txt"));
+				}
+				_padMap = GetPadMap(PlatformRegistry.TabIdFor(_platform));
+				RefreshGameKeys();
+				UpdateMenuText();
+			}
+		}
+		finally
+		{
+			_paused = paused;
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private void OpenLinkSettings()
+	{
+		bool paused = _paused;
+		_paused = true;
+		bool flag = false;
+		try
+		{
+			using LinkForm linkForm = new LinkForm(_linkMode, _linkAddress, _linkPort);
+			if (linkForm.ShowDialog(this) != DialogResult.OK)
+			{
+				return;
+			}
+			bool flag2 = linkForm.ResultMode != _linkMode || linkForm.ResultPort != _linkPort || !string.Equals(linkForm.ResultAddress, _linkAddress, StringComparison.OrdinalIgnoreCase);
+			_linkMode = linkForm.ResultMode;
+			_linkAddress = linkForm.ResultAddress;
+			_linkPort = linkForm.ResultPort;
+			SaveSettings(SettingsPath);
+			if (flag2 && HasGame)
+			{
+				flag = MessageBox.Show(this, "联机设置已保存，但核心只在载入 ROM 时读取它。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "联机设置", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+			}
+		}
+		finally
+		{
+			_paused = paused;
+			UpdateTitle();
+			Invalidate();
+		}
+		if (flag && _romPath != null)
+		{
+			LoadRom(_romPath);
+		}
+		else if (_linkMode != LinkMode.Off)
+		{
+			ShowTitleInfo("联机设置已保存，重新载入 ROM 后生效");
+		}
+	}
+
+	private void ApplyAudioSettings(bool reopenDevice)
+	{
+		if (_core == null)
+		{
+			return;
+		}
+		_core.AudioDeviceName = _audioDevice;
+		if (reopenDevice && _core.HasGame)
+		{
+			bool flag;
+			lock (_emuLock)
+			{
+				flag = _core.ReopenAudio();
+			}
+			if (!flag)
+			{
+				ShowTitleInfo("音频设备打不开，已临时关闭声音");
+			}
+		}
+		ApplyVolume();
+	}
+
+	private void ApplyVolume()
+	{
+		if (_core != null)
+		{
+			float num = (float)_volume / 100f;
+			if (_inactiveMode == InactiveMode.Volume20 && _inactiveVolumeDropped)
+			{
+				num *= 0.2f;
+			}
+			_core.AudioVolume = num;
+		}
+	}
+
+	private void AdjustVolume(int delta)
+	{
+		int num = _volume + delta;
+		if (num < 0)
+		{
+			num = 0;
+		}
+		if (num > 100)
+		{
+			num = 100;
+		}
+		if (num != _volume)
+		{
+			_volume = num;
+			ApplyVolume();
+			SaveSettings(SettingsPath);
+		}
+		if (HasGame)
+		{
+			ShowTitleInfo("音量 " + _volume + "%");
+		}
+	}
+
+	private void ResetPlaybackState()
+	{
+		_speed = 1f;
+		_frameMode = false;
+		_rewindHeld = false;
+		_rewinding = false;
+		_pausedBeforeRewind = false;
+		_pacingReset = true;
+		_lastRewindTick = 0L;
+		_fastForward = false;
+		_frameCombo.Clear();
+		_lastFrameInput = 0;
+		ReleaseAllButtons();
+		ResetRewindHistory(resetFrame: true);
+		UpdateAudioMute();
+		UpdateSpeedMenu();
+	}
+
+	private string SpeedLabel()
+	{
+		if (_frameMode)
+		{
+			return "逐帧";
+		}
+		return (int)Math.Round(_speed * 100f) + "%";
+	}
+
+	private void SetSpeed(float speed)
+	{
+		if (!HasGame)
+		{
+			return;
+		}
+		_frameCombo.Clear();
+		if (speed <= 0.001f)
+		{
+			_lastFrameInput = 0;
+			_frameMode = true;
+			_paused = true;
+			ShowTitleInfo("逐帧模式：" + KeyBindingConfig.KeyName(_systemKeys.Get("framestep")) + " 前进一帧");
+		}
+		else
+		{
+			_frameMode = false;
+			_speed = speed;
+			_paused = false;
+		}
+		_pacingReset = true;
+		UpdateAudioMute();
+		UpdateSpeedMenu();
+		UpdateTitle();
+		Invalidate();
+		try
+		{
+			BeginInvoke((MethodInvoker)delegate
+			{
+				if (!base.IsDisposed)
+				{
+					Activate();
+					Focus();
+				}
+			});
+		}
+		catch
+		{
+		}
+	}
+
+	private void TogglePause()
+	{
+		_frameCombo.Clear();
+		if (_frameMode)
+		{
+			_frameMode = false;
+			_speed = 1f;
+			_paused = false;
+		}
+		else
+		{
+			_paused = !_paused;
+		}
+		_pacingReset = true;
+		UpdateAudioMute();
+		UpdateSpeedMenu();
+		UpdateTitle();
+		Invalidate();
+		try
+		{
+			BeginInvoke((MethodInvoker)delegate
+			{
+				if (!base.IsDisposed)
+				{
+					Activate();
+					Focus();
+				}
+			});
+		}
+		catch
+		{
+		}
+	}
+
+	private void UpdateSpeedMenu()
+	{
+		if (_miSpeedItems != null)
+		{
+			for (int i = 0; i < _miSpeedItems.Count; i++)
+			{
+				float num = (float)_miSpeedItems[i].Tag;
+				bool flag = ((num <= 0.001f) ? _frameMode : (!_frameMode && Math.Abs(_speed - num) < 0.001f));
+				_miSpeedItems[i].Checked = flag;
+			}
+		}
+	}
+
+	private void UpdateAudioMute()
+	{
+		if (_core != null)
+		{
+			bool muteAudio = _fastForward || _frameMode || _rewinding || (_speedMuteAudio && Math.Abs(_speed - 1f) > 0.001f);
+			_core.MuteAudio = muteAudio;
+			_core.AudioSpeed = (_speedMuteAudio ? 1f : _speed);
+		}
+	}
+
+	private ushort BuildInputMask()
+	{
+		ushort num = 0;
+		for (int i = 0; i < _liveButtons.Length; i++)
+		{
+			if (_liveButtons[i])
+			{
+				num |= (ushort)(1 << i);
+			}
+		}
+		return num;
+	}
+
+	private void ApplyMask(ushort mask)
+	{
+		for (int i = 0; i < 16; i++)
+		{
+			_core.SetButton(i, (mask & (1 << i)) != 0);
+		}
+	}
+
+	private void ApplyLiveButtons()
+	{
+		ApplyMask(BuildInputMask());
+	}
+
+		private bool HandleStickKey(Keys key, bool down)
+	{
+		if (key == _keys.Get(Actions.MotionLock))
+		{
+			if (down && !_motLockHeld)
+			{
+				_motLockHeld = true;
+				_motionLocked = !_motionLocked;
+				if (!_motionLocked)
+				{
+					/* 解除锁定：清掉方向键，姿态由 MotionTick 较快地回正。 */
+					_motPitchUp = _motPitchDown = _motYawLeft = _motYawRight = _motRollLeft = _motRollRight = false;
+				}
+			}
+			else if (!down)
+			{
+				_motLockHeld = false;
+			}
+			return true;
+		}
+		bool motionAxis = key == _keys.Get(Actions.MotionPitchUp) || key == _keys.Get(Actions.MotionPitchDown) ||
+			key == _keys.Get(Actions.MotionYawLeft) || key == _keys.Get(Actions.MotionYawRight) ||
+			key == _keys.Get(Actions.MotionRollLeft) || key == _keys.Get(Actions.MotionRollRight);
+		if (motionAxis && _motionLocked) return true;   // 锁定时忽略轴向键，保持当前姿态
+		bool changed = false;
+		if (key == _keys.Get(Actions.StickUp)) { _kbStickUp = down; changed = true; }
+		else if (key == _keys.Get(Actions.StickDown)) { _kbStickDown = down; changed = true; }
+		else if (key == _keys.Get(Actions.StickLeft)) { _kbStickLeft = down; changed = true; }
+		else if (key == _keys.Get(Actions.StickRight)) { _kbStickRight = down; changed = true; }
+		if (key == _keys.Get(Actions.MotionPitchUp)) { _motPitchUp = down; changed = true; }
+		else if (key == _keys.Get(Actions.MotionPitchDown)) { _motPitchDown = down; changed = true; }
+		else if (key == _keys.Get(Actions.MotionYawLeft)) { _motYawLeft = down; changed = true; }
+		else if (key == _keys.Get(Actions.MotionYawRight)) { _motYawRight = down; changed = true; }
+		else if (key == _keys.Get(Actions.MotionRollLeft)) { _motRollLeft = down; changed = true; }
+		else if (key == _keys.Get(Actions.MotionRollRight)) { _motRollRight = down; changed = true; }
+		if (changed)
+		{
+			ApplyKeyboardStick();
+		}
+		return changed;
+	}
+
+	internal static float MoveToward(float current, float target, float maxDelta)
+	{
+		if (current < target) return Math.Min(target, current + maxDelta);
+		if (current > target) return Math.Max(target, current - maxDelta);
+		return target;
+	}
+
+	/// <summary>6 轴平滑：按键不会瞬间到位，而是按速率靠向目标；松开后较快回正。</summary>
+	private void MotionTick(float dt)
+	{
+		if (_platform != RetroPlatform.ThreeDS || _core == null || !_core.HasGame) return;
+		if (!_motion3d || _fullscreen || _motionLocked) return;
+
+		float targetPitch = (_motPitchDown ? 1f : 0f) - (_motPitchUp ? 1f : 0f);
+		float targetYaw = (_motYawRight ? 1f : 0f) - (_motYawLeft ? 1f : 0f);
+		float targetRoll = (_motRollRight ? 1f : 0f) - (_motRollLeft ? 1f : 0f);
+		bool returning = Math.Abs(targetPitch) < 0.001f && Math.Abs(targetYaw) < 0.001f && Math.Abs(targetRoll) < 0.001f;
+		float rate = returning ? _motionReturn : _motionSpeed;   // 回正通常更快
+		float step = rate * Math.Max(0.001f, dt);
+
+		_motPitchCur = MoveToward(_motPitchCur, targetPitch, step);
+		_motYawCur = MoveToward(_motYawCur, targetYaw, step);
+		_motRollCur = MoveToward(_motRollCur, targetRoll, step);
+
+		_core.SetMotion(_motRollCur * 0.6f, -1f + _motPitchCur * 0.3f, _motPitchCur * 0.2f,
+			-_motPitchCur * 0.8f, _motRollCur * 0.8f, _motYawCur * 0.8f);
+	}
+
+	private void ApplyKeyboardStick()
+	{
+		int x, y;
+		Actions.StickVector(_kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight, out x, out y);
+		_kbAnalogX = x;
+		_kbAnalogY = y;
+		if (_platform == RetroPlatform.ThreeDS && _core != null && _core.HasGame)
+		{
+			_core.SetAnalog(x, y, 0, 0);
+		}
+	}
+
+private void PressButton(int id, bool down)
+	{
+		if (id < 0 || id >= _liveButtons.Length)
+		{
+			return;
+		}
+		bool flag = _liveButtons[id];
+		_liveButtons[id] = down;
+		ApplyButton(id);
+		if (down && _frameMode && !flag)
+		{
+			int num = _frameCombo.IndexOf(id);
+			if (num >= 0)
+			{
+				_frameCombo.Clear();
+				_frameCombo.Add(id);
+			}
+			else
+			{
+				_frameCombo.Add(id);
+			}
+			Invalidate();
+		}
+	}
+
+	private void ApplyButton(int id)
+	{
+		if (_core == null || id < 0 || id >= _liveButtons.Length) return;
+		_core.SetButton(id, _liveButtons[id] || _padButtons[id]);
+	}
+
+	private void SetPadButton(int id, bool down)
+	{
+		if (id < 0 || id >= _padButtons.Length) return;
+		if (_padButtons[id] == down) return;
+		_padButtons[id] = down;
+		ApplyButton(id);
+	}
+
+	private void ReleasePadButtons()
+	{
+		for (int i = 0; i < _padButtons.Length; i++)
+		{
+			if (!_padButtons[i]) continue;
+			_padButtons[i] = false;
+			ApplyButton(i);
+		}
+		if (_core != null && _core.HasGame) _core.SetAnalog(0, 0, 0, 0);
+	}
+
+	private bool OurWindowActive()
+	{
+		if (ContainsFocus) return true;
+		return _bottomForm != null && !_bottomForm.IsDisposed && _bottomForm.ContainsFocus;
+	}
+
+	/// <summary>轮询 XInput 手柄：按键映射到 libretro 键，摇杆按机种决定“原生模拟量”还是“十字键”。</summary>
+	private void PollGamepad()
+	{
+		if (!HasGame || _core == null || !OurWindowActive())
+		{
+			ReleasePadButtons();
+			return;
+		}
+
+		Gamepad.State st = Gamepad.Poll();
+		if (!st.Connected)
+		{
+			ReleasePadButtons();
+			return;
+		}
+		SetPadButton(8, GamepadMapping.IsDown(_padMap.Get(Actions.A), st));
+		SetPadButton(0, GamepadMapping.IsDown(_padMap.Get(Actions.B), st));
+		SetPadButton(9, GamepadMapping.IsDown(_padMap.Get(Actions.X), st));
+		SetPadButton(1, GamepadMapping.IsDown(_padMap.Get(Actions.Y), st));
+		SetPadButton(10, GamepadMapping.IsDown(_padMap.Get(Actions.L), st));
+		SetPadButton(11, GamepadMapping.IsDown(_padMap.Get(Actions.R), st));
+		SetPadButton(3, GamepadMapping.IsDown(_padMap.Get(Actions.Start), st));
+		SetPadButton(2, GamepadMapping.IsDown(_padMap.Get(Actions.Select), st));
+
+		bool padUp = GamepadMapping.IsDown(_padMap.Get(Actions.Up), st);
+		bool padDown = GamepadMapping.IsDown(_padMap.Get(Actions.Down), st);
+		bool padLeft = GamepadMapping.IsDown(_padMap.Get(Actions.Left), st);
+		bool padRight = GamepadMapping.IsDown(_padMap.Get(Actions.Right), st);
+
+		if (Gamepad.HasNativeAnalog(_platform))
+		{
+			/* 3DS：圆盘摇杆走原生模拟量，不再用摇杆按十字键。 */
+			float mag = Math.Max(Math.Abs(st.LX), Math.Abs(st.LY));
+			if (mag > 0.12f)
+			{
+				_core.SetAnalog((int)Math.Round(st.LX * 32767f), (int)Math.Round(-st.LY * 32767f), 0, 0);
+			}
+			else if (_kbAnalogX != 0 || _kbAnalogY != 0)
+			{
+				_core.SetAnalog(_kbAnalogX, _kbAnalogY, 0, 0);
+			}
+			else
+			{
+				_core.SetAnalog(0, 0, 0, 0);
+			}
+		}
+		else
+		{
+			/* 没有原生摇杆的机种：摇杆只映射“明显占优”的单个方向。 */
+			bool up, down, left, right;
+			Gamepad.StickToDPad(st.LX, -st.LY, out up, out down, out left, out right);
+			SetPadButton(4, padUp || up);
+			SetPadButton(5, padDown || down);
+			SetPadButton(6, padLeft || left);
+			SetPadButton(7, padRight || right);
+		}
+	}
+
+	private void ReleaseAllButtons()
+	{
+		_kbStickUp = _kbStickDown = _kbStickLeft = _kbStickRight = false;
+		_kbAnalogX = _kbAnalogY = 0;
+		for (int i = 0; i < _liveButtons.Length; i++)
+		{
+			_liveButtons[i] = false;
+			_padButtons[i] = false;
+			if (_core != null)
+			{
+				_core.SetButton(i, down: false);
+			}
+		}
+	}
+
+	private ushort ComboMask()
+	{
+		ushort num = 0;
+		for (int i = 0; i < _frameCombo.Count; i++)
+		{
+			num |= (ushort)(1 << _frameCombo[i]);
+		}
+		return num;
+	}
+
+	private void RunOneFrame()
+	{
+		ushort num = (_lastFrameInput = (_frameMode ? ComboMask() : BuildInputMask()));
+		ApplyMask(num);
+		_core.Run();
+		_frameIndex++;
+		if (_frameMode)
+		{
+			_frameCombo.Clear();
+		}
+		lock (_rewindLock)
+		{
+			_inputHistory[(int)(_frameIndex % 7800)] = num;
+			if (Platforms.SupportsRewind(_platform) && _frameIndex % 12 == 0)
+			{
+				AddSnapshotLocked();
+			}
+		}
+	}
+
+	private void ResetRewindHistory(bool resetFrame)
+	{
+		lock (_emuLock)
+		{
+			lock (_rewindLock)
+			{
+				if (resetFrame)
+				{
+					_frameIndex = 0L;
+				}
+				_lastFrameInput = 0;
+				_snapshots.Clear();
+				_inputHistory = new ushort[7800];
+				AddSnapshotLocked();
+			}
+		}
+	}
+
+	private void ClearRewindHistory()
+	{
+		lock (_rewindLock)
+		{
+			_snapshots.Clear();
+			_inputHistory = new ushort[7800];
+			_frameIndex = 0L;
+		}
+	}
+
+	private void AddSnapshotLocked()
+	{
+		if (_core == null || !_core.HasGame || !Platforms.SupportsRewind(_platform) || (_snapshots.Count > 0 && _snapshots[_snapshots.Count - 1].Frame == _frameIndex))
+		{
+			return;
+		}
+		byte[] array = _core.Serialize();
+		if (array == null)
+		{
+			return;
+		}
+		byte[] array2 = Compress(array);
+		if (array2 != null)
+		{
+			RewindSnapshot rewindSnapshot = new RewindSnapshot();
+			rewindSnapshot.Frame = _frameIndex;
+			rewindSnapshot.Data = array2;
+			_snapshots.Add(rewindSnapshot);
+			while (_snapshots.Count > 300)
+			{
+				_snapshots.RemoveAt(0);
+			}
+		}
+	}
+
+	private static byte[] Compress(byte[] data)
+	{
+		try
+		{
+			using MemoryStream memoryStream = new MemoryStream();
+			using (DeflateStream deflateStream = new DeflateStream(memoryStream, CompressionMode.Compress, leaveOpen: true))
+			{
+				deflateStream.Write(data, 0, data.Length);
+			}
+			return memoryStream.ToArray();
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static byte[] Decompress(byte[] data)
+	{
+		try
+		{
+			using MemoryStream stream = new MemoryStream(data);
+			using DeflateStream deflateStream = new DeflateStream(stream, CompressionMode.Decompress);
+			using MemoryStream memoryStream = new MemoryStream();
+			byte[] array = new byte[16384];
+			int count;
+			while ((count = deflateStream.Read(array, 0, array.Length)) > 0)
+			{
+				memoryStream.Write(array, 0, count);
+			}
+			return memoryStream.ToArray();
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private bool RewindTo(long target)
+	{
+		if (_core == null || !HasGame || target < 0)
+		{
+			return false;
+		}
+		bool flag = false;
+		lock (_emuLock)
+		{
+			lock (_rewindLock)
+			{
+				RewindSnapshot rewindSnapshot = null;
+				for (int num = _snapshots.Count - 1; num >= 0; num--)
+				{
+					if (_snapshots[num].Frame < target || (target == 0 && _snapshots[num].Frame == 0))
+					{
+						rewindSnapshot = _snapshots[num];
+						break;
+					}
+				}
+				if (rewindSnapshot == null)
+				{
+					return false;
+				}
+				byte[] array = Decompress(rewindSnapshot.Data);
+				if (array == null || !_core.Unserialize(array))
+				{
+					return false;
+				}
+				_frameIndex = rewindSnapshot.Frame;
+				ushort lastFrameInput = 0;
+				for (long num2 = rewindSnapshot.Frame + 1; num2 <= target; num2++)
+				{
+					ushort num3 = _inputHistory[(int)(num2 % 7800)];
+					ApplyMask(num3);
+					_core.Run();
+					_frameIndex = num2;
+					lastFrameInput = num3;
+				}
+				_lastFrameInput = lastFrameInput;
+				_snapshots.RemoveAll((RewindSnapshot s) => s.Frame > target);
+				flag = true;
+			}
+		}
+		if (flag)
+		{
+			ApplyLiveButtons();
+		}
+		return flag;
+	}
+
+	private void StepFrame()
+	{
+		if (HasGame)
+		{
+			_frameMode = true;
+			_paused = true;
+			_pacingReset = true;
+			UpdateAudioMute();
+			lock (_emuLock)
+			{
+				RunOneFrame();
+			}
+			UpdateSpeedMenu();
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private void StepBackFrame()
+	{
+		if (HasGame)
+		{
+			_frameCombo.Clear();
+			_frameMode = true;
+			_paused = true;
+			_pacingReset = true;
+			UpdateAudioMute();
+			if (!RewindTo(_frameIndex - 1))
+			{
+				ShowTitleInfo("已经到倒带范围的最前面");
+			}
+			UpdateSpeedMenu();
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private void StartRewind()
+	{
+		if (HasGame && !_rewindHeld)
+		{
+			if (!Platforms.SupportsRewind(_platform))
+			{
+				ShowTitleInfo("这个机种暂不支持倒带（状态太大）");
+				return;
+			}
+			if (_linkMode != LinkMode.Off)
+			{
+				ShowTitleInfo("联机中已禁用倒带");
+				return;
+			}
+			_frameCombo.Clear();
+			_rewindHeld = true;
+			_rewinding = true;
+			_pausedBeforeRewind = _paused;
+			_paused = true;
+			_lastRewindTick = 0L;
+			UpdateAudioMute();
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private void StopRewind()
+	{
+		if (_rewindHeld)
+		{
+			_rewindHeld = false;
+			_rewinding = false;
+			_paused = _frameMode || _pausedBeforeRewind;
+			_pacingReset = true;
+			UpdateAudioMute();
+			UpdateTitle();
+			Invalidate();
+		}
+	}
+
+	private void RewindTick()
+	{
+		if (!_rewindHeld)
+		{
+			return;
+		}
+		long timestamp = Stopwatch.GetTimestamp();
+		if (timestamp - _lastRewindTick >= Stopwatch.Frequency / 50)
+		{
+			_lastRewindTick = timestamp;
+			if (!RewindTo(_frameIndex - 1))
+			{
+				StopRewind();
+				ShowTitleInfo("已经到倒带范围的最前面");
+			}
+			else
+			{
+				UpdateTitle();
+				Invalidate();
+			}
+		}
+	}
+
+	private void ToggleFullscreen()
+	{
+		_fullscreen = !_fullscreen;
+		if (_fullscreen)
+		{
+			base.Padding = new Padding(0);
+			base.FormBorderStyle = FormBorderStyle.None;
+			base.WindowState = FormWindowState.Maximized;
+			if (_menu != null)
+			{
+				_menu.Visible = false;
+			}
+		}
+		else
+		{
+			base.FormBorderStyle = FormBorderStyle.Sizable;
+			base.WindowState = FormWindowState.Normal;
+			if (_menu != null)
+			{
+				_menu.Visible = true;
+			}
+			UpdatePlayerButton();
+		}
+	}
+
+	private void UpdateTitle()
+	{
+		string text;
+		if (!HasGame)
+		{
+			text = "RetroTool (" + Platforms.Name(_platform) + ")";
+		}
+		else
+		{
+			string text2 = (_frameMode ? "  [逐帧]" : ((Math.Abs(_speed - 1f) > 0.001f) ? ("  [" + (int)Math.Round(_speed * 100f) + "%]") : ""));
+			string text3 = ((_paused && !_frameMode) ? "  [暂停]" : "");
+			string text4 = "";
+			if (_linkMode != LinkMode.Off)
+			{
+				text4 = ((_linkMode == LinkMode.Host) ? ("  [联机:主机 " + _linkPort + "]") : ("  [联机:加入 " + _linkAddress + ":" + _linkPort + "]"));
+			}
+			text = $"{_gameName} [{Platforms.Name(_platform)}]  -  槽位 {_slot}/{SlotCapacity}  [{ScaleModeLabel(_scaleMode)}]{text2}{text3}{text4}";
+		}
+		if (!string.IsNullOrEmpty(_titleInfo))
+		{
+			text = text + "  |  " + _titleInfo;
+		}
+		Text = text;
+	}
+
+	private void ShowTitleInfo(string info)
+	{
+		_titleInfo = info;
+		UpdateTitle();
+		if (_titleTimer != null)
+		{
+			_titleTimer.Stop();
+			_titleTimer.Start();
+		}
+	}
+
+	private void SaveState(int slot)
+	{
+		if (!HasGame || _stateFile == null)
+		{
+			return;
+		}
+		try
+		{
+			if (slot < 1 || slot > 30)
+			{
+				MessageBox.Show("槽位不存在：" + slot, "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				return;
+			}
+			byte[] array;
+			byte[] thumbnailPng;
+			lock (_emuLock)
+			{
+				array = _core.Serialize();
+				thumbnailPng = CaptureSnapshot();
+			}
+			if (array == null)
+			{
+				MessageBox.Show("当前核心不支持即时存档。", "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+				return;
+			}
+			while (slot > _stateFile.Capacity)
+			{
+				_stateFile.AddSlot();
+			}
+			PrepareUndo(1, slot, array);
+			string slot2 = ((_platform != RetroPlatform.NDS) ? "" : ((_ndsGbaPath == null) ? "" : _ndsGbaPath));
+			_stateFile.SetSlot(slot, array, thumbnailPng, slot2);
+			_stateFile.Save();
+			_slot = slot;
+			RefreshSlotLists();
+			ShowTitleInfo($"已存入 {slot} 号槽位（{DateTime.Now:HH:mm:ss}）· 可在管理器撤销");
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("存档失败：\r\n\r\n" + ex.Message, "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+		}
+	}
+
+	private void LoadState(int slot)
+	{
+		if (!HasGame || _stateFile == null)
+		{
+			return;
+		}
+		if (_linkMode != LinkMode.Off)
+		{
+			ShowTitleInfo("联机中已禁用即时读档");
+			return;
+		}
+		try
+		{
+			if (!_stateFile.HasSlot(slot))
+			{
+				MessageBox.Show($"槽位 {slot} 还没有存档。", "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+				return;
+			}
+			byte[] slotData = _stateFile.GetSlotData(slot);
+			DateTime slotTime = _stateFile.GetSlotTime(slot);
+			long serializeSize = _core.SerializeSize;
+			if (serializeSize > 0 && slotData.Length != serializeSize)
+			{
+				MessageBox.Show(this, "这个存档的大小和当前核心不一致（" + slotData.Length + " B，核心需要 " + serializeSize + " B），可能来自别的核心版本，已拒绝读取。\r\n\r\n槽位：" + slot, "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				return;
+			}
+			bool lockTaken = false;
+			object emuLock = default(object);
+			byte[] currentState;
+			try
+			{
+				Monitor.Enter(emuLock = _emuLock, ref lockTaken);
+				currentState = _core.Serialize();
+			}
+			finally
+			{
+				if (lockTaken)
+				{
+					Monitor.Exit(emuLock);
+				}
+			}
+			string slot2 = _stateFile.GetSlot2(slot);
+			string text = ((_platform != RetroPlatform.NDS) ? "" : ((_ndsGbaPath == null) ? "" : _ndsGbaPath));
+			if (_platform == RetroPlatform.NDS && slot2 != null && !string.Equals(slot2, text, StringComparison.OrdinalIgnoreCase))
+			{
+				if (slot2.Length > 0 && !File.Exists(slot2))
+				{
+					MessageBox.Show(this, "这个存档是在" + Slot2Label(slot2) + "时保存的，但那张 GBA ROM 现在找不到了：\r\n\r\n" + slot2 + "\r\n\r\n把那张 GBA ROM 放回原位置（或在设置里重新选）后再读档。", "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				}
+				else
+				{
+					string text2 = ((slot2.Length == 0) ? "设置 → NDS → GBA 卡槽（Slot-2）→ 清除" : ("设置 → NDS → GBA 卡槽（Slot-2）→ 选择「" + Path.GetFileName(slot2) + "」"));
+					MessageBox.Show(this, "这个存档是在" + Slot2Label(slot2) + "时保存的，现在是" + Slot2Label(text) + "。\r\n\r\nmelonDS 的即时存档里带着卡带配置，配置不一样直接读档会把游戏搞崩，所以这次没有读。\r\n\r\n要读它请先" + text2 + "，然后重新打开这个 NDS 游戏再读档。\r\n（同一个配置下存的存档不受影响，正常读。）", "即时读档：Slot-2 配置不一样", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				}
+				return;
+			}
+			PrepareUndo(2, slot, currentState);
+			bool lockTaken2 = false;
+			bool flag;
+			try
+			{
+				Monitor.Enter(emuLock = _emuLock, ref lockTaken2);
+				flag = _core.Unserialize(slotData);
+			}
+			finally
+			{
+				if (lockTaken2)
+				{
+					Monitor.Exit(emuLock);
+				}
+			}
+			if (!flag)
+			{
+				_stateFile.ClearUndoState();
+				SaveStateFileQuietly();
+				MessageBox.Show("读档失败：核心拒绝了这份状态。\r\n\r\n存档可能与当前 ROM 或核心不兼容。", "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				return;
+			}
+			_slot = slot;
+			RefreshSlotLists();
+			ResetRewindHistory(resetFrame: false);
+			_frameCombo.Clear();
+			Invalidate();
+			ShowTitleInfo($"已读取 {slot} 号槽位（存档于 {slotTime:MM-dd HH:mm}）· 可在管理器撤销");
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("读档失败：\r\n\r\n" + ex.Message, "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+		}
+	}
+
+	private void PrepareUndo(int kind, int slot, byte[] currentState)
+	{
+		if (currentState == null || _stateFile == null)
+		{
+			return;
+		}
+		UndoRecord undoRecord = new UndoRecord();
+		undoRecord.Kind = kind;
+		undoRecord.Slot = slot;
+		undoRecord.State = currentState;
+		if (kind == 1 && _stateFile.HasSlot(slot))
+		{
+			undoRecord.HadOld = true;
+			undoRecord.OldData = _stateFile.GetSlotData(slot);
+			undoRecord.OldThumbnail = _stateFile.GetThumbnail(slot);
+			undoRecord.OldNote = _stateFile.GetNote(slot);
+		}
+		_stateFile.SetUndoState(undoRecord.Serialize());
+		try
+		{
+			_stateFile.Save();
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("撤销点写入失败，本次存/读档将无法撤销：\r\n\r\n" + ex.Message, "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+		}
+	}
+
+	private bool UndoLastState()
+	{
+		if (!HasGame || _stateFile == null)
+		{
+			return false;
+		}
+		if (_linkMode != LinkMode.Off)
+		{
+			ShowTitleInfo("联机中已禁用撤销存读");
+			return false;
+		}
+		UndoRecord undoRecord = UndoRecord.TryParse(_stateFile.GetUndoState());
+		if (undoRecord == null)
+		{
+			MessageBox.Show("没有可撤销的存/读档记录。", "撤销存读", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+			return false;
+		}
+		if (undoRecord.Kind == 2)
+		{
+			if (undoRecord.State == null)
+			{
+				MessageBox.Show("撤销记录已损坏。", "撤销存读", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				return false;
+			}
+			bool flag;
+			lock (_emuLock)
+			{
+				flag = _core.Unserialize(undoRecord.State);
+			}
+			if (!flag)
+			{
+				MessageBox.Show("撤销失败：核心拒绝了撤销状态。", "撤销存读", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				return false;
+			}
+			_stateFile.ClearUndoState();
+			SaveStateFileQuietly();
+			_slot = undoRecord.Slot;
+			RefreshSlotLists();
+			ResetRewindHistory(resetFrame: false);
+			_frameCombo.Clear();
+			Invalidate();
+			ShowTitleInfo("已撤销上一次读档：游戏已回到读档前的状态");
+			return true;
+		}
+		if (undoRecord.Kind == 1)
+		{
+			if (undoRecord.Slot >= 1 && undoRecord.Slot <= _stateFile.Capacity)
+			{
+				if (undoRecord.HadOld && undoRecord.OldData != null)
+				{
+					_stateFile.SetSlot(undoRecord.Slot, undoRecord.OldData, undoRecord.OldThumbnail);
+					_stateFile.SetNote(undoRecord.Slot, (undoRecord.OldNote == null) ? "" : undoRecord.OldNote);
+				}
+				else
+				{
+					_stateFile.RemoveSlot(undoRecord.Slot);
+				}
+			}
+			_stateFile.ClearUndoState();
+			SaveStateFileQuietly();
+			_slot = undoRecord.Slot;
+			RefreshSlotLists();
+			Invalidate();
+			ShowTitleInfo("已撤销上一次存档：槽位 " + undoRecord.Slot + (undoRecord.HadOld ? " 已恢复为原内容" : " 已移除"));
+			return true;
+		}
+		return false;
+	}
+
+	private void SaveStateFileQuietly()
+	{
+		try
+		{
+			_stateFile.Save();
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("写回即时存档文件失败：\r\n\r\n" + ex.Message, "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+		}
+	}
+
+	private void LoadSram()
+	{
+		if (_core != null)
+		{
+			LoadMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
+			LoadMemoryFile(_core.GetRtcData(), _core.GetRtcSize(), _rtcPath);
+		}
+	}
+
+	private void SaveSram()
+	{
+		if (_core != null && _core.HasGame)
+		{
+			_core.FlushRtc();
+			SaveMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
+			SaveMemoryFile(_core.GetRtcData(), _core.GetRtcSize(), _rtcPath);
+		}
+	}
+
+	private static void LoadMemoryFile(IntPtr p, long n, string path)
+	{
+		if (!(p == IntPtr.Zero) && n > 0 && !string.IsNullOrEmpty(path) && File.Exists(path))
+		{
+			byte[] array = File.ReadAllBytes(path);
+			int length = (int)Math.Min(array.Length, n);
+			Marshal.Copy(array, 0, p, length);
+		}
+	}
+
+	private static void SaveMemoryFile(IntPtr p, long n, string path)
+	{
+		if (!(p == IntPtr.Zero) && n > 0 && !string.IsNullOrEmpty(path))
+		{
+			byte[] array = new byte[n];
+			Marshal.Copy(p, array, 0, array.Length);
+			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			File.WriteAllBytes(path, array);
+		}
+	}
+
+	private void LoadSettings(string path)
+	{
+		_scaleMode = ScaleMode.Fit;
+		_inactiveMode = InactiveMode.None;
+		_lastRomDir = null;
+		_volume = 100;
+		_audioDevice = "";
+		_speedMuteAudio = true;
+		_linkMode = LinkMode.Off;
+		_linkAddress = "127.0.0.1";
+		_linkPort = 12345;
+		_bootAnimation = true;
+		_gbModelChoice = "Auto";
+		_gbPalette = "Grayscale";
+		_sgbBorders = true;
+		_ndsLayout = "Top/Bottom";
+		_ndsScreenGap = 0;
+		_ndsTouchMode = "Touch";
+		_ndsConsoleMode = "DS";
+		_ndsBootDirectly = true;
+		_ndsSplitView = true;
+		_ndsFreeLayout = false;
+		_ndsDualScreen = false;
+		_ndsBottomBounds = Rectangle.Empty;
+		_bottomTopmost = false;
+		_ndsBottomChromeless = false;
+		_ndsBottomFullscreen = false;
+		_3dMode = "off";
+		_3dFactor = 100;
+		_motion3d = true;
+		_motionSpeed = 2.8f;
+		_motionReturn = 6.0f;
+		_micSource = "none";
+		_camImage = "";
+		_bottomAutoAligned = true;
+		_ndsTopNorm = RectangleF.Empty;
+		_ndsBottomNorm = RectangleF.Empty;
+		_ndsGbaPath = "";
+		_windowFree = false;
+		_backgroundImage = "";
+		ReleaseBackground();
+		if (!File.Exists(path))
+		{
+			return;
+		}
+		string[] array = File.ReadAllLines(path, Encoding.UTF8);
+		foreach (string text in array)
+		{
+			string text2 = text.Trim();
+			int num = text2.IndexOf('=');
+			if (num <= 0)
+			{
+				continue;
+			}
+			string text3 = text2.Substring(0, num).Trim();
+			string text4 = text2.Substring(num + 1).Trim();
+			if (string.Equals(text3, "bgimage", StringComparison.OrdinalIgnoreCase))
+			{
+				_backgroundImage = text4;
+			}
+			else if (string.Equals(text3, "scale", StringComparison.OrdinalIgnoreCase))
+			{
+				try
+				{
+					_scaleMode = (ScaleMode)Enum.Parse(typeof(ScaleMode), text4, ignoreCase: true);
+				}
+				catch
+				{
+				}
+			}
+			else if (string.Equals(text3, "lastRomDir", StringComparison.OrdinalIgnoreCase))
+			{
+				_lastRomDir = text4;
+			}
+			else if (string.Equals(text3, "inactive", StringComparison.OrdinalIgnoreCase))
+			{
+				try
+				{
+					_inactiveMode = (InactiveMode)Enum.Parse(typeof(InactiveMode), text4, ignoreCase: true);
+				}
+				catch
+				{
+				}
+			}
+			else if (string.Equals(text3, "volume", StringComparison.OrdinalIgnoreCase))
+			{
+				if (int.TryParse(text4, out var result))
+				{
+					if (result < 0)
+					{
+						result = 0;
+					}
+					if (result > 100)
+					{
+						result = 100;
+					}
+					_volume = result;
+				}
+			}
+			else if (string.Equals(text3, "audiodevice", StringComparison.OrdinalIgnoreCase))
+			{
+				_audioDevice = text4;
+			}
+			else if (string.Equals(text3, "speedaudio", StringComparison.OrdinalIgnoreCase))
+			{
+				_speedMuteAudio = !string.Equals(text4, "pitch", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "linkmode", StringComparison.OrdinalIgnoreCase))
+			{
+				try
+				{
+					_linkMode = (LinkMode)Enum.Parse(typeof(LinkMode), text4, ignoreCase: true);
+				}
+				catch
+				{
+					_linkMode = LinkMode.Off;
+				}
+			}
+			else if (string.Equals(text3, "linkaddress", StringComparison.OrdinalIgnoreCase))
+			{
+				_linkAddress = (string.IsNullOrEmpty(text4) ? "127.0.0.1" : text4);
+			}
+			else if (string.Equals(text3, "linkport", StringComparison.OrdinalIgnoreCase))
+			{
+				if (int.TryParse(text4, out var result2) && result2 > 0 && result2 <= 65535)
+				{
+					_linkPort = result2;
+				}
+			}
+			else if (string.Equals(text3, "bootanim", StringComparison.OrdinalIgnoreCase))
+			{
+				_bootAnimation = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "gbmodel", StringComparison.OrdinalIgnoreCase))
+			{
+				_gbModelChoice = (GbDisplay.IsKnownModel(text4) ? text4 : "Auto");
+			}
+			else if (string.Equals(text3, "gbpal", StringComparison.OrdinalIgnoreCase))
+			{
+				_gbPalette = (GbDisplay.IsKnownPalette(text4) ? text4 : "Grayscale");
+			}
+			else if (string.Equals(text3, "sgbborders", StringComparison.OrdinalIgnoreCase))
+			{
+				_sgbBorders = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ndslayout", StringComparison.OrdinalIgnoreCase))
+			{
+				switch (text4)
+				{
+				default:
+					if (!(text4 == "Bottom Only"))
+					{
+						continue;
+					}
+					break;
+				case "Top/Bottom":
+				case "Bottom/Top":
+				case "Left/Right":
+				case "Right/Left":
+				case "Top Only":
+					break;
+				}
+				_ndsLayout = text4;
+			}
+			else if (string.Equals(text3, "ndsgap", StringComparison.OrdinalIgnoreCase))
+			{
+				if (int.TryParse(text4, out var result3) && result3 >= 0 && result3 <= 200)
+				{
+					_ndsScreenGap = result3;
+				}
+			}
+			else if (string.Equals(text3, "ndstouch", StringComparison.OrdinalIgnoreCase))
+			{
+				if (text4 == "Mouse" || text4 == "Touch" || text4 == "Joystick")
+				{
+					_ndsTouchMode = text4;
+				}
+			}
+			else if (string.Equals(text3, "ndsconsole", StringComparison.OrdinalIgnoreCase))
+			{
+				if (text4 == "DS" || text4 == "DSi")
+				{
+					_ndsConsoleMode = text4;
+				}
+			}
+			else if (string.Equals(text3, "ndsboot", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsBootDirectly = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ndsview", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsDualScreen = string.Equals(text4, "Free", StringComparison.OrdinalIgnoreCase);
+				_ndsFreeLayout = false;
+				_ndsSplitView = !_ndsDualScreen && !string.Equals(text4, "Combined", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ndsdual", StringComparison.OrdinalIgnoreCase))
+			{
+				if (string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase))
+				{
+					_ndsDualScreen = true;
+				}
+			}
+			else if (string.Equals(text3, "ndsbottomtop", StringComparison.OrdinalIgnoreCase))
+			{
+				_bottomTopmost = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "threed", StringComparison.OrdinalIgnoreCase))
+			{
+				_3dMode = (string.IsNullOrEmpty(text4) ? "off" : text4);
+			}
+			else if (string.Equals(text3, "motion3d", StringComparison.OrdinalIgnoreCase))
+			{
+				_motion3d = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "motionspeed", StringComparison.OrdinalIgnoreCase))
+			{
+				float f;
+				if (float.TryParse(text4, out f)) _motionSpeed = Math.Max(0.5f, Math.Min(8f, f));
+			}
+			else if (string.Equals(text3, "motionreturn", StringComparison.OrdinalIgnoreCase))
+			{
+				float f;
+				if (float.TryParse(text4, out f)) _motionReturn = Math.Max(0.5f, Math.Min(12f, f));
+			}
+			else if (text3.StartsWith("recent", StringComparison.OrdinalIgnoreCase))
+			{
+				if (int.TryParse(text3.Substring(6), out var result4) && result4 >= 0 && result4 < 10 && !string.IsNullOrEmpty(text4) && !_recent.Contains(text4))
+				{
+					_recent.Add(text4);
+				}
+			}
+			else if (string.Equals(text3, "camimage", StringComparison.OrdinalIgnoreCase))
+			{
+				_camImage = text4 ?? "";
+			}
+			else if (string.Equals(text3, "micsrc", StringComparison.OrdinalIgnoreCase))
+			{
+				_micSource = (string.IsNullOrEmpty(text4) ? "none" : text4);
+			}
+			else if (string.Equals(text3, "threedfactor", StringComparison.OrdinalIgnoreCase))
+			{
+				if (int.TryParse(text4, out var result5))
+				{
+					_3dFactor = Math.Max(0, Math.Min(100, result5));
+				}
+			}
+			else if (string.Equals(text3, "ndsbottomchromeless", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsBottomChromeless = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ndsbottom", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsBottomBounds = ParseBounds(text4, _ndsBottomBounds);
+			}
+			else if (string.Equals(text3, "ndsfreetop", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsTopNorm = ParseNormRect(text4, _ndsTopNorm);
+			}
+			else if (string.Equals(text3, "ndsfreebottom", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsBottomNorm = ParseNormRect(text4, _ndsBottomNorm);
+			}
+			else if (string.Equals(text3, "ndsgba", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsGbaPath = text4;
+			}
+			else if (string.Equals(text3, "ndsgbaask", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsGbaAsk = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ndsinterp", StringComparison.OrdinalIgnoreCase))
+			{
+				if (text4 == "None" || text4 == "Cosine" || text4 == "Cubic")
+				{
+					_ndsAudioInterp = text4;
+				}
+			}
+			else if (string.Equals(text3, "windowfree", StringComparison.OrdinalIgnoreCase))
+			{
+				_windowFree = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+		}
+	}
+
+	private static Rectangle ParseBounds(string text, Rectangle fallback)
+	{
+		try
+		{
+			string[] array = (text ?? "").Split(',');
+			if (array.Length != 4)
+			{
+				return fallback;
+			}
+			int num = int.Parse(array[0], CultureInfo.InvariantCulture);
+			int num2 = int.Parse(array[1], CultureInfo.InvariantCulture);
+			int num3 = int.Parse(array[2], CultureInfo.InvariantCulture);
+			int num4 = int.Parse(array[3], CultureInfo.InvariantCulture);
+			if (num3 < 80 || num4 < 60)
+			{
+				return fallback;
+			}
+			return new Rectangle(num, num2, num3, num4);
+		}
+		catch
+		{
+			return fallback;
+		}
+	}
+
+	private static string BoundsToString(Rectangle r)
+	{
+		if (r.Width <= 0 || r.Height <= 0)
+		{
+			return "";
+		}
+		return r.X + "," + r.Y + "," + r.Width + "," + r.Height;
+	}
+
+	private bool IsBottomOnOtherScreen()
+	{
+		if (_bottomForm == null || _bottomForm.IsDisposed || !_bottomForm.Visible)
+		{
+			return false;
+		}
+		try
+		{
+			Screen screen = Screen.FromHandle(_bottomForm.Handle);
+			Screen screen2 = Screen.FromHandle(base.Handle);
+			return !string.Equals(screen.DeviceName, screen2.DeviceName, StringComparison.OrdinalIgnoreCase);
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	private void Set3dMode(string mode, int factor)
+	{
+		_3dMode = (string.IsNullOrEmpty(mode) ? "off" : mode);
+		_3dFactor = Math.Max(0, Math.Min(100, factor));
+		try
+		{
+			SaveSettings(SettingsPath);
+		}
+		catch
+		{
+		}
+		Update3dMenuState();
+		ShowTitleInfo("3D 显示：" + ((_3dMode == "off") ? "关" : _3dMode) + "，强度 " + _3dFactor + "%（重载 ROM 生效）");
+	}
+
+	private static LibretroCore.MicSource ParseMicSource(string s)
+	{
+		if (string.Equals(s, "static", StringComparison.OrdinalIgnoreCase))
+		{
+			return LibretroCore.MicSource.Static;
+		}
+		if (string.Equals(s, "noise", StringComparison.OrdinalIgnoreCase))
+		{
+			return LibretroCore.MicSource.Noise;
+		}
+		return LibretroCore.MicSource.None;
+	}
+
+	private void Update3dMenuState()
+	{
+		if (_mi3dMenu != null)
+		{
+			bool flag = _platform == RetroPlatform.ThreeDS;
+			_mi3dMenu.Enabled = flag;
+			_mi3dOff.Checked = _3dMode == "off";
+			_mi3dAnaglyph.Checked = _3dMode == "anaglyph";
+			_mi3dSbs.Checked = _3dMode == "side_by_side";
+			_mi3dInterlaced.Checked = _3dMode == "interlaced";
+			_mi3dReverse.Checked = _3dMode == "reverse-interlaced";
+			_mi3dStrong.Checked = _3dFactor >= 80;
+			_mi3dWeak.Checked = _3dFactor < 80;
+			_mi3dMenu.Text = (flag ? "3D 显示（3DS）" : "3D 显示（仅 3DS）");
+		}
+	}
+
+	private void UpdateBottomMenuState()
+	{
+		if (_miBottomChromeless != null && _miBottomFullscreen != null)
+		{
+			bool flag = _bottomForm != null && !_bottomForm.IsDisposed;
+			_miBottomChromeless.Enabled = flag;
+			_miBottomChromeless.Checked = _ndsBottomChromeless;
+			bool flag2 = flag && IsBottomOnOtherScreen();
+			_miBottomFullscreen.Enabled = flag && (flag2 || _ndsBottomFullscreen);
+			_miBottomFullscreen.Checked = _ndsBottomFullscreen;
+		}
+	}
+
+	private void AlignBottomBelowMain()
+	{
+		if (_bottomForm == null || _bottomForm.IsDisposed)
+		{
+			return;
+		}
+		int num = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		Rectangle contentArea = ContentArea;
+		Rectangle r = new Rectangle(contentArea.X, contentArea.Y + num, contentArea.Width, Math.Max(1, contentArea.Height - num));
+		Rectangle rectangle = RectangleToScreen(r);
+		int num2 = Dpi.S(4);
+		_bottomMovingProgrammatic = true;
+		try
+		{
+			int frameBorder = _frameBorder;
+			int num3 = rectangle.Width;
+			int num4 = rectangle.Height;
+			if (_platform == RetroPlatform.ThreeDS)
+			{
+				num4 = rectangle.Height;
+				num3 = (int)Math.Round((double)num4 * 4.0 / 3.0);
+			}
+			_bottomForm.ClientSize = new Size(num3 + 2 * frameBorder, num4 + frameBorder);
+			int num5 = rectangle.X + (rectangle.Width - num3) / 2 - frameBorder;
+			_bottomForm.Location = new Point(num5, rectangle.Bottom + num2);
+			for (int i = 0; i < 3; i++)
+			{
+				int num6 = num5 - _bottomForm.RectangleToScreen(_bottomForm.ClientRectangle).X;
+				int num7 = rectangle.Bottom + num2 - _bottomForm.Bounds.Top;
+				if (num6 == 0 && num7 == 0)
+				{
+					break;
+				}
+				_bottomForm.Location = new Point(_bottomForm.Left + num6, _bottomForm.Top + num7);
+			}
+		}
+		finally
+		{
+			_bottomMovingProgrammatic = false;
+		}
+		_ndsBottomBounds = _bottomForm.Bounds;
+	}
+
+	private void AlignAndFitBottom()
+	{
+		if (_bottomForm == null || _bottomForm.IsDisposed)
+		{
+			return;
+		}
+		for (int i = 0; i < 4; i++)
+		{
+			AlignBottomBelowMain();
+			Screen screen = Screen.FromRectangle(base.Bounds);
+			Rectangle workingArea = screen.WorkingArea;
+			int num = _bottomForm.Bounds.Bottom - workingArea.Bottom;
+			if (num <= 0)
+			{
+				break;
+			}
+			int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+			int frameBorder = _frameBorder;
+			int num3 = Math.Max(1, base.ClientSize.Height - num2 - frameBorder);
+			int num4 = num3 - num - Dpi.S(4);
+			if (num4 < Dpi.S(120))
+			{
+				break;
+			}
+			int num5 = (int)Math.Round((double)num4 * TopAspect);
+			int num6 = workingArea.Width - Dpi.S(16);
+			if (num5 > num6)
+			{
+				num5 = num6;
+				num4 = (int)Math.Round((double)num5 / TopAspect);
+			}
+			base.ClientSize = new Size(num5 + 2 * frameBorder, num4 + num2 + frameBorder);
+			base.Location = new Point(base.Location.X, Math.Max(workingArea.Top + Dpi.S(8), base.Location.Y));
+		}
+	}
+
+	private void FitMainForDualStack()
+	{
+		if (!_windowFree && !_fullscreen && base.WindowState != FormWindowState.Maximized)
+		{
+			Screen screen = Screen.FromRectangle(base.Bounds);
+			Rectangle workingArea = screen.WorkingArea;
+			int num = Dpi.S(8);
+			int num2 = Dpi.S(4);
+			int num3 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+			int num4 = Math.Max(0, base.Height - base.ClientSize.Height);
+			int num5 = ((_bottomForm == null || _bottomForm.IsDisposed) ? (SystemInformation.CaptionHeight + SystemInformation.FrameBorderSize.Height * 2) : Math.Max(0, _bottomForm.Bounds.Height - _bottomForm.ClientSize.Height));
+			int num6 = workingArea.Height - num * 2 - num2 - num4 - num5 - _frameBorder * 2;
+			int num7 = Math.Max(Dpi.S(120), num6 / 2);
+			int num8 = (int)Math.Round((double)num7 * TopAspect);
+			int num9 = workingArea.Width - num * 2;
+			if (num8 > num9)
+			{
+				num8 = num9;
+				num7 = (int)Math.Round((double)num8 / TopAspect);
+			}
+			int frameBorder = _frameBorder;
+			base.ClientSize = new Size(num8 + 2 * frameBorder, num7 + num3 + frameBorder);
+			base.Location = new Point(workingArea.Left + (workingArea.Width - base.Width) / 2, workingArea.Top + num);
+		}
+	}
+
+	private void AutoFollowBottom()
+	{
+		if (_ndsDualScreen && _bottomForm != null && !_bottomForm.IsDisposed)
+		{
+			if (_bottomAutoAligned && !_ndsBottomFullscreen)
+			{
+				AlignAndFitBottom();
+			}
+			UpdateBottomMenuState();
+		}
+	}
+
+	private void UpdateBottomWindow()
+	{
+		if (!_ndsDualScreen || !IsTwoScreenPlatform || !HasGame || _smoke)
+		{
+			if (_bottomForm != null && !_bottomForm.IsDisposed)
+			{
+				_ndsBottomBounds = _bottomForm.Bounds;
+				NdsBottomForm bottomForm = _bottomForm;
+				_bottomForm = null;
+				bottomForm.Hide();
+				bottomForm.Dispose();
+			}
+			return;
+		}
+		if (_bottomForm != null && !_bottomForm.IsDisposed)
+		{
+			_bottomForm.ScreenScale = _scaleMode;
+			if (_bottomForm.TopMost != _bottomTopmost)
+			{
+				_bottomForm.TopMost = _bottomTopmost;
+			}
+			if (_bottomForm.Chromeless != _ndsBottomChromeless)
+			{
+				_bottomForm.Chromeless = _ndsBottomChromeless;
+			}
+			if (_bottomForm.FullscreenMode != _ndsBottomFullscreen)
+			{
+				_bottomForm.FullscreenMode = _ndsBottomFullscreen;
+			}
+			UpdateBottomMenuState();
+			return;
+		}
+		Rectangle bounds = _ndsBottomBounds;
+		bool flag = bounds.Width >= 80 && bounds.Height >= 60;
+		if (!flag)
+		{
+			Rectangle bounds2 = base.Bounds;
+			bounds = new Rectangle(bounds2.X, bounds2.Bottom + Dpi.S(4), Math.Max(Dpi.S(200), bounds2.Width), Math.Max(Dpi.S(150), (int)Math.Round((double)Math.Max(Dpi.S(200), bounds2.Width) * 3.0 / 4.0)));
+		}
+		_bottomForm = new NdsBottomForm(_core, _scaleMode, bounds, _bottomTopmost, _frameBorder, _platform);
+		_bottomForm.Chromeless = _ndsBottomChromeless;
+		_bottomForm.CloseRequested += delegate
+		{
+			_ndsDualScreen = false;
+			try
+			{
+				SaveSettings(SettingsPath);
+			}
+			catch
+			{
+			}
+			UpdateBottomWindow();
+			Invalidate();
+			ShowTitleInfo("已关闭下屏窗口（设置 → NDS 可再打开）");
+		};
+		_bottomForm.BoundsChanged += delegate
+		{
+			if (_bottomForm != null && !_bottomForm.IsDisposed)
+			{
+				_ndsBottomBounds = _bottomForm.Bounds;
+				if (!_bottomMovingProgrammatic)
+				{
+					_bottomAutoAligned = false;
+				}
+			}
+			UpdateBottomMenuState();
+		};
+		_bottomForm.AttachHost(this);
+		_bottomForm.FormClosed += delegate
+		{
+			_bottomForm = null;
+		};
+		_bottomForm.Show();
+		if (!flag)
+		{
+			_bottomAutoAligned = true;
+			FitMainForDualStack();
+			AlignAndFitBottom();
+		}
+		if (_ndsBottomFullscreen && IsBottomOnOtherScreen())
+		{
+			_bottomForm.FullscreenMode = true;
+		}
+		UpdateBottomMenuState();
+	}
+
+	private static RectangleF ParseNormRect(string text, RectangleF fallback)
+	{
+		try
+		{
+			string[] array = (text ?? "").Split(',');
+			if (array.Length != 4)
+			{
+				return fallback;
+			}
+			float val = float.Parse(array[0], CultureInfo.InvariantCulture);
+			float val2 = float.Parse(array[1], CultureInfo.InvariantCulture);
+			float num = float.Parse(array[2], CultureInfo.InvariantCulture);
+			float num2 = float.Parse(array[3], CultureInfo.InvariantCulture);
+			if (num <= 0.02f || num2 <= 0.02f)
+			{
+				return fallback;
+			}
+			return new RectangleF(Math.Max(0f, Math.Min(1f, val)), Math.Max(0f, Math.Min(1f, val2)), Math.Min(1f, num), Math.Min(1f, num2));
+		}
+		catch
+		{
+			return fallback;
+		}
+	}
+
+	private static string NormRectToString(RectangleF r)
+	{
+		if (r.Width <= 0f || r.Height <= 0f)
+		{
+			return "";
+		}
+		return r.X.ToString("0.0000", CultureInfo.InvariantCulture) + "," + r.Y.ToString("0.0000", CultureInfo.InvariantCulture) + "," + r.Width.ToString("0.0000", CultureInfo.InvariantCulture) + "," + r.Height.ToString("0.0000", CultureInfo.InvariantCulture);
+	}
+
+	private void SaveSettings(string path)
+	{
+		Directory.CreateDirectory(_configDir);
+		StringBuilder stringBuilder = new StringBuilder();
+		stringBuilder.Append("bgimage=").Append((_backgroundImage == null) ? "" : _backgroundImage).Append('\n');
+		stringBuilder.Append("scale=").Append(_scaleMode.ToString()).Append('\n');
+		stringBuilder.Append("inactive=").Append(_inactiveMode.ToString()).Append('\n');
+		stringBuilder.Append("volume=").Append(_volume).Append('\n');
+		stringBuilder.Append("audiodevice=").Append(_audioDevice).Append('\n');
+		stringBuilder.Append("speedaudio=").Append(_speedMuteAudio ? "mute" : "pitch").Append('\n');
+		stringBuilder.Append("linkmode=").Append(_linkMode.ToString()).Append('\n');
+		stringBuilder.Append("linkaddress=").Append((_linkAddress == null) ? "" : _linkAddress).Append('\n');
+		stringBuilder.Append("linkport=").Append(_linkPort).Append('\n');
+		stringBuilder.Append("bootanim=").Append(_bootAnimation ? "On" : "Off").Append('\n');
+		stringBuilder.Append("gbmodel=").Append((_gbModelChoice == null) ? "Auto" : _gbModelChoice).Append('\n');
+		stringBuilder.Append("gbpal=").Append((_gbPalette == null) ? "Grayscale" : _gbPalette).Append('\n');
+		stringBuilder.Append("sgbborders=").Append(_sgbBorders ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
+		stringBuilder.Append("ndsgap=").Append(_ndsScreenGap).Append('\n');
+		stringBuilder.Append("ndstouch=").Append(_ndsTouchMode).Append('\n');
+		stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
+		stringBuilder.Append("ndsboot=").Append(_ndsBootDirectly ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ndsview=").Append(_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")).Append('\n');
+		if (_bottomForm != null && !_bottomForm.IsDisposed)
+		{
+			_ndsBottomBounds = _bottomForm.Bounds;
+		}
+		stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
+		stringBuilder.Append("ndsbottomtop=").Append(_bottomTopmost ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ndsbottomchromeless=").Append(_ndsBottomChromeless ? "On" : "Off").Append('\n');
+		stringBuilder.Append("threed=").Append(string.IsNullOrEmpty(_3dMode) ? "off" : _3dMode).Append('\n');
+		stringBuilder.Append("threedfactor=").Append(_3dFactor.ToString()).Append('\n');
+		stringBuilder.Append("motion3d=").Append(_motion3d ? "On" : "Off").Append('\n');
+		stringBuilder.Append("motionspeed=").Append(_motionSpeed.ToString("0.0")).Append('\n');
+		stringBuilder.Append("motionreturn=").Append(_motionReturn.ToString("0.0")).Append('\n');
+		stringBuilder.Append("micsrc=").Append(string.IsNullOrEmpty(_micSource) ? "none" : _micSource).Append('\n');
+		stringBuilder.Append("camimage=").Append(_camImage ?? "").Append('\n');
+		for (int i = 0; i < _recent.Count && i < 10; i++)
+		{
+			stringBuilder.Append("recent").Append(i).Append('=')
+				.Append(_recent[i])
+				.Append('\n');
+		}
+		stringBuilder.Append("ndsfreetop=").Append(NormRectToString(_ndsTopNorm)).Append('\n');
+		stringBuilder.Append("ndsfreebottom=").Append(NormRectToString(_ndsBottomNorm)).Append('\n');
+		stringBuilder.Append("ndsgba=").Append((_ndsGbaPath == null) ? "" : _ndsGbaPath).Append('\n');
+		stringBuilder.Append("ndsgbaask=").Append(_ndsGbaAsk ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ndsinterp=").Append(_ndsAudioInterp).Append('\n');
+		stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
+		stringBuilder.Append("lastRomDir=").Append((_lastRomDir == null) ? "" : _lastRomDir).Append('\n');
+		File.WriteAllText(path, stringBuilder.ToString(), Encoding.UTF8);
+	}
+
+	private static string ScaleModeLabel(ScaleMode mode)
+	{
+		return mode switch
+		{
+			ScaleMode.Integer => "整数倍", 
+			ScaleMode.Fit => "等比缩放", 
+			ScaleMode.Stretch => "拉伸", 
+			_ => "", 
+		};
+	}
+
+	private void ShowAbout()
+	{
+		string text = ((_core == null) ? "(未加载)" : (_core.CoreName + " " + _core.CoreVersion));
+		string text2 = "(未启用)";
+		if (_core != null && _core.AudioOpen)
+		{
+			text2 = _core.AudioOutputName + " / " + _core.AudioRate + " Hz / " + _volume + "%";
+		}
+		MessageBox.Show("RetroTool 0.8（GBA / GB 原型）\r\n\r\n核心：" + text + "\r\n音频：" + text2 + "\r\n\r\n开源项目，GPLv3。\r\nROM 与 BIOS 需自备。", "关于", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+	}
+
+	private void FlushNdsSaveOnClose()
+	{
+		if (_core == null || !_core.HasGame || _platform != RetroPlatform.NDS)
+		{
+			return;
+		}
+		float audioVolume = 1f;
+		try
+		{
+			audioVolume = _core.AudioVolume;
+			_core.AudioVolume = 0f;
+			DateTime dateTime = DateTime.Now.AddMilliseconds(3200.0);
+			while (DateTime.Now < dateTime)
+			{
+				_core.Run();
+				Thread.Sleep(8);
+			}
+		}
+		catch
+		{
+		}
+		finally
+		{
+			try
+			{
+				_core.AudioVolume = audioVolume;
+			}
+			catch
+			{
+			}
+		}
+	}
+
+	protected override void OnFormClosing(FormClosingEventArgs e)
+	{
+		if (_memoryForm != null && !_memoryForm.IsDisposed)
+		{
+			_memoryForm.Close();
+		}
+		_running = false;
+		bool flag = true;
+		if (_thread != null && _thread.IsAlive)
+		{
+			flag = _thread.Join(2000);
+		}
+		if (flag)
+		{
+			try
+			{
+				SaveSram();
+			}
+			catch
+			{
+			}
+		}
+		if (_bottomForm != null && !_bottomForm.IsDisposed)
+		{
+			_ndsBottomBounds = _bottomForm.Bounds;
+			try
+			{
+				_bottomForm.Dispose();
+			}
+			catch
+			{
+			}
+			_bottomForm = null;
+		}
+		if (flag && _core != null && _core.HasGame && _platform == RetroPlatform.NDS)
+		{
+			Hide();
+			FlushNdsSaveOnClose();
+		}
+		if (_timer != null)
+		{
+			_timer.Stop();
+		}
+		if (_titleTimer != null)
+		{
+			_titleTimer.Stop();
+			_titleTimer.Dispose();
+			_titleTimer = null;
+		}
+		if (_overlayFont != null)
+		{
+			_overlayFont.Dispose();
+			_overlayFont = null;
+		}
+		if (_osdFont != null)
+		{
+			_osdFont.Dispose();
+			_osdFont = null;
+		}
+		if (_noRomFont != null)
+		{
+			_noRomFont.Dispose();
+			_noRomFont = null;
+		}
+		if (_core != null && flag)
+		{
+			_core.Dispose();
+			_core = null;
+		}
+		base.OnFormClosing(e);
+	}
+}
+}

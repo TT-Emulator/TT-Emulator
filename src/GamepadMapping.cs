@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+
+namespace RetroTool
+{
+    /// <summary>手柄上的一个物理输入（用于自定义映射）。</summary>
+    internal enum GamepadInput
+    {
+        None = 0,
+        A, B, X, Y,
+        LeftShoulder, RightShoulder,
+        LeftTrigger, RightTrigger,
+        Back, Start,
+        DPadUp, DPadDown, DPadLeft, DPadRight,
+        LeftStick, RightStick
+    }
+
+    /// <summary>
+    /// 手柄物理输入 → libretro 按键 的映射（所有机种共用）。
+    /// 默认 Xbox 布局；用户可以在“按键设置 → 手柄映射”里改。
+    /// </summary>
+    internal sealed class GamepadMapping
+    {
+        private readonly Dictionary<string, GamepadInput> _map =
+            new Dictionary<string, GamepadInput>(StringComparer.Ordinal);
+
+        public void Reset()
+        {
+            _map.Clear();
+            _map[Actions.A] = GamepadInput.A;
+            _map[Actions.B] = GamepadInput.B;
+            _map[Actions.X] = GamepadInput.X;
+            _map[Actions.Y] = GamepadInput.Y;
+            _map[Actions.L] = GamepadInput.LeftShoulder;
+            _map[Actions.R] = GamepadInput.RightShoulder;
+            _map[Actions.Start] = GamepadInput.Start;
+            _map[Actions.Select] = GamepadInput.Back;
+            _map[Actions.Up] = GamepadInput.DPadUp;
+            _map[Actions.Down] = GamepadInput.DPadDown;
+            _map[Actions.Left] = GamepadInput.DPadLeft;
+            _map[Actions.Right] = GamepadInput.DPadRight;
+        }
+
+        public static GamepadMapping CreateDefault()
+        {
+            GamepadMapping m = new GamepadMapping();
+            m.Reset();
+            return m;
+        }
+
+        public GamepadInput Get(string action)
+        {
+            GamepadInput v;
+            return _map.TryGetValue(action, out v) ? v : GamepadInput.None;
+        }
+
+        public void Set(string action, GamepadInput input)
+        {
+            _map[action] = input;
+        }
+
+        public GamepadMapping Clone()
+        {
+            GamepadMapping m = new GamepadMapping();
+            foreach (KeyValuePair<string, GamepadInput> kv in _map) m._map[kv.Key] = kv.Value;
+            return m;
+        }
+
+        public static GamepadMapping Load(string path)
+        {
+            GamepadMapping m = CreateDefault();
+            if (!File.Exists(path)) return m;
+            foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                try
+                {
+                    m._map[line.Substring(0, eq).Trim()] =
+                        (GamepadInput)Enum.Parse(typeof(GamepadInput), line.Substring(eq + 1).Trim(), true);
+                }
+                catch { }
+            }
+            return m;
+        }
+
+        public void Save(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Actions.GameActions.Length; i++)
+            {
+                string id = Actions.GameActions[i];
+                sb.Append(id).Append('=').Append(Get(id).ToString()).Append('\n');
+            }
+            File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        }
+
+        public static string Label(GamepadInput input)
+        {
+            switch (input)
+            {
+                case GamepadInput.A: return "A";
+                case GamepadInput.B: return "B";
+                case GamepadInput.X: return "X";
+                case GamepadInput.Y: return "Y";
+                case GamepadInput.LeftShoulder: return "LB";
+                case GamepadInput.RightShoulder: return "RB";
+                case GamepadInput.LeftTrigger: return "LT";
+                case GamepadInput.RightTrigger: return "RT";
+                case GamepadInput.Back: return "Back";
+                case GamepadInput.Start: return "Start";
+                case GamepadInput.DPadUp: return "十字键 上";
+                case GamepadInput.DPadDown: return "十字键 下";
+                case GamepadInput.DPadLeft: return "十字键 左";
+                case GamepadInput.DPadRight: return "十字键 右";
+                case GamepadInput.LeftStick: return "左摇杆按下";
+                case GamepadInput.RightStick: return "右摇杆按下";
+                default: return "（未设置）";
+            }
+        }
+
+        /// <summary>当前手柄状态下，这个物理输入是否按下。</summary>
+        public static bool IsDown(GamepadInput input, Gamepad.State st)
+        {
+            if (input == GamepadInput.None || !st.Connected) return false;
+            switch (input)
+            {
+                case GamepadInput.A: return (st.Buttons & Gamepad.A) != 0;
+                case GamepadInput.B: return (st.Buttons & Gamepad.B) != 0;
+                case GamepadInput.X: return (st.Buttons & Gamepad.X) != 0;
+                case GamepadInput.Y: return (st.Buttons & Gamepad.Y) != 0;
+                case GamepadInput.LeftShoulder: return (st.Buttons & Gamepad.LeftShoulder) != 0;
+                case GamepadInput.RightShoulder: return (st.Buttons & Gamepad.RightShoulder) != 0;
+                case GamepadInput.LeftTrigger: return st.LT >= Gamepad.TriggerThreshold;
+                case GamepadInput.RightTrigger: return st.RT >= Gamepad.TriggerThreshold;
+                case GamepadInput.Back: return (st.Buttons & Gamepad.Back) != 0;
+                case GamepadInput.Start: return (st.Buttons & Gamepad.Start) != 0;
+                case GamepadInput.DPadUp: return (st.Buttons & Gamepad.DPadUp) != 0;
+                case GamepadInput.DPadDown: return (st.Buttons & Gamepad.DPadDown) != 0;
+                case GamepadInput.DPadLeft: return (st.Buttons & Gamepad.DPadLeft) != 0;
+                case GamepadInput.DPadRight: return (st.Buttons & Gamepad.DPadRight) != 0;
+                case GamepadInput.LeftStick: return (st.Buttons & Gamepad.LeftThumb) != 0;
+                case GamepadInput.RightStick: return (st.Buttons & Gamepad.RightThumb) != 0;
+                default: return false;
+            }
+        }
+    }
+}

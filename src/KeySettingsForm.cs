@@ -1,0 +1,544 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace RetroTool
+{
+    /// <summary>
+    /// 按键设置：系统键位 + 每个有核心的机种一页。
+    /// 机种页里同时有“键盘按键”和“手柄映射”两块，各机种互不影响。
+    /// </summary>
+    internal sealed class KeySettingsForm : Form
+    {
+        private readonly KeyBindingConfig _system;
+        private readonly List<string> _platformIds = new List<string>();
+        private readonly Dictionary<string, KeyBindingConfig> _platformKeys =
+            new Dictionary<string, KeyBindingConfig>(StringComparer.Ordinal);
+        private readonly Dictionary<string, GamepadMapping> _platformPads =
+            new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
+
+        private Panel _nav;
+        private TabControl _tabs;
+        private readonly List<SettingsNavButton> _navButtons = new List<SettingsNavButton>();
+
+        private string _capturing;
+        private KeyBindingConfig _captureConfig;
+
+        private string _capturingPad;
+        private GamepadMapping _capturePadMap;
+        private TabPage _capturePadPage;
+        private Timer _padTimer;
+        private readonly HashSet<GamepadInput> _padStartDown = new HashSet<GamepadInput>();
+
+        public KeyBindingConfig ResultSystem { get { return _system; } }
+        public Dictionary<string, KeyBindingConfig> ResultPlatformKeys { get { return _platformKeys; } }
+        public Dictionary<string, GamepadMapping> ResultPlatformPads { get { return _platformPads; } }
+
+        internal TabControl Tabs { get { return _tabs; } }
+        internal int TabCount { get { return _tabs == null ? 0 : _tabs.TabPages.Count; } }
+
+        public KeySettingsForm(KeyBindingConfig system,
+            Dictionary<string, KeyBindingConfig> platformKeys,
+            Dictionary<string, GamepadMapping> platformGamepads)
+        {
+            _system = system == null ? KeyBindingConfig.CreateDefault() : system.Clone();
+
+            foreach (PlatformDef def in PlatformRegistry.Platforms)
+            {
+                if (!def.Supported || !CoreRegistry.HasCore(def.Id)) continue;
+                KeyBindingConfig kc;
+                if (platformKeys == null || !platformKeys.TryGetValue(def.Id, out kc) || kc == null)
+                {
+                    kc = KeyBindingConfig.CreateDefaultFor(def.Id);
+                }
+                GamepadMapping gm;
+                if (platformGamepads == null || !platformGamepads.TryGetValue(def.Id, out gm) || gm == null)
+                {
+                    gm = GamepadMapping.CreateDefault();
+                }
+                _platformIds.Add(def.Id);
+                _platformKeys[def.Id] = kc.Clone();
+                _platformPads[def.Id] = gm.Clone();
+            }
+
+            Text = "按键设置";
+            ClientSize = new Size(1100, 680);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            KeyPreview = true;
+            BackColor = SystemColors.Control;
+            Font = new Font("Microsoft YaHei", 9f);
+
+            _tabs = new TabControl();
+            _tabs.SetBounds(372, 8, 700, 600);
+            _tabs.Appearance = TabAppearance.FlatButtons;
+            _tabs.ItemSize = new Size(0, 1);
+            _tabs.SizeMode = TabSizeMode.Fixed;
+            _tabs.Multiline = false;
+            _tabs.SelectedIndexChanged += delegate { UpdateNavSelection(); RefreshPage(CurrentPage); };
+            Controls.Add(_tabs);
+
+            BuildPages();
+            if (_tabs.TabCount > 0) _tabs.SelectedIndex = 0;
+            BuildNav();
+
+            _padTimer = new Timer();
+            _padTimer.Interval = 50;
+            _padTimer.Tick += PadTimerTick;
+
+            Button btnOk = new Button();
+            btnOk.Text = "确定";
+            btnOk.SetBounds(892, 620, 84, 32);
+            btnOk.Click += delegate
+            {
+                CommitCaptures();
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            Controls.Add(btnOk);
+
+            Button btnCancel = new Button();
+            btnCancel.Text = "取消";
+            btnCancel.SetBounds(986, 620, 84, 32);
+            btnCancel.DialogResult = DialogResult.Cancel;
+            Controls.Add(btnCancel);
+            AcceptButton = btnOk;
+            CancelButton = btnCancel;
+
+            Dpi.ScaleForm(this);
+            if (_tabs.TabCount > 0) _tabs.SelectedIndex = 0;
+            RefreshPage(CurrentPage);
+            UpdateNavSelection();
+        }
+
+        // ---------------------------------------------------------------- 页面
+
+        private void BuildPages()
+        {
+            TabPage sys = new TabPage("系统键位");
+            sys.Tag = PlatformRegistry.GeneralId;
+            BuildPage(sys, withPad: false);
+            _tabs.TabPages.Add(sys);
+
+            foreach (string id in _platformIds)
+            {
+                PlatformDef def = PlatformRegistry.Find(id);
+                TabPage page = new TabPage(def == null ? id : def.Label);
+                page.Tag = id;
+                BuildPage(page, withPad: true);
+                _tabs.TabPages.Add(page);
+            }
+        }
+
+        private void BuildPage(TabPage page, bool withPad)
+        {
+            int keyListHeight = withPad ? 280 : 430;
+
+            ListBox keys = new ListBox();
+            keys.Name = "keyList";
+            keys.SetBounds(16, 16, 420, keyListHeight);
+            keys.IntegralHeight = false;
+            keys.Font = new Font("Microsoft YaHei", 10.5f);
+            keys.SelectedIndexChanged += delegate { UpdateCurrent(); };
+            page.Controls.Add(keys);
+
+            Label current = new Label();
+            current.Name = "keyCurrent";
+            current.SetBounds(16, 16 + keyListHeight + 6, 420, 24);
+            page.Controls.Add(current);
+
+            Label hint = new Label();
+            hint.Name = "keyHint";
+            hint.SetBounds(16, 16 + keyListHeight + 32, 630, 28);
+            hint.Text = "选中一项 → 点“按下新键” → 按下你要的键。Esc 取消。";
+            page.Controls.Add(hint);
+
+            Button capture = new Button();
+            capture.Text = "按下键盘键";
+            capture.SetBounds(456, 16, 214, 34);
+            capture.Click += delegate { BeginKeyCapture(page); };
+            page.Controls.Add(capture);
+
+            if (withPad)
+            {
+                Label padTitle = new Label();
+                padTitle.Text = "手柄映射（本机种）";
+                padTitle.SetBounds(16, 16 + keyListHeight + 62, 200, 22);
+                page.Controls.Add(padTitle);
+
+                ListBox pads = new ListBox();
+                pads.Name = "padList";
+                pads.SetBounds(16, 16 + keyListHeight + 88, 420, 150);
+                pads.IntegralHeight = false;
+                pads.Font = new Font("Microsoft YaHei", 10f);
+                pads.SelectedIndexChanged += delegate { UpdatePadCurrent(page); };
+                page.Controls.Add(pads);
+
+                Label padHint = new Label();
+                padHint.Name = "padHint";
+                padHint.SetBounds(16, 16 + keyListHeight + 240, 650, 44);
+                padHint.Text = "选中一行 → 点“按手柄键” → 按下手柄按键。";
+                page.Controls.Add(padHint);
+
+                Button padCapture = new Button();
+                padCapture.Text = "按手柄键";
+                padCapture.SetBounds(456, 104, 214, 34);
+                padCapture.Click += delegate { BeginPadCapture(page); };
+                page.Controls.Add(padCapture);
+            }
+
+            Button reset = new Button();
+            reset.Text = "本页恢复默认";
+            reset.SetBounds(456, 60, 214, 34);
+            reset.Click += delegate
+            {
+                if ((string)page.Tag == PlatformRegistry.GeneralId)
+                {
+                    _system.ResetSystem();
+                }
+                else
+                {
+                    _platformKeys[(string)page.Tag].ResetGameFor((string)page.Tag);
+                    _platformPads[(string)page.Tag].Reset();
+                }
+                RefreshPage(page);
+                hint.Text = "本页已恢复默认。";
+            };
+            page.Controls.Add(reset);
+
+            Label tip = new Label();
+            tip.Text = "说明：\r\n· 系统键位各机种共用；\r\n· 机种页的键盘键、手柄映射只影响本机种；\r\n· 游戏键不能带 Ctrl/Shift；\r\n· 同一页里后设置的生效；\r\n· Ctrl+F1~F12 / Shift+F1~F12\r\n  是固定存档组合，不在这里。";
+            tip.SetBounds(456, 150, 220, 300);
+            page.Controls.Add(tip);
+
+            RefreshPage(page);
+        }
+
+        private void BuildNav()
+        {
+            _nav = new Panel();
+            _nav.SetBounds(12, 8, 344, 600);
+            _nav.AutoScroll = true;
+            _nav.BackColor = Color.FromArgb(246, 247, 249);
+            _nav.BorderStyle = BorderStyle.FixedSingle;
+            _nav.MouseWheel += delegate(object s, MouseEventArgs e)
+            {
+                int v = _nav.VerticalScroll.Value - e.Delta / 2;
+                if (v < 0) v = 0;
+                int max = Math.Max(0, _nav.VerticalScroll.Maximum - _nav.VerticalScroll.LargeChange + 1);
+                if (v > max) v = max;
+                _nav.VerticalScroll.Value = v;
+            };
+            Controls.Add(_nav);
+
+            int y = 8;
+            for (int i = 0; i < _tabs.TabPages.Count; i++)
+            {
+                TabPage page = _tabs.TabPages[i];
+                int index = i;
+                SettingsNavButton b = new SettingsNavButton();
+                string id = (string)page.Tag;
+                b.Icon = PlatformIcons.Create(id, Dpi.S(52));
+                b.Line1 = id == PlatformRegistry.GeneralId ? "系统键位" : CoreRegistry.FullName(id);
+                b.Line2 = id == PlatformRegistry.GeneralId
+                    ? "快进 / 暂停 / 全屏 / 单帧步进…"
+                    : "键盘 + 手柄";
+                b.Font = new Font("Microsoft YaHei", 9.5f);
+                b.Size = new Size(316, 92);
+                b.Location = new Point(8, y);
+                b.Tag = index;
+                b.Click += delegate
+                {
+                    _tabs.SelectedIndex = index;
+                    UpdateNavSelection();
+                    RefreshPage(CurrentPage);
+                };
+                _nav.Controls.Add(b);
+                _navButtons.Add(b);
+                y += 100;
+            }
+            _nav.AutoScrollMinSize = new Size(0, y + 8);
+            UpdateNavSelection();
+        }
+
+        private void UpdateNavSelection()
+        {
+            for (int i = 0; i < _navButtons.Count; i++)
+            {
+                SettingsNavButton nb = _navButtons[i];
+                bool selected = i == _tabs.SelectedIndex;
+                nb.Selected = selected;
+                nb.Font = new Font("Microsoft YaHei", 9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
+                nb.Invalidate();
+                if (selected && _nav != null) _nav.ScrollControlIntoView(nb);
+            }
+        }
+
+        // ---------------------------------------------------------------- 数据
+
+        private TabPage CurrentPage
+        {
+            get
+            {
+                int i = _tabs.SelectedIndex;
+                return (i >= 0 && i < _tabs.TabPages.Count) ? _tabs.TabPages[i] : null;
+            }
+        }
+
+        private KeyBindingConfig KeyConfigFor(TabPage page)
+        {
+            if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return _system;
+            KeyBindingConfig c;
+            if (!_platformKeys.TryGetValue((string)page.Tag, out c))
+            {
+                c = KeyBindingConfig.CreateDefaultFor((string)page.Tag);
+                _platformKeys[(string)page.Tag] = c;
+            }
+            return c;
+        }
+
+        private GamepadMapping PadMapFor(TabPage page)
+        {
+            if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return null;
+            GamepadMapping m;
+            if (!_platformPads.TryGetValue((string)page.Tag, out m))
+            {
+                m = GamepadMapping.CreateDefault();
+                _platformPads[(string)page.Tag] = m;
+            }
+            return m;
+        }
+
+        private string[] KeyActionsFor(TabPage page)
+        {
+            if (page == null) return Actions.SystemActions;
+            string id = (string)page.Tag;
+            if (id == PlatformRegistry.GeneralId) return Actions.SystemActions;
+            return Actions.GameActionsFor(id);
+        }
+
+        private ListBox KeyListOf(TabPage page)
+        {
+            foreach (Control c in page.Controls) if (c.Name == "keyList") return c as ListBox;
+            return null;
+        }
+
+        private ListBox PadListOf(TabPage page)
+        {
+            foreach (Control c in page.Controls) if (c.Name == "padList") return c as ListBox;
+            return null;
+        }
+
+        private Label LabelOf(TabPage page, string name)
+        {
+            foreach (Control c in page.Controls) if (c.Name == name) return c as Label;
+            return null;
+        }
+
+        // ---------------------------------------------------------------- 刷新
+
+        private void RefreshPage(TabPage page)
+        {
+            if (page == null) return;
+            ListBox keys = KeyListOf(page);
+            if (keys != null)
+            {
+                KeyBindingConfig cfg = KeyConfigFor(page);
+                string[] actions = KeyActionsFor(page);
+                int sel = keys.SelectedIndex;
+                keys.BeginUpdate();
+                keys.Items.Clear();
+                for (int i = 0; i < actions.Length; i++)
+                {
+                    keys.Items.Add(string.Format("{0}    ——    {1}", Actions.Label(actions[i]),
+                        KeyBindingConfig.KeyName(cfg.Get(actions[i]))));
+                }
+                keys.EndUpdate();
+                if (sel >= 0 && sel < keys.Items.Count) keys.SelectedIndex = sel;
+                else if (keys.Items.Count > 0) keys.SelectedIndex = 0;
+            }
+
+            ListBox pads = PadListOf(page);
+            if (pads != null)
+            {
+                GamepadMapping map = PadMapFor(page);
+                int sel = pads.SelectedIndex;
+                pads.BeginUpdate();
+                pads.Items.Clear();
+                for (int i = 0; i < Actions.GameActions.Length; i++)
+                {
+                    string id = Actions.GameActions[i];
+                    pads.Items.Add(string.Format("{0}    ——    {1}", Actions.Label(id),
+                        GamepadMapping.Label(map.Get(id))));
+                }
+                pads.EndUpdate();
+                if (sel >= 0 && sel < pads.Items.Count) pads.SelectedIndex = sel;
+                else if (pads.Items.Count > 0) pads.SelectedIndex = 0;
+            }
+            UpdateCurrent();
+            UpdatePadCurrent(page);
+        }
+
+        private void UpdateCurrent()
+        {
+            TabPage page = CurrentPage;
+            if (page == null) return;
+            ListBox keys = KeyListOf(page);
+            Label cur = LabelOf(page, "keyCurrent");
+            if (cur == null) return;
+            if (keys == null || keys.SelectedIndex < 0) { cur.Text = ""; return; }
+            string[] actions = KeyActionsFor(page);
+            int i = keys.SelectedIndex;
+            if (i >= actions.Length) return;
+            cur.Text = "当前键盘键：" + KeyBindingConfig.KeyName(KeyConfigFor(page).Get(actions[i]));
+        }
+
+        private void UpdatePadCurrent(TabPage page)
+        {
+            if (page == null) return;
+            ListBox pads = PadListOf(page);
+            Label hint = LabelOf(page, "padHint");
+            if (pads == null || hint == null) return;
+            if (pads.SelectedIndex < 0 || pads.SelectedIndex >= Actions.GameActions.Length)
+            {
+                hint.Text = "选中一行 → 点“按手柄键” → 按下手柄按键。";
+                return;
+            }
+            string action = Actions.GameActions[pads.SelectedIndex];
+            hint.Text = "当前手柄键：" + GamepadMapping.Label(PadMapFor(page).Get(action)) +
+                "\r\n选中一行 → 点“按手柄键” → 按下手柄按键。";
+        }
+
+        // ---------------------------------------------------------------- 捕获
+
+        private void BeginKeyCapture(TabPage page)
+        {
+            if (page == null) return;
+            ListBox keys = KeyListOf(page);
+            if (keys == null || keys.SelectedIndex < 0) return;
+            string[] actions = KeyActionsFor(page);
+            int i = keys.SelectedIndex;
+            if (i >= actions.Length) return;
+            _capturing = actions[i];
+            _captureConfig = KeyConfigFor(page);
+            Label hint = LabelOf(page, "keyHint");
+            if (hint != null) hint.Text = "请按下新按键…（Esc 取消）";
+        }
+
+        private void BeginPadCapture(TabPage page)
+        {
+            if (page == null) return;
+            ListBox pads = PadListOf(page);
+            if (pads == null || pads.SelectedIndex < 0) return;
+            Gamepad.State st = Gamepad.Poll();
+            Label hint = LabelOf(page, "padHint");
+            if (!st.Connected)
+            {
+                if (hint != null) hint.Text = "没有检测到手柄。请插上 Xbox 兼容手柄后再试。";
+                return;
+            }
+            _capturingPad = Actions.GameActions[pads.SelectedIndex];
+            _capturePadMap = PadMapFor(page);
+            _capturePadPage = page;
+            _padStartDown.Clear();
+            for (int g = 1; g <= (int)GamepadInput.RightStick; g++)
+            {
+                GamepadInput gi = (GamepadInput)g;
+                if (GamepadMapping.IsDown(gi, st)) _padStartDown.Add(gi);
+            }
+            if (hint != null) hint.Text = "请按下手柄上的按键…（Esc 取消）";
+            _padTimer.Start();
+        }
+
+        private void PadTimerTick(object sender, EventArgs e)
+        {
+            if (_capturingPad == null || _padTimer == null) { _padTimer.Stop(); return; }
+            Gamepad.State st = Gamepad.Poll();
+            if (!st.Connected) return;
+            for (int g = 1; g <= (int)GamepadInput.RightStick; g++)
+            {
+                GamepadInput gi = (GamepadInput)g;
+                if (!GamepadMapping.IsDown(gi, st) || _padStartDown.Contains(gi)) continue;
+                _capturePadMap.Set(_capturingPad, gi);
+                foreach (string action in Actions.GameActions)
+                {
+                    if (action == _capturingPad) continue;
+                    if (_capturePadMap.Get(action) == gi) _capturePadMap.Set(action, GamepadInput.None);
+                }
+                _capturingPad = null;
+                _padTimer.Stop();
+                RefreshPage(_capturePadPage);
+                return;
+            }
+        }
+
+        private void CommitCaptures()
+        {
+            _capturing = null;
+            _captureConfig = null;
+            _capturingPad = null;
+            _capturePadMap = null;
+            if (_padTimer != null) _padTimer.Stop();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (_capturingPad != null)
+            {
+                if ((keyData & Keys.KeyCode) == Keys.Escape)
+                {
+                    _capturingPad = null;
+                    if (_padTimer != null) _padTimer.Stop();
+                    Label h = LabelOf(CurrentPage, "padHint");
+                    if (h != null) h.Text = "已取消。";
+                    return true;
+                }
+                return true;
+            }
+            if (_capturing != null && _captureConfig != null)
+            {
+                if ((keyData & Keys.Alt) != 0) return true;
+                Keys k = keyData & Keys.KeyCode;
+                if (k == Keys.Escape)
+                {
+                    _capturing = null;
+                    Label hint = LabelOf(CurrentPage, "keyHint");
+                    if (hint != null) hint.Text = "已取消。";
+                    return true;
+                }
+                if (k == Keys.ShiftKey || k == Keys.ControlKey || k == Keys.Menu ||
+                    k == Keys.LWin || k == Keys.RWin)
+                {
+                    return true;
+                }
+
+                Keys value = keyData & (Keys.Control | Keys.Shift | Keys.KeyCode);
+                string action = _capturing;
+                if (Actions.IsGameActionFor((string)CurrentPage.Tag, action) &&
+                    (value & (Keys.Control | Keys.Shift)) != Keys.None)
+                {
+                    Label hint0 = LabelOf(CurrentPage, "keyHint");
+                    if (hint0 != null) hint0.Text = "游戏按键不能带 Ctrl/Shift，请只按一个键。";
+                    return true;
+                }
+
+                string[] actions = KeyActionsFor(CurrentPage);
+                foreach (string other in actions)
+                {
+                    if (other == action) continue;
+                    if (_captureConfig.Get(other) == value) _captureConfig.Set(other, Keys.None);
+                }
+                _captureConfig.Set(action, value);
+                _capturing = null;
+                Label hint2 = LabelOf(CurrentPage, "keyHint");
+                if (hint2 != null) hint2.Text = "已设置：" + KeyBindingConfig.KeyName(value);
+                RefreshPage(CurrentPage);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+    }
+}

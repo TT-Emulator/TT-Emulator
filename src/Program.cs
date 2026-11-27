@@ -1,0 +1,160 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace RetroTool
+{
+    internal static class Program
+    {
+        private static void OnThreadException(object sender, ThreadExceptionEventArgs e)
+        {
+            LogError(e.Exception);
+            MessageBox.Show(e.Exception.Message, "RetroTool 错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            LogError(e.ExceptionObject as Exception);
+        }
+
+        private static void LogError(Exception ex)
+        {
+            try
+            {
+                string notes = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(notes);
+                File.AppendAllText(
+                    Path.Combine(notes, "error.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" +
+                    (ex == null ? "(null)" : ex.ToString()) + "\r\n\r\n",
+                    Encoding.UTF8);
+            }
+            catch
+            {
+            }
+        }
+
+        private static void WriteDiagnostics()
+        {
+            try
+            {
+                string notes = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(notes);
+
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("time=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                sb.AppendLine("user=" + Environment.UserName);
+                sb.AppendLine("exe=" + Application.ExecutablePath);
+                sb.AppendLine("64bit=" + Environment.Is64BitProcess);
+                sb.AppendLine("dpi_factor=" + Dpi.Factor.ToString("0.00"));
+                sb.AppendLine("screen=" + Screen.PrimaryScreen.Bounds.Width + "x" + Screen.PrimaryScreen.Bounds.Height);
+
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                sb.AppendLine("desktop=" + desktop);
+
+                string t1 = Path.Combine(desktop, "_retrotool_write_test.txt");
+                try
+                {
+                    File.WriteAllText(t1, "x");
+                    sb.AppendLine("desktop_write=OK");
+                    File.Delete(t1);
+                }
+                catch (Exception ex)
+                {
+                    sb.AppendLine("desktop_write=FAIL " + ex.GetType().Name + ": " + ex.Message);
+                }
+
+                string t2 = @"D:\_retrotool_write_test.txt";
+                try
+                {
+                    File.WriteAllText(t2, "x");
+                    sb.AppendLine("d_write=OK");
+                    File.Delete(t2);
+                }
+                catch (Exception ex)
+                {
+                    sb.AppendLine("d_write=FAIL " + ex.GetType().Name + ": " + ex.Message);
+                }
+
+                File.WriteAllText(Path.Combine(notes, "diag.txt"), sb.ToString());
+            }
+            catch
+            {
+            }
+        }
+
+        [STAThread]
+        private static void Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += OnThreadException;
+            AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+
+            string romPath = null;
+            string corePath = null;
+            bool smoke = false;
+            string linkMode = null;
+            string linkAddress = null;
+            int linkPort = 0;
+
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--core" && i + 1 < args.Length)
+                {
+                    corePath = args[i + 1];
+                    i++;
+                }
+                else if (args[i] == "--smoke")
+                {
+                    smoke = true;
+                }
+                else if (args[i] == "--link-host" && i + 1 < args.Length)
+                {
+                    linkMode = "host";
+                    int.TryParse(args[i + 1], out linkPort);
+                    i++;
+                }
+                else if (args[i] == "--link-join" && i + 1 < args.Length)
+                {
+                    linkMode = "join";
+                    string target = args[i + 1];
+                    int colon = target.LastIndexOf(':');
+                    if (colon > 0)
+                    {
+                        linkAddress = target.Substring(0, colon);
+                        int.TryParse(target.Substring(colon + 1), out linkPort);
+                    }
+                    else
+                    {
+                        linkAddress = target;
+                    }
+                    i++;
+                }
+                else if (romPath == null && !args[i].StartsWith("--"))
+                {
+                    romPath = args[i];
+                }
+            }
+
+            TimerResolution.Begin();
+            WriteDiagnostics();
+            try
+            {
+                Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort));
+            }
+            catch (Exception ex)
+            {
+                LogError(ex);
+                MessageBox.Show(ex.ToString(), "RetroTool 启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                TimerResolution.End();
+            }
+        }
+    }
+}

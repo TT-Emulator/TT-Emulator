@@ -1,0 +1,128 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace RetroTool
+{
+    /// <summary>
+    /// Xbox 兼容手柄（XInput）：轮询按键/摇杆。
+    /// 摇杆映射到十字键时只取“明显占优”的那个方向，稍微偏一点不会误触另一个方向；
+    /// 原生支持摇杆的机种（3DS 圆盘摇杆）直接走模拟量。
+    /// </summary>
+    internal static class Gamepad
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct XINPUT_GAMEPAD
+        {
+            public ushort wButtons;
+            public byte bLeftTrigger;
+            public byte bRightTrigger;
+            public short sThumbLX;
+            public short sThumbLY;
+            public short sThumbRX;
+            public short sThumbRY;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct XINPUT_STATE
+        {
+            public uint dwPacketNumber;
+            public XINPUT_GAMEPAD Gamepad;
+        }
+
+        [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
+        private static extern int XInputGetState14(int index, out XINPUT_STATE state);
+
+        [DllImport("xinput1_3.dll", EntryPoint = "XInputGetState")]
+        private static extern int XInputGetState13(int index, out XINPUT_STATE state);
+
+        public const ushort DPadUp = 0x0001;
+        public const ushort DPadDown = 0x0002;
+        public const ushort DPadLeft = 0x0004;
+        public const ushort DPadRight = 0x0008;
+        public const ushort Start = 0x0010;
+        public const ushort Back = 0x0020;
+        public const ushort LeftThumb = 0x0040;
+        public const ushort RightThumb = 0x0080;
+        public const ushort LeftShoulder = 0x0100;
+        public const ushort RightShoulder = 0x0200;
+        public const ushort A = 0x1000;
+        public const ushort B = 0x2000;
+        public const ushort X = 0x4000;
+        public const ushort Y = 0x8000;
+
+        /// <summary>摇杆死区：低于这个值视为没推。</summary>
+        public const float DeadZone = 0.38f;
+        /// <summary>主方向必须比另一轴大这么多倍，才算“明确的单方向”，避免斜推误触。</summary>
+        public const float Dominance = 1.45f;
+        /// <summary>扳机按下的阈值。</summary>
+        public const byte TriggerThreshold = 96;
+
+        public sealed class State
+        {
+            public bool Connected;
+            public ushort Buttons;
+            public float LX, LY, RX, RY;
+            public byte LT, RT;
+        }
+
+        public static State Poll()
+        {
+            State s = new State();
+            XINPUT_STATE raw;
+            int rc;
+            try { rc = XInputGetState14(0, out raw); }
+            catch (DllNotFoundException)
+            {
+                try { rc = XInputGetState13(0, out raw); }
+                catch { return s; }
+            }
+            catch { return s; }
+            if (rc != 0) return s;
+            s.Connected = true;
+            s.Buttons = raw.Gamepad.wButtons;
+            s.LX = raw.Gamepad.sThumbLX / 32767f;
+            s.LY = raw.Gamepad.sThumbLY / 32767f;
+            s.RX = raw.Gamepad.sThumbRX / 32767f;
+            s.RY = raw.Gamepad.sThumbRY / 32767f;
+            s.LT = raw.Gamepad.bLeftTrigger;
+            s.RT = raw.Gamepad.bRightTrigger;
+            return s;
+        }
+
+        /// <summary>
+        /// 把左摇杆映射成十字键：只输出一个方向，偏斜不超过阈值不会串到另一个方向。
+        /// 返回 false 表示在死区/方向不明确（此时四个方向都不按）。
+        /// </summary>
+        public static bool StickToDPad(float x, float y, out bool up, out bool down, out bool left, out bool right)
+        {
+            up = down = left = right = false;
+            float ax = Math.Abs(x);
+            float ay = Math.Abs(y);
+            if (Math.Max(ax, ay) < DeadZone) return false;
+            if (ax >= ay * Dominance)
+            {
+                if (x > 0) right = true; else left = true;
+                return true;
+            }
+            if (ay >= ax * Dominance)
+            {
+                if (y > 0) down = true; else up = true;
+                return true;
+            }
+            /* 只有接近 45°（两轴差不多大）才认成斜向；轻微偏斜仍只算主方向。 */
+            if (ax >= DeadZone * 0.7f && ay >= DeadZone * 0.7f)
+            {
+                if (x > 0) right = true; else left = true;
+                if (y > 0) down = true; else up = true;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>该机种是否有原生摇杆（3DS 圆盘摇杆）。</summary>
+        public static bool HasNativeAnalog(RetroPlatform platform)
+        {
+            return platform == RetroPlatform.ThreeDS;
+        }
+    }
+}

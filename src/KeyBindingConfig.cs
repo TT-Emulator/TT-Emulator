@@ -1,0 +1,402 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+
+namespace RetroTool
+{
+    internal enum ScaleMode
+    {
+        Integer = 0,
+        Fit = 1,
+        Stretch = 2
+    }
+
+    internal enum InactiveMode
+    {
+        None = 0,
+        Pause = 1,
+        Volume20 = 2
+    }
+
+    internal static class Actions
+    {
+        public const string Up = "up";
+        public const string Down = "down";
+        public const string Left = "left";
+        public const string Right = "right";
+        public const string A = "a";
+        public const string B = "b";
+        public const string X = "x";
+        public const string Y = "y";
+        public const string L = "l";
+        public const string R = "r";
+        public const string Start = "start";
+        public const string Select = "select";
+        public const string FastForward = "fastforward";
+        public const string Pause = "pause";
+        public const string Fullscreen = "fullscreen";
+        public const string MemorySearch = "memorysearch";
+        public const string FrameStep = "framestep";
+        public const string Rewind = "rewind";
+        public const string RewindStep = "rewindstep";
+        public const string StickUp = "stickup";
+        public const string StickDown = "stickdown";
+        public const string StickLeft = "stickleft";
+        public const string StickRight = "stickright";
+        public const string MotionPitchUp = "mpitchup";
+        public const string MotionPitchDown = "mpitchdown";
+        public const string MotionYawLeft = "myawleft";
+        public const string MotionYawRight = "myawright";
+        public const string MotionRollLeft = "mrollleft";
+        public const string MotionRollRight = "mrollright";
+        public const string MotionLock = "mlock";
+
+        /// <summary>机型自己的游戏按键（每台掌机可以单独一套）。</summary>
+        public static readonly string[] GameActions = new string[]
+        {
+            Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select
+        };
+
+        /// <summary>系统功能快捷键（各机种共用一套）。</summary>
+        public static readonly string[] SystemActions = new string[]
+        {
+            FastForward, Pause, Fullscreen, MemorySearch,
+            FrameStep, Rewind, RewindStep
+        };
+
+        /// <summary>3DS 这类有原生摇杆的机种：用键盘模拟摇杆方向（可两键组合成 45°）。</summary>
+        public static readonly string[] StickActions = new string[]
+        {
+            StickUp, StickDown, StickLeft, StickRight
+        };
+
+        /// <summary>3DS 6 轴模拟：俯仰 / 左右转动 / 左右滚动，用按键代替鼠标。</summary>
+        public static readonly string[] MotionActions = new string[]
+        {
+            MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
+            MotionRollLeft, MotionRollRight, MotionLock
+        };
+
+        public static readonly string[] MotionAllActions = new string[]
+        {
+            MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
+            MotionRollLeft, MotionRollRight, MotionLock
+        };
+
+        public static readonly string[] All = new string[]
+        {
+            Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+            FastForward, Pause, Fullscreen, MemorySearch,
+            FrameStep, Rewind, RewindStep,
+            StickUp, StickDown, StickLeft, StickRight,
+            MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
+            MotionRollLeft, MotionRollRight
+        };
+
+        public static string Label(string id)
+        {
+            switch (id)
+            {
+                case Up: return "十字键 上";
+                case Down: return "十字键 下";
+                case Left: return "十字键 左";
+                case Right: return "十字键 右";
+                case A: return "A";
+                case B: return "B";
+                case X: return "X";
+                case Y: return "Y";
+                case L: return "L";
+                case R: return "R";
+                case Start: return "Start";
+                case Select: return "Select";
+                case FastForward: return "快进（按住）";
+                case Pause: return "暂停 / 继续";
+                case Fullscreen: return "全屏";
+                case MemorySearch: return "游侠修改";
+                case FrameStep: return "下一帧（单帧步进）";
+                case Rewind: return "倒带（按住）";
+                case RewindStep: return "上一帧（倒带步进）";
+                case StickUp: return "摇杆 上（模拟）";
+                case StickDown: return "摇杆 下（模拟）";
+                case StickLeft: return "摇杆 左（模拟）";
+                case StickRight: return "摇杆 右（模拟）";
+                case MotionPitchUp: return "仰";
+                case MotionPitchDown: return "俯";
+                case MotionYawLeft: return "左转动";
+                case MotionYawRight: return "右转动";
+                case MotionRollLeft: return "左滚动";
+                case MotionRollRight: return "右滚动";
+                case MotionLock: return "锁定姿态（开/关）";
+                default: return id;
+            }
+        }
+
+        /// <summary>按真机手柄给每个机种列出实际存在的游戏键。</summary>
+        public static string[] GameActionsFor(string platformId)
+        {
+            switch ((platformId ?? "").ToLowerInvariant())
+            {
+                case "gbc":
+                    /* DMG/GBC：十字键 + A/B + Start/Select，没有 L/R、X/Y。 */
+                    return new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                case "gba":
+                    /* GBA：多了 L/R，没有 X/Y。 */
+                    return new string[] { Up, Down, Left, Right, A, B, L, R, Start, Select };
+                case "nds":
+                    /* NDS：A/B/X/Y + L/R + Start/Select。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
+                case "3ds":
+                    /* 原版 3DS：ABXY + L/R + Start/Select；额外 4 个键盘摇杆方向。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
+                        MotionRollLeft, MotionRollRight, MotionLock };
+                default:
+                    return GameActions;
+            }
+        }
+
+        public static bool IsGameActionFor(string platformId, string id)
+        {
+            return Array.IndexOf(GameActionsFor(platformId), id) >= 0;
+        }
+
+        /// <summary>键盘摇杆方向合成：上下左右单按为满偏，相邻两键为 45°（0.707 归一化）。</summary>
+        public static void StickVector(bool up, bool down, bool left, bool right, out int x, out int y)
+        {
+            float fx = (right ? 1f : 0f) - (left ? 1f : 0f);
+            float fy = (down ? 1f : 0f) - (up ? 1f : 0f);
+            if (fx != 0f && fy != 0f)
+            {
+                fx *= 0.70710678f;
+                fy *= 0.70710678f;
+            }
+            x = (int)Math.Round(fx * 32767f);
+            y = (int)Math.Round(fy * 32767f);
+        }
+
+        public static bool IsGameAction(string id)
+        {
+            return LibretroId(id) >= 0;
+        }
+
+        public static int LibretroId(string id)
+        {
+            switch (id)
+            {
+                case B: return 0;
+                case Y: return 1;
+                case Select: return 2;
+                case Start: return 3;
+                case Up: return 4;
+                case Down: return 5;
+                case Left: return 6;
+                case Right: return 7;
+                case A: return 8;
+                case X: return 9;
+                case L: return 10;
+                case R: return 11;
+                default: return -1;
+            }
+        }
+    }
+
+    internal sealed class KeyBindingConfig
+    {
+        private readonly Dictionary<string, Keys> _map = new Dictionary<string, Keys>();
+
+        public void Reset()
+        {
+            _map.Clear();
+            ResetGame();
+            ResetSystem();
+        }
+
+        /// <summary>只重置机型游戏键。</summary>
+        public void ResetGame()
+        {
+            _map[Actions.Up] = Keys.Up;
+            _map[Actions.Down] = Keys.Down;
+            _map[Actions.Left] = Keys.Left;
+            _map[Actions.Right] = Keys.Right;
+            _map[Actions.A] = Keys.X;
+            _map[Actions.B] = Keys.Z;
+            _map[Actions.X] = Keys.U;
+            _map[Actions.Y] = Keys.I;
+            _map[Actions.L] = Keys.A;
+            _map[Actions.R] = Keys.S;
+            _map[Actions.Start] = Keys.Enter;
+            _map[Actions.Select] = Keys.RShiftKey;
+            _map[Actions.StickUp] = Keys.T;
+            _map[Actions.StickDown] = Keys.G;
+            _map[Actions.StickLeft] = Keys.F;
+            _map[Actions.StickRight] = Keys.H;
+            _map[Actions.MotionPitchUp] = Keys.PageUp;
+            _map[Actions.MotionPitchDown] = Keys.PageDown;
+            _map[Actions.MotionYawLeft] = Keys.Home;
+            _map[Actions.MotionYawRight] = Keys.End;
+            _map[Actions.MotionRollLeft] = Keys.Insert;
+            _map[Actions.MotionRollRight] = Keys.Delete;
+            _map[Actions.MotionLock] = Keys.F8;
+        }
+
+        /// <summary>只重置系统快捷键。</summary>
+        public void ResetSystem()
+        {
+            _map[Actions.FastForward] = Keys.Tab;
+            _map[Actions.Pause] = Keys.Escape;
+            _map[Actions.Fullscreen] = Keys.F11;
+            _map[Actions.MemorySearch] = Keys.F3;
+            _map[Actions.FrameStep] = Keys.F4;
+            _map[Actions.Rewind] = Keys.Back;
+            _map[Actions.RewindStep] = Keys.Shift | Keys.Back;
+        }
+
+        /// <summary>按机种创建默认：先给全部默认，再把该机种不存在的键清空。</summary>
+        public static KeyBindingConfig CreateDefaultFor(string platformId)
+        {
+            KeyBindingConfig c = CreateDefault();
+            c.ResetGameFor(platformId);
+            return c;
+        }
+
+        /// <summary>只重置该机种实际存在的游戏键，不存在的键设为 None。</summary>
+        public void ResetGameFor(string platformId)
+        {
+            string[] allowed = Actions.GameActionsFor(platformId);
+            foreach (string id in Actions.GameActions)
+            {
+                if (Array.IndexOf(allowed, id) < 0)
+                {
+                    _map[id] = Keys.None;
+                    continue;
+                }
+            }
+            ResetGame();
+            foreach (string id in Actions.GameActions)
+            {
+                if (Array.IndexOf(allowed, id) < 0) _map[id] = Keys.None;
+            }
+            bool analog = platformId != null && platformId.Equals("3ds", StringComparison.OrdinalIgnoreCase);
+            foreach (string id in Actions.StickActions)
+            {
+                if (!analog) _map[id] = Keys.None;
+            }
+            foreach (string id in Actions.MotionAllActions)
+            {
+                if (!analog) _map[id] = Keys.None;
+            }
+        }
+
+        public static KeyBindingConfig CreateDefault()
+        {
+            KeyBindingConfig c = new KeyBindingConfig();
+            c.Reset();
+            return c;
+        }
+
+        public Keys Get(string id)
+        {
+            Keys k;
+            if (_map.TryGetValue(id, out k))
+            {
+                return k;
+            }
+            return Keys.None;
+        }
+
+        public void Set(string id, Keys key)
+        {
+            _map[id] = key;
+        }
+
+        public KeyBindingConfig Clone()
+        {
+            KeyBindingConfig c = new KeyBindingConfig();
+            foreach (KeyValuePair<string, Keys> kv in _map)
+            {
+                c._map[kv.Key] = kv.Value;
+            }
+            return c;
+        }
+
+        public int LibretroIdFor(Keys key)
+        {
+            for (int i = 0; i < Actions.All.Length; i++)
+            {
+                string id = Actions.All[i];
+                int lid = Actions.LibretroId(id);
+                if (lid < 0) continue;
+                if (Get(id) == key) return lid;
+            }
+            return -1;
+        }
+
+        public static KeyBindingConfig Load(string path)
+        {
+            KeyBindingConfig c = CreateDefault();
+            if (!File.Exists(path)) return c;
+
+            foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+
+                string id = line.Substring(0, eq).Trim();
+                string val = line.Substring(eq + 1).Trim();
+                try
+                {
+                    c._map[id] = (Keys)Enum.Parse(typeof(Keys), val, true);
+                }
+                catch
+                {
+                }
+            }
+            return c;
+        }
+
+        public void Save(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Actions.All.Length; i++)
+            {
+                string id = Actions.All[i];
+                sb.Append(id).Append('=').Append(Get(id).ToString()).Append('\n');
+            }
+            File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        }
+
+        public static string KeyName(Keys k)
+        {
+            if (k == Keys.None) return "(未设置)";
+
+            string prefix = "";
+            if ((k & Keys.Control) == Keys.Control) prefix += "Ctrl+";
+            if ((k & Keys.Shift) == Keys.Shift) prefix += "Shift+";
+            if ((k & Keys.Alt) == Keys.Alt) prefix += "Alt+";
+
+            Keys code = k & Keys.KeyCode;
+            if (code == Keys.Next) return "PageDown";
+            if (code == Keys.Prior) return "PageUp";
+            string name;
+            switch (code)
+            {
+                case Keys.Space: name = "Space"; break;
+                case Keys.Back: name = "Backspace"; break;
+                case Keys.RShiftKey: name = "右 Shift"; break;
+                case Keys.LShiftKey: name = "左 Shift"; break;
+                case Keys.RControlKey: name = "右 Ctrl"; break;
+                case Keys.LControlKey: name = "左 Ctrl"; break;
+                default: name = code.ToString(); break;
+            }
+
+            return prefix + name;
+        }
+    }
+}

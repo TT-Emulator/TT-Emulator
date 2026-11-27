@@ -1,0 +1,1510 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Text;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace RetroTool
+{
+    /// <summary>
+    /// 设置窗口：第一个选项卡是“总设置”（所有机种通用），后面按机种表一项一个选项卡。
+    /// 载入 ROM 时只有当前机种的选项卡可选，其它机种页灰掉（防止改错核心/存档）。
+    /// 没载入 ROM 时所有选项卡都能调（提前配置）。
+    /// 机种清单在 PlatformRegistry；加机种只改那张表 + 这里对应的内容。
+    /// </summary>
+    internal sealed class SystemSettingsForm : Form
+    {
+        private ScaleMode _scaleMode;
+        private InactiveMode _inactiveMode;
+        private int _volume;
+        private string _audioDevice;
+        private bool _speedMuteAudio;
+        private string _gbModel;
+        private string _gbPalette;
+        private bool _sgbBorders;
+        private bool _bootAnimation;
+
+        private string _ndsLayout;
+        private int _ndsScreenGap;
+        private string _ndsTouchMode;
+        private string _ndsConsoleMode;
+        private bool _ndsBootDirectly;
+
+        private bool _windowFree;
+        private CheckBox _windowFreeBox;
+        private ComboBox _ndsViewBox;
+        private bool _ndsSplitView;
+        private bool _ndsViewFree;
+        private string _ndsGbaPath;
+        private TextBox _ndsGbaBox;
+        private bool _ndsGbaAsk;
+        private CheckBox _ndsGbaAskBox;
+        private string _ndsAudioInterp;
+        private ComboBox _ndsInterpBox;
+
+        private bool _ndsBottomTopmost;
+        private bool _ndsBottomChromeless;
+        private bool _ndsBottomFullscreen;
+        private bool _threeDsDual;
+        private string _threedMode = "off";
+        private int _threedFactor = 100;
+        private bool _motion3d;
+        private float _motionSpeed = 2.8f;
+        private float _motionReturn = 6.0f;
+        private TrackBar _motionSpeedBar;
+        private TrackBar _motionReturnBar;
+        private string _micSource = "none";
+        private string _camImage = "";
+        private string _backgroundImage = "";
+        private TextBox _backgroundBox;
+        private bool _fullscreenWanted;
+        private CheckBox _fullscreenBox;
+        private CheckBox _ndsChromelessBox;
+        private CheckBox _ndsFullscreenBox;
+        private CheckBox _tdsDualBox;
+        private CheckBox _tdsChromelessBox;
+        private CheckBox _tdsFullscreenBox;
+        private CheckBox _tdsTopmostBox;
+        private CheckBox _tdsMotionBox;
+        private ComboBox _tds3dMode;
+        private ComboBox _tds3dFactor;
+        private ComboBox _tdsMicBox;
+        private TextBox _tdsCamBox;
+
+        private CheckBox _ndsBottomTopBox;
+        private ComboBox _ndsLayoutBox;
+        private NumericUpDown _ndsGapBox;
+        private ComboBox _ndsTouchBox;
+        private ComboBox _ndsConsoleBox;
+        private CheckBox _ndsBootBox;
+
+        private ComboBox _scale;
+        private ComboBox _inactive;
+        private ComboBox _device;
+        private ComboBox _speedAudio;
+        private ComboBox _gbModelBox;
+        private ComboBox _gbPaletteBox;
+        private CheckBox _sgbBordersBox;
+        private CheckBox _bootAnimBox;
+        private Button _btnTest;
+        private Button _btnOk;
+        private Button _btnCancel;
+        private TabControl _tabs;
+        private Panel _nav;
+        private readonly List<Button> _navButtons = new List<Button>();
+        private Label _lblLock;
+        private AudioDeviceInfo[] _deviceList;
+
+        /// <summary>正在运行机种的选项卡 id；空 = 未载入 ROM，全部可调。</summary>
+        private readonly string _lockedTabId;
+        private int _lockedTabIndex = -1;
+
+        public ScaleMode ResultScaleMode
+        {
+            get { return _scaleMode; }
+        }
+
+        public InactiveMode ResultInactiveMode
+        {
+            get { return _inactiveMode; }
+        }
+
+        /// <summary>0~100 的主音量。</summary>
+        public int ResultVolume
+        {
+            get { return _volume; }
+        }
+
+        /// <summary>选择的输出设备名；空字符串表示系统默认设备。</summary>
+        public string ResultAudioDevice
+        {
+            get { return _audioDevice; }
+        }
+
+        /// <summary>变速时是否静音（false = 变调跟随速度）。</summary>
+        public bool ResultSpeedMuteAudio
+        {
+            get { return _speedMuteAudio; }
+        }
+
+        /// <summary>GB 机型：Auto 或核心的 mgba_gb_model 取值。</summary>
+        public string ResultGbModel
+        {
+            get { return _gbModel; }
+        }
+
+        /// <summary>默认调色板名（与核心 mgba_gb_colors 的预设名一致）。</summary>
+        public string ResultGbPalette
+        {
+            get { return _gbPalette; }
+        }
+
+        /// <summary>SGB 机型是否显示边框。</summary>
+        public bool ResultSgbBorders
+        {
+            get { return _sgbBorders; }
+        }
+
+        /// <summary>是否播放开机画面（GBA BIOS / GB BIOS）。</summary>
+        public bool ResultBootAnimation
+        {
+            get { return _bootAnimation; }
+        }
+
+        /// <summary>NDS 屏幕布局（Top/Bottom / Left/Right / Top Only / …）。</summary>
+        public string ResultNdsLayout
+        {
+            get { return _ndsLayout; }
+        }
+
+        /// <summary>NDS 双屏之间的像素间距。</summary>
+        public int ResultNdsScreenGap
+        {
+            get { return _ndsScreenGap; }
+        }
+
+        /// <summary>NDS 触摸方式（Mouse / Touch / Joystick）。</summary>
+        public string ResultNdsTouchMode
+        {
+            get { return _ndsTouchMode; }
+        }
+
+        /// <summary>NDS 控制台模式（DS / DSi）。</summary>
+        public string ResultNdsConsoleMode
+        {
+            get { return _ndsConsoleMode; }
+        }
+
+        /// <summary>NDS 是否跳过 BIOS 开机画面直接启动。</summary>
+        public bool ResultNdsBootDirectly
+        {
+            get { return _ndsBootDirectly; }
+        }
+
+        /// <summary>NDS 屏幕呈现："Split"（分离式 + 转轴）或 "Combined"（上下贴合）。</summary>
+        public string ResultNdsView
+        {
+            get
+            {
+                if (_ndsViewBox == null) return "Split";
+                if (_ndsViewBox.SelectedIndex == 2) return "Free";
+                return _ndsViewBox.SelectedIndex == 0 ? "Split" : "Combined";
+            }
+        }
+
+        /// <summary>载入 NDS 时是否弹窗询问 Slot-2（settings.ndsgbaask）。</summary>
+        public bool ResultNdsGbaAsk
+        {
+            get { return _ndsGbaAskBox != null && _ndsGbaAskBox.Checked; }
+        }
+
+        /// <summary>NDS 双窗口：主窗口只显示上屏，下屏放独立窗口（可拖到触摸显示器）。</summary>
+        /// <summary>兼容旧调用：Free 布局现在就是双窗口。</summary>
+        public bool ResultNdsDualScreen
+        {
+            get { return ResultNdsView == "Free"; }
+        }
+
+        /// <summary>下屏独立窗口是否置顶。</summary>
+        public bool ResultNdsBottomTopmost
+        {
+            get { return _ndsBottomTopBox != null && _ndsBottomTopBox.Checked; }
+        }
+
+        /// <summary>用户在 NDS 页点了“重置画面布局”。</summary>
+        public bool ResultNdsLayoutReset
+        {
+            get { return _resetNdsLayout; }
+        }
+
+        private bool _resetNdsLayout;
+
+        /// <summary>NDS 音频插值：None / Cosine / Cubic（发毛就换）。</summary>
+        public string ResultNdsAudioInterp
+        {
+            get { return _ndsInterpBox == null ? _ndsAudioInterp : (string)_ndsInterpBox.SelectedItem; }
+        }
+
+        /// <summary>Slot-2 GBA 卡路径；空 = 不插卡。</summary>
+        public string ResultNdsGbaPath
+        {
+            get { return _ndsGbaPath == null ? "" : _ndsGbaPath.Trim(); }
+        }
+
+        /// <summary>窗口解锁：自由拖动/缩放，不再自动调整。</summary>
+        public bool ResultNdsBottomChromeless { get { return _ndsBottomChromeless; } }
+        public bool ResultNdsBottomFullscreen { get { return _ndsBottomFullscreen; } }
+        public bool ResultThreeDsDual { get { return _threeDsDual; } }
+        public bool ResultThreeDsChromeless { get { return _ndsBottomChromeless; } }
+        public bool ResultThreeDsFullscreen { get { return _ndsBottomFullscreen; } }
+        public bool ResultThreeDsTopmost { get { return _ndsBottomTopmost; } }
+        public bool ResultMotion3d { get { return _motion3d; } }
+        public float ResultMotionSpeed { get { return _motionSpeed; } }
+        public float ResultMotionReturn { get { return _motionReturn; } }
+        public string ResultMicSource { get { return _micSource; } }
+        public string ResultCamImage { get { return _camImage; } }
+        public string ResultThreedMode { get { return _threedMode; } }
+        public int ResultThreedFactor { get { return _threedFactor; } }
+        public bool ResultFullscreen { get { return _fullscreenWanted; } }
+        public string ResultBackgroundImage { get { return _backgroundImage; } }
+
+        /// <summary>选/清除背景图时立即触发（不用等“确定”）。</summary>
+        public event EventHandler BackgroundChanged;
+
+        public bool ResultWindowFree
+        {
+            get { return _windowFreeBox != null && _windowFreeBox.Checked; }
+        }
+
+        /// <summary>选项卡数量（含总设置），给测试用。</summary>
+        internal int TabCount
+        {
+            get { return _tabs == null ? 0 : _tabs.TabPages.Count; }
+        }
+
+        /// <summary>该选项卡在当前状态能否被选中：总设置永远可，锁定时只有当前机种可。</summary>
+        internal bool IsTabAllowed(int index)
+        {
+            if (index < 0) return false;
+            if (_lockedTabIndex < 0) return true;
+            return index == 0 || index == _lockedTabIndex;
+        }
+
+        internal TabControl Tabs
+        {
+            get { return _tabs; }
+        }
+
+        private static readonly string[] NdsLayoutValues =
+        {
+            "Top/Bottom", "Bottom/Top", "Left/Right", "Right/Left", "Top Only", "Bottom Only"
+        };
+        private static readonly string[] NdsLayoutLabels =
+        {
+            "上下（上屏在上）", "上下（下屏在上）", "左右（上屏在左）", "左右（下屏在左）",
+            "只显示上屏", "只显示下屏"
+        };
+        private static readonly string[] NdsTouchValues = { "Mouse", "Touch", "Joystick" };
+        private static readonly string[] NdsTouchLabels =
+        {
+            "鼠标（点画面就是触摸屏）", "触摸（真实触摸屏设备）", "摇杆（模拟触摸）"
+        };
+        private static readonly string[] NdsConsoleValues = { "DS", "DSi" };
+        private static readonly string[] NdsConsoleLabels = { "DS（兼容性最好）", "DSi（部分 DSi 专用游戏）" };
+
+        public SystemSettingsForm(ScaleMode mode, InactiveMode inactive, int volume, string audioDevice,
+            bool speedMuteAudio, string gbModel, string gbPalette, bool sgbBorders, bool bootAnimation,
+            string lockedTabId, string ndsLayout, int ndsScreenGap, string ndsTouchMode,
+            string ndsConsoleMode, bool ndsBootDirectly, string ndsView, string ndsGbaPath,
+            bool ndsGbaAsk, string ndsAudioInterp, bool ndsDualScreen, bool ndsBottomTopmost, bool windowFree,
+            bool ndsBottomChromeless, bool ndsBottomFullscreen, bool threeDsDual,
+            string threed, int threedFactor, bool motion3d, string micSource, string camImage, bool fullscreen, string backgroundImage,
+            float motionSpeed, float motionReturn)
+        {
+            _scaleMode = mode;
+            _inactiveMode = inactive;
+            _volume = volume;
+            _audioDevice = audioDevice == null ? "" : audioDevice;
+            _speedMuteAudio = speedMuteAudio;
+            _gbModel = GbDisplay.IsKnownModel(gbModel) ? gbModel : GbDisplay.AutoModel;
+            _gbPalette = GbDisplay.IsKnownPalette(gbPalette) ? gbPalette : GbDisplay.DefaultPalette;
+            _sgbBorders = sgbBorders;
+            _bootAnimation = bootAnimation;
+            _lockedTabId = lockedTabId;
+            _ndsLayout = IsOneOf(ndsLayout, NdsLayoutValues) ? ndsLayout : "Top/Bottom";
+            _ndsScreenGap = Math.Max(0, Math.Min(200, ndsScreenGap));
+            _ndsTouchMode = IsOneOf(ndsTouchMode, NdsTouchValues) ? ndsTouchMode : "Touch";
+            _ndsConsoleMode = IsOneOf(ndsConsoleMode, NdsConsoleValues) ? ndsConsoleMode : "DS";
+            _ndsBootDirectly = ndsBootDirectly;
+            _ndsGbaPath = ndsGbaPath == null ? "" : ndsGbaPath;
+            _ndsGbaAsk = ndsGbaAsk;
+            _ndsAudioInterp = string.IsNullOrEmpty(ndsAudioInterp) ? "Cubic" : ndsAudioInterp;
+            _ndsBottomTopmost = ndsBottomTopmost;
+            _ndsViewFree = string.Equals(ndsView, "Free", StringComparison.OrdinalIgnoreCase);
+            _ndsSplitView = !_ndsViewFree && !string.Equals(ndsView, "Combined", StringComparison.OrdinalIgnoreCase);
+            _windowFree = windowFree;
+            _ndsBottomChromeless = ndsBottomChromeless;
+            _ndsBottomFullscreen = ndsBottomFullscreen;
+            _threeDsDual = threeDsDual;
+            _threedMode = string.IsNullOrEmpty(threed) ? "off" : threed;
+            _threedFactor = threedFactor < 60 ? 60 : (threedFactor > 100 ? 100 : threedFactor);
+            _motion3d = motion3d;
+            _micSource = string.IsNullOrEmpty(micSource) ? "none" : micSource;
+            _camImage = camImage == null ? "" : camImage;
+            _backgroundImage = backgroundImage == null ? "" : backgroundImage;
+            _fullscreenWanted = fullscreen;
+
+            Text = "系统设置";
+            ClientSize = new Size(1160, 700);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = SystemColors.Control;
+            Font = new Font("Microsoft YaHei", 9f);
+
+            _tabs = new TabControl();
+            _tabs.SetBounds(420, 8, 720, 600);
+            _tabs.Selecting += TabsSelecting;
+            /* 程序改 SelectedIndex 不触发 Selecting（WinForms 只在用户切换时给 TCN_SELCHANGING），
+               所以再兜一层：一旦落到被锁的页，立刻弹回当前机种页。 */
+            _tabs.SelectedIndexChanged += delegate
+            {
+                if (_lockedTabIndex > 0 && !IsTabAllowed(_tabs.SelectedIndex))
+                {
+                    _tabs.SelectedIndex = _lockedTabIndex;
+                }
+                UpdateNavSelection();
+            };
+            Controls.Add(_tabs);
+
+            BuildGeneralTab();
+            BuildPlatformTabs();
+
+            // 锁定：运行 ROM 时只放开当前机种（总设置永远可用）
+            if (!string.IsNullOrEmpty(_lockedTabId))
+            {
+                for (int i = 1; i < _tabs.TabPages.Count; i++)
+                {
+                    if (string.Equals((string)_tabs.TabPages[i].Tag, _lockedTabId, StringComparison.Ordinal))
+                    {
+                        _lockedTabIndex = i;
+                        break;
+                    }
+                }
+                if (_lockedTabIndex > 0)
+                {
+                    DisableContents(_tabs.TabPages[_lockedTabIndex], false);
+                }
+            }
+
+            for (int i = 1; i < _tabs.TabPages.Count; i++)
+            {
+                if (_lockedTabIndex >= 0 && i != _lockedTabIndex)
+                {
+                    DisableContents(_tabs.TabPages[i], true);
+                }
+            }
+
+            _tabs.SelectedIndex = _lockedTabIndex > 0 ? _lockedTabIndex : 0;
+
+            _btnOk = new Button();
+            _btnOk.Text = "确定";
+            _btnOk.SetBounds(796, 612, 84, 32);
+            _btnOk.Click += BtnOkClick;
+            Controls.Add(_btnOk);
+
+            _btnCancel = new Button();
+            _btnCancel.Text = "取消";
+            _btnCancel.SetBounds(890, 612, 84, 32);
+            _btnCancel.DialogResult = DialogResult.Cancel;
+            Controls.Add(_btnCancel);
+
+            AcceptButton = _btnOk;
+            CancelButton = _btnCancel;
+
+            /* 锁定状态提示条（放在 Dpi.ScaleForm 之前，才会跟着缩放）。 */
+            _lblLock = new Label();
+            _lblLock.SetBounds(420, 660, 700, 28);
+            _lblLock.Text = _lockedTabId == null
+                ? ""
+                : "正在运行 " + LockedPlatformName() + "：只能修改本机种的选项卡（其它机种已锁定）。";
+            Controls.Add(_lblLock);
+
+            BuildNav();
+            RefreshDevices();
+            LogDpi("before ScaleForm");
+            Dpi.ScaleForm(this);
+            LogDpi("after ScaleForm");
+            Shown += delegate { LogDpi("shown"); };
+            _device.DropDownWidth = Dpi.S(460);
+
+            /* 页签头隐藏，改用左侧图标按钮导航（滚轮可滚动）。 */
+            _tabs.Appearance = TabAppearance.FlatButtons;
+            _tabs.ItemSize = new Size(0, 1);
+            _tabs.SizeMode = TabSizeMode.Fixed;
+            _tabs.Multiline = false;
+        }
+
+        // ---------------------------------------------------------------- 左侧导航
+
+        private void LogDpi(string tag)
+        {
+            if (Environment.GetEnvironmentVariable("RETROTOOL_DPI_LOG") != "1") return;
+            try
+            {
+                string p = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "dpi.log");
+                Directory.CreateDirectory(Path.GetDirectoryName(p));
+                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff") + " " + tag +
+                    " factor=" + Dpi.Factor.ToString("0.###") +
+                    " client=" + ClientSize.Width + "x" + ClientSize.Height +
+                    " bounds=" + Bounds +
+                    " nav=" + (_nav == null ? "null" : _nav.Bounds.ToString()) +
+                    " tabs=" + (_tabs == null ? "null" : _tabs.Bounds.ToString()) +
+                    " wa=" + wa + "\r\n", Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        private void BuildNav()
+        {
+            _nav = new Panel();
+            _nav.SetBounds(12, 8, 400, 632);
+            _nav.AutoScroll = true;
+            _nav.BackColor = Color.FromArgb(246, 247, 249);
+            _nav.BorderStyle = BorderStyle.FixedSingle;
+            _nav.MouseWheel += delegate(object s, MouseEventArgs e)
+            {
+                int v = _nav.VerticalScroll.Value - e.Delta / 2;
+                if (v < 0) v = 0;
+                int max = Math.Max(0, _nav.VerticalScroll.Maximum - _nav.VerticalScroll.LargeChange + 1);
+                if (v > max) v = max;
+                _nav.VerticalScroll.Value = v;
+            };
+            Controls.Add(_nav);
+
+            int y = 8;
+            for (int i = 0; i < _tabs.TabPages.Count; i++)
+            {
+                TabPage page = _tabs.TabPages[i];
+                int index = i;
+                SettingsNavButton b = new SettingsNavButton();
+                string id = (string)page.Tag;
+                b.Icon = PlatformIcons.Create(id, Dpi.S(52));
+                b.Line1 = id == PlatformRegistry.GeneralId ? "系统设置" : CoreRegistry.FullName(id);
+                b.Line2 = id == PlatformRegistry.GeneralId ? "所有机种通用" : CoreRegistry.CoreSummary(id);
+                b.Font = new Font("Microsoft YaHei", 9.5f);
+                b.Size = new Size(368, 100);
+                b.Location = new Point(8, y);
+                b.Tag = index;
+                b.Cursor = Cursors.Hand;
+                b.Click += delegate
+                {
+                    if (!IsTabAllowed(index))
+                    {
+                        ShowLockHint(index);
+                        return;
+                    }
+                    _tabs.SelectedIndex = index;
+                    UpdateNavSelection();
+                };
+                _nav.Controls.Add(b);
+                _navButtons.Add(b);
+                y += 106;
+            }
+            SettingsNavButton add = new SettingsNavButton();
+            add.IsAction = true;
+            add.Line1 = "添加核心";
+            add.Font = new Font("Microsoft YaHei", 9.5f);
+            add.Size = new Size(368, 72);
+            add.Location = new Point(8, y + 14);
+            add.Click += AddCoreClick;
+            _nav.Controls.Add(add);
+            _navButtons.Add(add);   // 第 N+1 个按钮（测试/遍历用）
+            y += 100;
+
+            _nav.AutoScrollMinSize = new Size(0, y + 8);
+            UpdateNavSelection();
+        }
+
+        private void UpdateNavSelection()
+        {
+            for (int i = 0; i < _navButtons.Count; i++)
+            {
+                SettingsNavButton nb = _navButtons[i] as SettingsNavButton;
+                if (nb != null && nb.IsAction) continue;
+                bool selected = _tabs != null && i == _tabs.SelectedIndex;
+                bool allowed = IsTabAllowed(i);
+                if (nb != null)
+                {
+                    nb.Selected = selected;
+                    nb.Allowed = allowed;
+                    nb.Font = new Font("Microsoft YaHei", 12.5f, selected ? FontStyle.Bold : FontStyle.Regular);
+                    nb.Invalidate();
+                    if (selected && _nav != null) _nav.ScrollControlIntoView(nb);
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- 添加核心 / BIOS / 提示
+
+        /// <summary>用户点“添加核心”后需要重新打开设置窗口（由 MainForm 处理）。</summary>
+        public bool ReopenRequested { get; private set; }
+
+        private void AddCoreClick(object sender, EventArgs e)
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择要添加的核心（libretro DLL）";
+                dlg.Filter = "libretro 核心 (*.dll)|*.dll|所有文件 (*.*)|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+                string id, label;
+                if (!CoreRegistry.Identify(dlg.FileName, out id, out label))
+                {
+                    MessageBox.Show(this,
+                        "暂不支持该核心：\r\n" + Path.GetFileName(dlg.FileName) + "\r\n\r\n" +
+                        "它可能不是 libretro 核心，或者该机种还没有接入本程序。",
+                        "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                string msg;
+                if (!CoreRegistry.InstallCore(dlg.FileName, id, out msg))
+                {
+                    MessageBox.Show(this, msg, "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                PlatformDef def = PlatformRegistry.Find(id);
+                MessageBox.Show(this,
+                    msg + "\r\n\r\n机种：" + (def == null ? id : def.FullName) +
+                    "\r\n设置窗口会重新打开，并加载该机种的设置。",
+                    "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ReopenRequested = true;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+
+        private Button AddHelp(Control parent, int x, int y, string text)
+        {
+            Button b = new Button();
+            b.Text = "?";
+            b.Font = new Font("Microsoft YaHei", 9f, FontStyle.Bold);
+            b.TextAlign = ContentAlignment.MiddleCenter;
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = Color.FromArgb(150, 158, 170);
+            b.BackColor = Color.FromArgb(244, 246, 249);
+            b.Size = new Size(22, 22);
+            b.Location = new Point(x, y);
+            b.TabStop = false;
+            b.Cursor = Cursors.Help;
+            b.Click += delegate
+            {
+                MessageBox.Show(this, text, "说明", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            parent.Controls.Add(b);
+            return b;
+        }
+
+        private string BiosStatusText(string platformId)
+        {
+            if (platformId == "gbc")
+            {
+                return "BIOS 状态（system\\ 目录）：gb_bios.bin " + BiosStatus("gb_bios.bin") +
+                    " · gbc_bios.bin " + BiosStatus("gbc_bios.bin") +
+                    " · sgb_bios.bin " + BiosStatus("sgb_bios.bin");
+            }
+            if (platformId == "nds")
+            {
+                return "BIOS（system\\）：bios7 " + BiosStatus("bios7.bin") +
+                    " · bios9 " + BiosStatus("bios9.bin") +
+                    " · firmware " + BiosStatus("firmware.bin");
+            }
+            return "";
+        }
+
+        private void AddBiosButton(TabPage page, string platformId, int x, int y)
+        {
+            Button b = new Button();
+            b.Text = "添加 BIOS…";
+            b.Size = new Size(116, 26);
+            b.Location = new Point(x, y);
+            b.Click += delegate
+            {
+                using (OpenFileDialog dlg = new OpenFileDialog())
+                {
+                    dlg.Title = "选择 " + CoreRegistry.FullName(platformId) + " 的 BIOS 文件";
+                    dlg.Filter = "BIOS / 固件 (*.bin;*.rom;*.fw)|*.bin;*.rom;*.fw|所有文件 (*.*)|*.*";
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+                    CoreRegistry.BiosSlot slot;
+                    string msg;
+                    if (!CoreRegistry.InstallBios(platformId, dlg.FileName, out slot, out msg))
+                    {
+                        MessageBox.Show(this, "审核未通过：\r\n" + msg, "添加 BIOS",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    Control status = page.Controls["biosStatus"];
+                    if (status != null) status.Text = BiosStatusText(platformId);
+                    MessageBox.Show(this, msg + "\r\n\r\n重新打开 ROM 后生效。", "添加 BIOS",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
+            page.Controls.Add(b);
+        }
+        // ---------------------------------------------------------------- 总设置
+
+        private void BuildGeneralTab()
+        {
+            TabPage page = new TabPage("总设置");
+            page.Tag = PlatformRegistry.GeneralId;
+            page.Padding = new Padding(10, 8, 10, 8);
+            _tabs.TabPages.Add(page);
+
+            Label lblScale = new Label();
+            lblScale.Text = "缩放模式";
+            lblScale.SetBounds(12, 18, 70, 22);
+            page.Controls.Add(lblScale);
+
+            _scale = new ComboBox();
+            _scale.DropDownStyle = ComboBoxStyle.DropDownList;
+            _scale.Items.Add("整数倍（像素最清晰）");
+            _scale.Items.Add("等比缩放（保持比例填满窗口）");
+            _scale.Items.Add("拉伸（填满窗口，忽略比例）");
+            _scale.SelectedIndex = (int)_scaleMode;
+            _scale.SetBounds(96, 16, 380, 24);
+            page.Controls.Add(_scale);
+
+            Label lblInactive = new Label();
+            lblInactive.Text = "窗口失焦时";
+            lblInactive.SetBounds(12, 54, 96, 22);
+            page.Controls.Add(lblInactive);
+
+            _inactive = new ComboBox();
+            _inactive.DropDownStyle = ComboBoxStyle.DropDownList;
+            _inactive.Items.Add("无改变");
+            _inactive.Items.Add("暂停游戏");
+            _inactive.Items.Add("音量降到 20%");
+            _inactive.SelectedIndex = (int)_inactiveMode;
+            _inactive.SetBounds(120, 52, 356, 24);
+            page.Controls.Add(_inactive);
+
+            Label lblDevice = new Label();
+            lblDevice.Text = "输出设备";
+            lblDevice.SetBounds(12, 90, 70, 22);
+            page.Controls.Add(lblDevice);
+
+            _device = new ComboBox();
+            _device.DropDownStyle = ComboBoxStyle.DropDownList;
+            _device.DropDownWidth = 460;
+            _device.SetBounds(96, 88, 320, 24);
+            page.Controls.Add(_device);
+
+            Button btnRefresh = new Button();
+            btnRefresh.Text = "刷新";
+            btnRefresh.SetBounds(426, 87, 64, 26);
+            btnRefresh.Click += delegate { RefreshDevices(); };
+            page.Controls.Add(btnRefresh);
+
+            _btnTest = new Button();
+            _btnTest.Text = "试听";
+            _btnTest.SetBounds(498, 87, 64, 26);
+            _btnTest.Click += BtnTestClick;
+            page.Controls.Add(_btnTest);
+
+            Label lblVolume = new Label();
+            lblVolume.Text = "音量";
+            lblVolume.SetBounds(12, 126, 70, 22);
+            page.Controls.Add(lblVolume);
+
+            TrackBar volumeBar = new TrackBar();
+            volumeBar.Minimum = 0;
+            volumeBar.Maximum = 100;
+            volumeBar.TickFrequency = 10;
+            volumeBar.SmallChange = 5;
+            volumeBar.LargeChange = 10;
+            volumeBar.SetBounds(96, 118, 260, 36);
+            volumeBar.Value = Math.Max(0, Math.Min(100, _volume));
+            Label volumeValue = new Label();
+            volumeValue.Text = volumeBar.Value + "%";
+            volumeValue.SetBounds(364, 126, 60, 22);
+            volumeBar.ValueChanged += delegate { volumeValue.Text = volumeBar.Value + "%"; };
+            volumeBar.MouseUp += delegate { PreviewVolume(volumeBar); };
+            page.Controls.Add(volumeBar);
+            page.Controls.Add(volumeValue);
+
+            Label lblSpeedAudio = new Label();
+            lblSpeedAudio.Text = "变速时声音";
+            lblSpeedAudio.SetBounds(12, 186, 90, 22);
+            page.Controls.Add(lblSpeedAudio);
+
+            _speedAudio = new ComboBox();
+            _speedAudio.DropDownStyle = ComboBoxStyle.DropDownList;
+            _speedAudio.Items.Add("静音（推荐）");
+            _speedAudio.Items.Add("变调跟随速度");
+            _speedAudio.SelectedIndex = _speedMuteAudio ? 0 : 1;
+            _speedAudio.SetBounds(120, 184, 356, 24);
+            page.Controls.Add(_speedAudio);
+
+            AddHelp(page, 486, 17, "缩放模式：\r\n整数倍 = 像素最清晰，窗口会有黑边；\r\n等比缩放 = 保持比例填满窗口（默认）；\r\n拉伸 = 填满窗口，忽略比例。");
+            AddHelp(page, 432, 122, "音量：\r\n拖动音量条、松开鼠标后会按当前音量试听一声；\r\n游戏内 Ctrl+↑ / Ctrl+↓ 调整音量不会试听。\r\n设备打不开时会自动回退到系统默认设备。");
+            AddHelp(page, 486, 184, "变速时声音：\r\n“静音”= 逐帧/慢放/快放时不放声音；\r\n“变调跟随速度”= 声音随速度一起变调。");
+
+            Label lblBackdrop = new Label();
+            lblBackdrop.Text = "背景图片";
+            lblBackdrop.SetBounds(12, 230, 84, 22);
+            page.Controls.Add(lblBackdrop);
+
+            _backgroundBox = new TextBox();
+            _backgroundBox.ReadOnly = true;
+            _backgroundBox.Text = _backgroundImage;
+            _backgroundBox.SetBounds(96, 228, 380, 24);
+            page.Controls.Add(_backgroundBox);
+
+            Button btnBackdrop = new Button();
+            btnBackdrop.Text = "浏览…";
+            btnBackdrop.SetBounds(484, 227, 70, 26);
+            btnBackdrop.Click += delegate
+            {
+                using (OpenFileDialog d = new OpenFileDialog())
+                {
+                    d.Title = "选择背景图片（没载入游戏时显示）";
+                    d.Filter = "图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|所有文件 (*.*)|*.*";
+                    d.FilterIndex = 2;   // 默认“所有文件”，方便选无扩展名的图
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                    try
+                    {
+                        using (FileStream fs = File.OpenRead(d.FileName))
+                        using (Bitmap probe = new Bitmap(fs)) { }
+                    }
+                    catch
+                    {
+                        MessageBox.Show(this, "这个文件不是可用的图片。", "背景图片",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    _backgroundBox.Text = d.FileName;
+                    _backgroundImage = _backgroundBox.Text.Trim();
+                    if (BackgroundChanged != null) BackgroundChanged(this, EventArgs.Empty);
+                }
+            };
+            page.Controls.Add(btnBackdrop);
+
+            Button btnBackdropClear = new Button();
+            btnBackdropClear.Text = "清除";
+            btnBackdropClear.SetBounds(560, 227, 70, 26);
+            btnBackdropClear.Click += delegate
+            {
+                _backgroundBox.Text = "";
+                _backgroundImage = "";
+                if (BackgroundChanged != null) BackgroundChanged(this, EventArgs.Empty);
+            };
+            page.Controls.Add(btnBackdropClear);
+            AddHelp(page, 638, 227, "背景图片：\r\n没载入游戏时，显示区不再纯黑，改为铺这张图（等比填满、居中裁边）。\r\n点“清除”恢复黑底。");
+
+            _fullscreenBox = new CheckBox();
+            _fullscreenBox.Text = "全屏显示（与快捷键 F11 等效）";
+            _fullscreenBox.Checked = _fullscreenWanted;
+            _fullscreenBox.SetBounds(12, 350, 660, 24);
+            page.Controls.Add(_fullscreenBox);
+
+            _windowFreeBox = new CheckBox();
+            _windowFreeBox.Text = "窗口解锁：允许自由拖动/缩放窗口（载入 ROM 不再自动调尺寸、多开不再自动分屏）";
+            _windowFreeBox.Checked = _windowFree;
+            _windowFreeBox.SetBounds(12, 384, 660, 24);
+            page.Controls.Add(_windowFreeBox);
+
+            TrackBar volumeBarRef = volumeBar;
+            _volumeBar = volumeBarRef;
+        }
+
+        /// <summary>音量条要给“确定”读值，单独留一个引用。</summary>
+        private TrackBar _volumeBar;
+
+        // ---------------------------------------------------------------- 机种选项卡
+
+        private void BuildPlatformTabs()
+        {
+            for (int i = 0; i < PlatformRegistry.Platforms.Length; i++)
+            {
+                PlatformDef def = PlatformRegistry.Platforms[i];
+                if (!def.Supported || !CoreRegistry.HasCore(def.Id)) continue;   // 没有核心的机种先在左侧栏隐藏
+                TabPage page = new TabPage(def.Label);
+                page.Tag = def.Id;
+                page.Padding = new Padding(10, 8, 10, 8);
+
+                if (def.Id == PlatformRegistry.GbcId)
+                {
+                    BuildGbcTab(page, def);
+                }
+                else if (def.Id == PlatformRegistry.GbaId)
+                {
+                    BuildGbaTab(page, def);
+                }
+                else if (def.Id == PlatformRegistry.NdsId)
+                {
+                    BuildNdsTab(page, def);
+                }
+                else if (def.Id == PlatformRegistry.ThreeDsId)
+                {
+                    BuildThreeDsTab(page, def);
+                }
+                else
+                {
+                    BuildPlannedTab(page, def);
+                }
+
+                _tabs.TabPages.Add(page);
+            }
+        }
+
+        private void BuildGbcTab(TabPage page, PlatformDef def)
+        {
+            Label lblModel = new Label();
+            lblModel.Text = "机型";
+            lblModel.SetBounds(12, 20, 60, 22);
+            page.Controls.Add(lblModel);
+
+            _gbModelBox = new ComboBox();
+            _gbModelBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _gbModelBox.DropDownWidth = Dpi.S(430);
+            for (int i = 0; i < GbDisplay.ModelLabels.Length; i++)
+            {
+                _gbModelBox.Items.Add(GbDisplay.ModelLabels[i]);
+            }
+            _gbModelBox.SelectedIndex = GbDisplay.ModelIndex(_gbModel);
+            _gbModelBox.SetBounds(96, 18, 440, 24);
+            _gbModelBox.SelectedIndexChanged += delegate { UpdateSgbBordersEnabled(); };
+            page.Controls.Add(_gbModelBox);
+
+            Label lblPal = new Label();
+            lblPal.Text = "默认调色板";
+            lblPal.SetBounds(12, 56, 84, 22);
+            page.Controls.Add(lblPal);
+
+            _gbPaletteBox = new ComboBox();
+            _gbPaletteBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _gbPaletteBox.DropDownWidth = Dpi.S(240);
+            _gbPaletteBox.DropDownHeight = Dpi.S(260);
+            for (int i = 0; i < GbDisplay.Palettes.Length; i++)
+            {
+                _gbPaletteBox.Items.Add(GbDisplay.Palettes[i]);
+            }
+            _gbPaletteBox.SelectedIndex = GbDisplay.PaletteIndex(_gbPalette);
+            _gbPaletteBox.SetBounds(96, 54, 280, 24);
+            page.Controls.Add(_gbPaletteBox);
+
+            _sgbBordersBox = new CheckBox();
+            _sgbBordersBox.Text = "SGB 机型显示边框（256×224）";
+            _sgbBordersBox.Checked = _sgbBorders;
+            _sgbBordersBox.SetBounds(96, 88, 400, 22);
+            page.Controls.Add(_sgbBordersBox);
+            UpdateSgbBordersEnabled();
+
+            Label lblBios = new Label();
+            lblBios.Name = "biosStatus";
+            lblBios.Text = BiosStatusText("gbc");
+            lblBios.SetBounds(12, 124, 640, 22);
+            page.Controls.Add(lblBios);
+
+            AddHelp(page, 544, 17, "机型：\r\n按卡带自动 = GB 卡用 DMG、GBC 卡用 CGB（默认）；\r\n强制 Super Game Boy 会输出 256×224（带边框），需要 system\\sgb_bios.bin 才有 SGB 增强。\r\n这些选项在载入 ROM 时读取，改完需要重新打开 ROM 生效。");
+            AddHelp(page, 382, 53, "调色板只影响“非彩色”的 GB 卡；GBC 卡用游戏自带的彩色调色板。");
+            AddBiosButton(page, "gbc", 12, 152);
+        }
+
+        private void BuildGbaTab(TabPage page, PlatformDef def)
+        {
+            _bootAnimBox = new CheckBox();
+            _bootAnimBox.Text = "播放开机画面（GBA BIOS 动画；需要 system\\gba_bios.bin）";
+            _bootAnimBox.Checked = _bootAnimation;
+            _bootAnimBox.SetBounds(12, 20, 620, 24);
+            page.Controls.Add(_bootAnimBox);
+
+            AddBiosButton(page, "gba", 12, 56);
+            AddHelp(page, 640, 20, "开机画面：需要 system\\gba_bios.bin（版权 BIOS 自备）。没有它也能玩，只是没有开机动画。\r\nGBA 专属能力（联机线、单卡下载）在“工具”菜单。");
+        }
+
+        private void BuildNdsTab(TabPage page, PlatformDef def)
+        {
+            Label lblLayout = new Label();
+            lblLayout.Text = "屏幕布局";
+            lblLayout.SetBounds(12, 20, 84, 22);
+            page.Controls.Add(lblLayout);
+
+            _ndsLayoutBox = new ComboBox();
+            _ndsLayoutBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            for (int i = 0; i < NdsLayoutLabels.Length; i++) _ndsLayoutBox.Items.Add(NdsLayoutLabels[i]);
+            for (int i = 0; i < NdsLayoutValues.Length; i++)
+            {
+                if (NdsLayoutValues[i] == _ndsLayout) _ndsLayoutBox.SelectedIndex = i;
+            }
+            if (_ndsLayoutBox.SelectedIndex < 0) _ndsLayoutBox.SelectedIndex = 0;
+            _ndsLayoutBox.SetBounds(108, 18, 300, 24);
+            page.Controls.Add(_ndsLayoutBox);
+
+            Label lblGap = new Label();
+            lblGap.Text = "屏幕间距";
+            lblGap.SetBounds(430, 20, 70, 22);
+            page.Controls.Add(lblGap);
+
+            _ndsGapBox = new NumericUpDown();
+            _ndsGapBox.Minimum = 0;
+            _ndsGapBox.Maximum = 200;
+            _ndsGapBox.Value = Math.Max(0, Math.Min(200, _ndsScreenGap));
+            _ndsGapBox.SetBounds(500, 18, 70, 24);
+            page.Controls.Add(_ndsGapBox);
+
+            Label lblTouch = new Label();
+            lblTouch.Text = "触摸方式";
+            lblTouch.SetBounds(12, 56, 84, 22);
+            page.Controls.Add(lblTouch);
+
+            _ndsTouchBox = new ComboBox();
+            _ndsTouchBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            for (int i = 0; i < NdsTouchLabels.Length; i++) _ndsTouchBox.Items.Add(NdsTouchLabels[i]);
+            for (int i = 0; i < NdsTouchValues.Length; i++)
+            {
+                if (NdsTouchValues[i] == _ndsTouchMode) _ndsTouchBox.SelectedIndex = i;
+            }
+            if (_ndsTouchBox.SelectedIndex < 0) _ndsTouchBox.SelectedIndex = 0;
+            _ndsTouchBox.SetBounds(108, 54, 300, 24);
+            page.Controls.Add(_ndsTouchBox);
+
+            Label lblConsole = new Label();
+            lblConsole.Text = "控制台模式";
+            lblConsole.SetBounds(442, 56, 84, 22);
+            page.Controls.Add(lblConsole);
+
+            _ndsConsoleBox = new ComboBox();
+            _ndsConsoleBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            for (int i = 0; i < NdsConsoleLabels.Length; i++) _ndsConsoleBox.Items.Add(NdsConsoleLabels[i]);
+            for (int i = 0; i < NdsConsoleValues.Length; i++)
+            {
+                if (NdsConsoleValues[i] == _ndsConsoleMode) _ndsConsoleBox.SelectedIndex = i;
+            }
+            if (_ndsConsoleBox.SelectedIndex < 0) _ndsConsoleBox.SelectedIndex = 0;
+            _ndsConsoleBox.SetBounds(530, 54, 150, 24);
+            page.Controls.Add(_ndsConsoleBox);
+
+            Label lblView = new Label();
+            lblView.Text = "屏幕呈现";
+            lblView.SetBounds(12, 92, 84, 22);
+            page.Controls.Add(lblView);
+
+            _ndsViewBox = new ComboBox();
+            _ndsViewBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _ndsViewBox.Items.Add("分离式（真机间距 + 转轴）");
+            _ndsViewBox.Items.Add("贴合（上下两屏连在一起）");
+            _ndsViewBox.Items.Add("自由布局（双窗口：上屏 + 下屏独立窗口）");
+            _ndsViewBox.SelectedIndex = _ndsViewFree ? 2 : (_ndsSplitView ? 0 : 1);
+            _ndsViewBox.SetBounds(108, 90, 240, 24);
+            page.Controls.Add(_ndsViewBox);
+
+            Label lblInterp = new Label();
+            lblInterp.Text = "音频插值";
+            lblInterp.SetBounds(486, 92, 64, 22);
+            page.Controls.Add(lblInterp);
+
+            _ndsInterpBox = new ComboBox();
+            _ndsInterpBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _ndsInterpBox.Items.Add("None");
+            _ndsInterpBox.Items.Add("Cosine");
+            _ndsInterpBox.Items.Add("Cubic");
+            int interpIndex = _ndsInterpBox.Items.IndexOf(_ndsAudioInterp);
+            _ndsInterpBox.SelectedIndex = interpIndex < 0 ? 2 : interpIndex;
+            _ndsInterpBox.SetBounds(552, 90, 96, 24);
+            page.Controls.Add(_ndsInterpBox);
+
+            Button btnResetLayout = new Button();
+            btnResetLayout.Text = "重置画面布局";
+            btnResetLayout.SetBounds(356, 89, 120, 26);
+            btnResetLayout.Click += delegate
+            {
+                _resetNdsLayout = true;
+                _ndsViewBox.SelectedIndex = 2;
+            };
+            page.Controls.Add(btnResetLayout);
+
+            _ndsBootBox = new CheckBox();
+            _ndsBootBox.Text = "跳过开机动画直接启动（BIOS 还是会使用）";
+            _ndsBootBox.Checked = _ndsBootDirectly;
+            _ndsBootBox.SetBounds(12, 126, 560, 24);
+            page.Controls.Add(_ndsBootBox);
+
+            Label lblBios = new Label();
+            lblBios.Name = "biosStatus";
+            lblBios.Text = BiosStatusText("nds");
+            lblBios.SetBounds(12, 156, 360, 22);
+            page.Controls.Add(lblBios);
+
+            /* Slot-2 GBA 卡：NDS 卡带插槽里再插一张 GBA 卡（苍月 + 晓月这类联动）。 */
+            Label lblSlot2 = new Label();
+            lblSlot2.Text = "GBA 卡槽（Slot-2）";
+            lblSlot2.SetBounds(12, 190, 140, 22);
+            page.Controls.Add(lblSlot2);
+
+            _ndsGbaBox = new TextBox();
+            _ndsGbaBox.ReadOnly = true;
+            _ndsGbaBox.Text = string.IsNullOrEmpty(_ndsGbaPath)
+                ? "（未插卡）"
+                : Path.GetFileName(_ndsGbaPath);
+            _ndsGbaBox.SetBounds(156, 188, 314, 24);
+            page.Controls.Add(_ndsGbaBox);
+
+            Button btnPick = new Button();
+            btnPick.Text = "选择…";
+            btnPick.SetBounds(478, 187, 70, 26);
+            btnPick.Click += delegate { PickNdsGba(); };
+            page.Controls.Add(btnPick);
+
+            Button btnClear = new Button();
+            btnClear.Text = "清除";
+            btnClear.SetBounds(558, 187, 70, 26);
+            btnClear.Click += delegate
+            {
+                _ndsGbaPath = "";
+                _ndsGbaBox.Text = "（未插卡）";
+            };
+            page.Controls.Add(btnClear);
+
+            _ndsBottomTopBox = new CheckBox();
+            _ndsBottomTopBox.Text = "下屏窗口置顶（双窗口/自由布局时）";
+            _ndsBottomTopBox.Checked = _ndsBottomTopmost;
+            _ndsBottomTopBox.SetBounds(12, 222, 360, 24);
+            page.Controls.Add(_ndsBottomTopBox);
+
+            _ndsChromelessBox = new CheckBox();
+            _ndsChromelessBox.Text = "下屏窗口无边框（整窗触摸区；Ctrl+拖动移动）";
+            _ndsChromelessBox.Checked = _ndsBottomChromeless;
+            _ndsChromelessBox.SetBounds(12, 252, 460, 24);
+            page.Controls.Add(_ndsChromelessBox);
+
+            _ndsFullscreenBox = new CheckBox();
+            _ndsFullscreenBox.Text = "下屏窗口全屏（仅当它在另一块屏幕）";
+            _ndsFullscreenBox.Checked = _ndsBottomFullscreen;
+            _ndsFullscreenBox.SetBounds(12, 282, 460, 24);
+            page.Controls.Add(_ndsFullscreenBox);
+
+            _ndsGbaAskBox = new CheckBox();
+            _ndsGbaAskBox.Text = "载入 NDS 游戏时询问要不要插 GBA 卡（Slot-2）";
+            _ndsGbaAskBox.Checked = _ndsGbaAsk;
+            _ndsGbaAskBox.SetBounds(12, 312, 560, 24);
+            page.Controls.Add(_ndsGbaAskBox);
+
+            AddHelp(page, 580, 17, "屏幕布局：\r\n分离式 = 按真机留出转轴区（NDS 真机点距 0.24mm，屏幕间隙约 21mm ≈ 88 像素，下面“屏幕间距”可改）；\r\n贴合 = 核心原始 256×384，两屏之间不画东西。");
+            AddHelp(page, 414, 55, "触摸方式：鼠标 / 真实触摸屏 / 关闭。\r\n选“触摸（真实触摸屏）”时可把下屏窗口拖到触摸显示器上用。");
+            AddHelp(page, 686, 53, "控制台模式：DS 兼容性最好；DSi 需要对应 BIOS/固件。");
+            AddHelp(page, 656, 91, "屏幕呈现：\r\n自由布局 = 双窗口：主窗口只显示上屏，下屏是独立窗口（可拖到第二台/触摸显示器），\r\n两屏初始按真机上下对齐；鼠标点下屏窗口就是触摸。");
+            AddBiosButton(page, "nds", 380, 152);
+            AddHelp(page, 504, 152, "BIOS：bios7.bin（16 KB）、bios9.bin（4 KB）、firmware.bin（256 KB），可选，缺了用 FreeBIOS。\r\n点“添加 BIOS”选择文件，程序会按大小/内容审核后再复制到 system\\。");
+            AddHelp(page, 614, 188, "Slot-2：选一张 GBA ROM 后重新打开 NDS 游戏，核心会按“双卡”启动\r\n（苍月的十字架识别到晓月圆舞曲会给游戏内奖励）；GBA 卡的存档在 NDS 游戏目录下。\r\n倒带：NDS 状态约 6.5 MB/次，暂时禁用；即时存档/读档不受影响。");
+        }
+
+        private void PickNdsGba()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择 Slot-2 的 GBA ROM";
+                dlg.Filter = "GBA ROM|*.gba;*.agb|所有文件|*.*";
+                if (File.Exists(_ndsGbaPath))
+                {
+                    dlg.InitialDirectory = Path.GetDirectoryName(_ndsGbaPath);
+                }
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _ndsGbaPath = dlg.FileName;
+                    _ndsGbaBox.Text = Path.GetFileName(_ndsGbaPath);
+                }
+            }
+        }
+        private void BuildThreeDsTab(TabPage page, PlatformDef def)
+        {
+            Label lblView = new Label();
+            lblView.Text = "屏幕呈现";
+            lblView.SetBounds(12, 18, 80, 22);
+            page.Controls.Add(lblView);
+
+            _tdsDualBox = new CheckBox();
+            _tdsDualBox.Text = "自由布局（双窗口：上屏在主窗口，下屏是独立窗口，可拖到触摸显示器）";
+            _tdsDualBox.Checked = _threeDsDual;
+            _tdsDualBox.SetBounds(104, 16, 620, 24);
+            page.Controls.Add(_tdsDualBox);
+
+            Label lblBottom = new Label();
+            lblBottom.Text = "下屏窗口";
+            lblBottom.SetBounds(12, 54, 80, 22);
+            page.Controls.Add(lblBottom);
+
+            _tdsChromelessBox = new CheckBox();
+            _tdsChromelessBox.Text = "无边框（防误触，Ctrl+拖动移动）";
+            _tdsChromelessBox.Checked = _ndsBottomChromeless;
+            _tdsChromelessBox.SetBounds(104, 52, 250, 24);
+            page.Controls.Add(_tdsChromelessBox);
+
+            _tdsFullscreenBox = new CheckBox();
+            _tdsFullscreenBox.Text = "全屏（仅副屏）";
+            _tdsFullscreenBox.Checked = _ndsBottomFullscreen;
+            _tdsFullscreenBox.SetBounds(360, 52, 130, 24);
+            page.Controls.Add(_tdsFullscreenBox);
+
+            _tdsTopmostBox = new CheckBox();
+            _tdsTopmostBox.Text = "置顶";
+            _tdsTopmostBox.Checked = _ndsBottomTopmost;
+            _tdsTopmostBox.SetBounds(500, 52, 90, 24);
+            page.Controls.Add(_tdsTopmostBox);
+
+            Label lbl3d = new Label();
+            lbl3d.Text = "3D 显示";
+            lbl3d.SetBounds(12, 92, 80, 22);
+            page.Controls.Add(lbl3d);
+
+            _tds3dMode = new ComboBox();
+            _tds3dMode.DropDownStyle = ComboBoxStyle.DropDownList;
+            _tds3dMode.Items.Add("关（普通 2D）");
+            _tds3dMode.Items.Add("红蓝眼镜（anaglyph）");
+            _tds3dMode.Items.Add("左右并排（side by side）");
+            _tds3dMode.Items.Add("交错（interlaced）");
+            _tds3dMode.Items.Add("反向交错（reverse interlaced）");
+            _tds3dMode.SelectedIndex = 0;
+            if (_threedMode == "anaglyph") _tds3dMode.SelectedIndex = 1;
+            else if (_threedMode == "side_by_side") _tds3dMode.SelectedIndex = 2;
+            else if (_threedMode == "interlaced") _tds3dMode.SelectedIndex = 3;
+            else if (_threedMode == "reverse-interlaced") _tds3dMode.SelectedIndex = 4;
+            _tds3dMode.SetBounds(104, 90, 360, 24);
+            page.Controls.Add(_tds3dMode);
+
+            _tds3dFactor = new ComboBox();
+            _tds3dFactor.DropDownStyle = ComboBoxStyle.DropDownList;
+            _tds3dFactor.Items.Add("强度 100%");
+            _tds3dFactor.Items.Add("强度 60%");
+            _tds3dFactor.SelectedIndex = _threedFactor < 80 ? 1 : 0;
+            _tds3dFactor.SetBounds(478, 90, 140, 24);
+            page.Controls.Add(_tds3dFactor);
+
+            _tdsMotionBox = new CheckBox();
+            _tdsMotionBox.Text = "动作感应（6 轴；用按键模拟俯仰/转动/滚动，按键设置里可改）";
+            _tdsMotionBox.Checked = _motion3d;
+            _tdsMotionBox.SetBounds(12, 128, 620, 24);
+            page.Controls.Add(_tdsMotionBox);
+
+            Label lblMic = new Label();
+            lblMic.Text = "麦克风";
+            lblMic.SetBounds(12, 166, 80, 22);
+            page.Controls.Add(lblMic);
+
+            _tdsMicBox = new ComboBox();
+            _tdsMicBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _tdsMicBox.Items.Add("关");
+            _tdsMicBox.Items.Add("底噪（Static）");
+            _tdsMicBox.Items.Add("噪声 / 吹气（Noise）");
+            _tdsMicBox.SelectedIndex = 0;
+            if (_micSource == "static") _tdsMicBox.SelectedIndex = 1;
+            else if (_micSource == "noise") _tdsMicBox.SelectedIndex = 2;
+            _tdsMicBox.SetBounds(104, 164, 300, 24);
+            page.Controls.Add(_tdsMicBox);
+
+            Label lblCam = new Label();
+            lblCam.Text = "摄像头";
+            lblCam.SetBounds(12, 202, 80, 22);
+            page.Controls.Add(lblCam);
+
+            _tdsCamBox = new TextBox();
+            _tdsCamBox.Text = _camImage;
+            _tdsCamBox.SetBounds(104, 200, 430, 24);
+            page.Controls.Add(_tdsCamBox);
+
+            Button btnCam = new Button();
+            btnCam.Text = "浏览…";
+            btnCam.SetBounds(546, 199, 84, 26);
+            btnCam.Click += delegate
+            {
+                using (OpenFileDialog d = new OpenFileDialog())
+                {
+                    d.Filter = "图片 / 3DS 3D 照片|*.png;*.jpg;*.jpeg;*.bmp;*.mpo|所有文件 (*.*)|*.*";
+                    if (d.ShowDialog(this) == DialogResult.OK) _tdsCamBox.Text = d.FileName;
+                }
+            };
+            page.Controls.Add(btnCam);
+
+            AddHelp(page, 630, 17, "屏幕呈现：\r\n单窗口 = 上下双屏在一张画面里（上屏占满宽度，下屏 4:3 居中留黑边）；\r\n自由布局 = 双窗口：上屏在主窗口，下屏是独立窗口，可拖到第二台/触摸显示器。");
+            AddHelp(page, 590, 53, "下屏窗口：无边框（防误触，Ctrl+拖动移动）、全屏（仅副屏）、置顶。\r\n双窗口时下屏窗口按真机比例比上屏窄。");
+            AddHelp(page, 636, 91, "3D 显示：\r\n红蓝眼镜 = 给红/青眼镜用；频闪（快门）眼镜不支持（核心没有帧序列输出）。\r\n改完请重载 ROM（文件 → 重载 ROM）。");
+            AddHelp(page, 636, 127, "动作感应：6 轴模拟；在“按键设置 → 3DS”里给俯仰/左右转动/左右滚动设键。\r\n加载 ROM 时生效，改完请重载 ROM。");
+            AddHelp(page, 420, 165, "麦克风：关 / 底噪（Static）/ 噪声（Noise，吹气）。\r\n加载 ROM 时生效。");
+            AddHelp(page, 636, 201, "摄像头：支持普通图片，也支持 3DS 真机导出的 3D 照片（.mpo，会自动取左图）。\r\n加载 ROM 时生效。");
+
+            Label lblMs = new Label();
+            lblMs.Text = "动作感应：按下速度";
+            lblMs.SetBounds(12, 240, 150, 22);
+            page.Controls.Add(lblMs);
+
+            _motionSpeedBar = new TrackBar();
+            _motionSpeedBar.Minimum = 5;
+            _motionSpeedBar.Maximum = 80;
+            _motionSpeedBar.TickFrequency = 5;
+            _motionSpeedBar.SmallChange = 1;
+            _motionSpeedBar.LargeChange = 5;
+            _motionSpeedBar.Value = (int)Math.Round(Math.Max(0.5f, Math.Min(8.0f, _motionSpeed)) * 10f);
+            _motionSpeedBar.SetBounds(180, 232, 300, 36);
+            page.Controls.Add(_motionSpeedBar);
+
+            Label lblMsVal = new Label();
+            lblMsVal.SetBounds(490, 240, 160, 22);
+            lblMsVal.Text = (_motionSpeedBar.Value / 10f).ToString("0.0") + " /秒";
+            _motionSpeedBar.ValueChanged += delegate
+            {
+                lblMsVal.Text = (_motionSpeedBar.Value / 10f).ToString("0.0") + " /秒";
+            };
+            page.Controls.Add(lblMsVal);
+
+            Label lblMr = new Label();
+            lblMr.Text = "动作感应：回正速度";
+            lblMr.SetBounds(12, 280, 150, 22);
+            page.Controls.Add(lblMr);
+
+            _motionReturnBar = new TrackBar();
+            _motionReturnBar.Minimum = 5;
+            _motionReturnBar.Maximum = 120;
+            _motionReturnBar.TickFrequency = 10;
+            _motionReturnBar.SmallChange = 1;
+            _motionReturnBar.LargeChange = 10;
+            _motionReturnBar.Value = (int)Math.Round(Math.Max(0.5f, Math.Min(12.0f, _motionReturn)) * 10f);
+            _motionReturnBar.SetBounds(180, 272, 300, 36);
+            page.Controls.Add(_motionReturnBar);
+
+            Label lblMrVal = new Label();
+            lblMrVal.SetBounds(490, 280, 160, 22);
+            lblMrVal.Text = (_motionReturnBar.Value / 10f).ToString("0.0") + " /秒";
+            _motionReturnBar.ValueChanged += delegate
+            {
+                lblMrVal.Text = (_motionReturnBar.Value / 10f).ToString("0.0") + " /秒";
+            };
+            page.Controls.Add(lblMrVal);
+            AddHelp(page, 636, 240, "按下速度：越大越快到达目标姿态（默认 2.8/秒）。\r\n回正速度：松开后回到中性的速度（默认 6.0/秒，通常比按下快）。");
+        }
+
+        private void BuildPlannedTab(TabPage page, PlatformDef def)
+        {
+            Label lbl = new Label();
+            lbl.Text = "【" + def.Label + "】\r\n\r\n" + def.Note;
+            lbl.SetBounds(12, 20, 650, 240);
+            page.Controls.Add(lbl);
+        }
+
+        /// <summary>锁定/解锁一页里的所有控件（TabPage 本身没有 Enabled）。</summary>
+        private static void DisableContents(TabPage page, bool disabled)
+        {
+            for (int i = 0; i < page.Controls.Count; i++)
+            {
+                page.Controls[i].Enabled = !disabled;
+            }
+        }
+
+        // ---------------------------------------------------------------- 选项卡事件
+
+        private void TabsSelecting(object sender, TabControlCancelEventArgs e)
+        {
+            if (IsTabAllowed(e.TabPageIndex))
+            {
+                RestoreLockHint();
+                return;
+            }
+            e.Cancel = true;
+            ShowLockHint(e.TabPageIndex);
+        }
+
+        private void ShowLockHint(int index)
+        {
+            if (_lblLock == null || index < 0 || index >= _tabs.TabPages.Count) return;
+            _lblLock.Text = "“" + _tabs.TabPages[index].Text + "”在运行 " +
+                LockedPlatformName() + " 时不可修改；要改请先关闭当前 ROM。";
+        }
+
+        private void RestoreLockHint()
+        {
+            if (_lblLock == null) return;
+            _lblLock.Text = _lockedTabId == null
+                ? ""
+                : "正在运行 " + LockedPlatformName() + "：只能修改本机种的选项卡（其它机种已锁定）。";
+        }
+
+        private string LockedPlatformName()
+        {
+            if (string.IsNullOrEmpty(_lockedTabId)) return "";
+            PlatformDef def = PlatformRegistry.Find(_lockedTabId);
+            return def == null ? _lockedTabId : def.Label;
+        }
+
+        /// <summary>system\ 下某个 BIOS 文件在不在（只用于界面上给个状态，不读内容）。</summary>
+        private static string BiosStatus(string fileName)
+        {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", fileName);
+            return File.Exists(path) ? "有" : "无";
+        }
+
+        private static bool IsOneOf(string value, string[] list)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (string.Equals(list[i], value, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        private void UpdateSgbBordersEnabled()
+        {
+            if (_sgbBordersBox == null || _gbModelBox == null) return;
+            int i = _gbModelBox.SelectedIndex;
+            _sgbBordersBox.Enabled = i >= 0 && GbDisplay.ModelValues[i] == "Super Game Boy";
+        }
+
+        private void BtnOkClick(object sender, EventArgs e)
+        {
+            _scaleMode = (ScaleMode)_scale.SelectedIndex;
+            _inactiveMode = (InactiveMode)_inactive.SelectedIndex;
+            _volume = _volumeBar.Value;
+            _audioDevice = SelectedDeviceName();
+            _speedMuteAudio = _speedAudio.SelectedIndex == 0;
+            if (_gbModelBox != null && _gbModelBox.SelectedIndex >= 0)
+            {
+                _gbModel = GbDisplay.ModelValues[_gbModelBox.SelectedIndex];
+            }
+            if (_gbPaletteBox != null && _gbPaletteBox.SelectedIndex >= 0)
+            {
+                _gbPalette = GbDisplay.Palettes[_gbPaletteBox.SelectedIndex];
+            }
+            if (_sgbBordersBox != null)
+            {
+                _sgbBorders = _sgbBordersBox.Checked;
+            }
+            if (_bootAnimBox != null)
+            {
+                _bootAnimation = _bootAnimBox.Checked;
+            }
+            if (_ndsLayoutBox != null && _ndsLayoutBox.SelectedIndex >= 0)
+            {
+                _ndsLayout = NdsLayoutValues[_ndsLayoutBox.SelectedIndex];
+            }
+            if (_ndsGapBox != null)
+            {
+                _ndsScreenGap = (int)_ndsGapBox.Value;
+            }
+            if (_ndsTouchBox != null && _ndsTouchBox.SelectedIndex >= 0)
+            {
+                _ndsTouchMode = NdsTouchValues[_ndsTouchBox.SelectedIndex];
+            }
+            if (_ndsConsoleBox != null && _ndsConsoleBox.SelectedIndex >= 0)
+            {
+                _ndsConsoleMode = NdsConsoleValues[_ndsConsoleBox.SelectedIndex];
+            }
+            if (_ndsBootBox != null)
+            {
+                _ndsBootDirectly = _ndsBootBox.Checked;
+            }
+            if (_windowFreeBox != null)
+            {
+                _windowFree = _windowFreeBox.Checked;
+            }
+            if (_fullscreenBox != null) _fullscreenWanted = _fullscreenBox.Checked;
+            if (_ndsChromelessBox != null) _ndsBottomChromeless = _ndsChromelessBox.Checked;
+            if (_ndsFullscreenBox != null) _ndsBottomFullscreen = _ndsFullscreenBox.Checked;
+            if (_tdsDualBox != null) _threeDsDual = _tdsDualBox.Checked;
+            if (_tdsChromelessBox != null) _ndsBottomChromeless = _tdsChromelessBox.Checked;
+            if (_tdsFullscreenBox != null) _ndsBottomFullscreen = _tdsFullscreenBox.Checked;
+            if (_tdsTopmostBox != null) _ndsBottomTopmost = _tdsTopmostBox.Checked;
+            if (_tdsMotionBox != null) _motion3d = _tdsMotionBox.Checked;
+            if (_motionSpeedBar != null) _motionSpeed = _motionSpeedBar.Value / 10f;
+            if (_motionReturnBar != null) _motionReturn = _motionReturnBar.Value / 10f;
+            if (_tdsMicBox != null)
+            {
+                _micSource = _tdsMicBox.SelectedIndex == 1 ? "static"
+                    : (_tdsMicBox.SelectedIndex == 2 ? "noise" : "none");
+            }
+            if (_tdsCamBox != null) _camImage = _tdsCamBox.Text;
+            if (_tds3dMode != null)
+            {
+                switch (_tds3dMode.SelectedIndex)
+                {
+                    case 1: _threedMode = "anaglyph"; break;
+                    case 2: _threedMode = "side_by_side"; break;
+                    case 3: _threedMode = "interlaced"; break;
+                    case 4: _threedMode = "reverse-interlaced"; break;
+                    default: _threedMode = "off"; break;
+                }
+            }
+            if (_tds3dFactor != null) _threedFactor = _tds3dFactor.SelectedIndex == 1 ? 60 : 100;
+            if (_backgroundBox != null) _backgroundImage = _backgroundBox.Text.Trim();
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        // ---------------------------------------------------------------- 音频
+
+        private void RefreshDevices()
+        {
+            string keep = SelectedDeviceName();
+            if (string.IsNullOrEmpty(keep)) keep = _audioDevice;
+
+            _deviceList = AudioPlayer.GetDevices();
+
+            _device.BeginUpdate();
+            _device.Items.Clear();
+            _device.Items.Add("系统默认设备");
+            for (int i = 0; i < _deviceList.Length; i++)
+            {
+                _device.Items.Add(_deviceList[i].Name);
+            }
+            _device.EndUpdate();
+
+            int index = 0;
+            for (int i = 0; i < _deviceList.Length; i++)
+            {
+                if (string.Equals(_deviceList[i].Name, keep, StringComparison.OrdinalIgnoreCase))
+                {
+                    index = i + 1;
+                    break;
+                }
+            }
+            _device.SelectedIndex = index;
+        }
+
+        private string SelectedDeviceName()
+        {
+            int i = _device.SelectedIndex;
+            if (i <= 0 || _deviceList == null || i - 1 >= _deviceList.Length) return "";
+            return _deviceList[i - 1].Name;
+        }
+
+        private void PreviewVolume(TrackBar bar)
+        {
+            int percent = bar.Value;
+            if (percent <= 0) return;
+
+            int deviceId = AudioPlayer.FindDeviceId(SelectedDeviceName());
+            float volume = percent / 100f;
+
+            Thread t = new Thread(delegate()
+            {
+                AudioPlayer.PlayChime(deviceId, volume);
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void BtnTestClick(object sender, EventArgs e)
+        {
+            int deviceId = AudioPlayer.FindDeviceId(SelectedDeviceName());
+            float volume = _volumeBar.Value / 100f;
+
+            _btnTest.Enabled = false;
+            Thread t = new Thread(delegate()
+            {
+                bool ok = AudioPlayer.PlayChime(deviceId, volume);
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        _btnTest.Enabled = true;
+                        if (!ok)
+                        {
+                            MessageBox.Show(this, "这个音频设备打不开，请换一个再试。", "试听",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    });
+                }
+                catch
+                {
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+    }
+}

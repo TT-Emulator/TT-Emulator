@@ -1,0 +1,263 @@
+using System;
+using System.IO;
+
+namespace RetroTool
+{
+    internal enum RetroPlatform
+    {
+        GBA,
+        GB,
+        GBC,
+        NDS,
+        ThreeDS
+    }
+
+    /// <summary>
+    /// 机种差异的集中点。前端不再到处写 "GBA"；新机种只改这里 + 各自的核心。
+    /// 目前两个平台共用 mGBA 核心（它同时带 GBA 和 GB/GBC）。
+    /// </summary>
+    internal static class Platforms
+    {
+        public const string GbaName = "GBA";
+        public const string GbName = "GB";
+        public const string GbcName = "GBC";
+        public const string NdsName = "NDS";
+        public const string ThreeDsName = "3DS";
+
+        public static string Name(RetroPlatform platform)
+        {
+            switch (platform)
+            {
+                case RetroPlatform.GB: return GbName;
+                case RetroPlatform.GBC: return GbcName;
+                case RetroPlatform.NDS: return NdsName;
+                case RetroPlatform.ThreeDS: return ThreeDsName;
+                default: return GbaName;
+            }
+        }
+
+        /// <summary>GB 家族（GB/GBC）共用同一套内存布局和 GB 核心路径。</summary>
+        public static bool IsGbFamily(RetroPlatform platform)
+        {
+            return platform == RetroPlatform.GB || platform == RetroPlatform.GBC;
+        }
+
+        /// <summary>联机线是 GBA SIO 专属能力，GB/GBC/NDS 没有。</summary>
+        public static bool SupportsLink(RetroPlatform platform)
+        {
+            return platform == RetroPlatform.GBA;
+        }
+
+        /// <summary>
+        /// 倒带靠核心 serialize 做检查点。NDS 的状态一次约 6.5 MB，
+        /// 60 秒窗口要存近 1 GB，先不支持（菜单/按键会给出提示）。
+        /// </summary>
+        public static bool SupportsRewind(RetroPlatform platform)
+        {
+            /* NDS 状态 6.5 MB/次；3DS（Citra/Azahar）更大，倒带窗口直接爆炸。 */
+            return platform != RetroPlatform.NDS && platform != RetroPlatform.ThreeDS;
+        }
+
+        public static string RomFilter
+        {
+            get
+            {
+                return "GBA / GB / NDS / 3DS ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app|" +
+                       "GBA ROM|*.gba;*.agb|" +
+                       "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
+                       "NDS ROM|*.nds;*.ids;*.dsi|" +
+                       "3DS ROM|*.3ds;*.cci;*.cxi;*.cia;*.3dsx;*.app|" +
+                       "所有文件|*.*";
+            }
+        }
+
+        public static bool IsKnownRom(string path)
+        {
+            string ext = Extension(path);
+            return ext == ".gba" || ext == ".agb" || ext == ".gb" || ext == ".gbc" || ext == ".sgb"
+                || ext == ".nds" || ext == ".ids" || ext == ".dsi"
+                || ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app";
+        }
+
+        /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
+        public static RetroPlatform Detect(string path)
+        {
+            string ext = Extension(path);
+            if (ext == ".gbc")
+            {
+                return RetroPlatform.GBC;
+            }
+            if (ext == ".gb" || ext == ".sgb")
+            {
+                return SniffGb(path);
+            }
+            if (ext == ".nds" || ext == ".ids" || ext == ".dsi")
+            {
+                return RetroPlatform.NDS;
+            }
+            if (ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app")
+            {
+                return RetroPlatform.ThreeDS;
+            }
+            if (ext == ".gba" || ext == ".agb")
+            {
+                return RetroPlatform.GBA;
+            }
+            return Sniff(path);
+        }
+
+        public static string Extension(string path)
+        {
+            try
+            {
+                return Path.GetExtension(path ?? "").ToLowerInvariant();
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static RetroPlatform Sniff(string path)
+        {
+            try
+            {
+                byte[] head = ReadHead(path);
+                if (head != null && head.Length >= 0x134 && IsGbLogo(head))
+                {
+                    return GbModel(head);
+                }
+                // GBA 卡带头：0x04 起是 ARM 跳转 + 任天堂 logo 的首字节
+                if (head != null && head.Length >= 0x08 && head[4] == 0x24 && head[5] == 0xFF
+                    && head[6] == 0xAE && head[7] == 0x51)
+                {
+                    return RetroPlatform.GBA;
+                }
+            }
+            catch
+            {
+            }
+            return RetroPlatform.GBA;
+        }
+
+        /// <summary>.gb 也可能是 CGB 兼容/专用卡（0x143 = 0x80/0xC0）。</summary>
+        private static RetroPlatform SniffGb(string path)
+        {
+            try
+            {
+                byte[] head = ReadHead(path);
+                if (head != null && head.Length >= 0x134 && IsGbLogo(head))
+                {
+                    return GbModel(head);
+                }
+            }
+            catch
+            {
+            }
+            return RetroPlatform.GB;
+        }
+
+        private static RetroPlatform GbModel(byte[] head)
+        {
+            if (head.Length > 0x143)
+            {
+                byte cgb = head[0x143];
+                if (cgb == 0x80 || cgb == 0xC0)
+                {
+                    return RetroPlatform.GBC;
+                }
+            }
+            return RetroPlatform.GB;
+        }
+
+        private static byte[] ReadHead(string path)
+        {
+            using (FileStream fs = File.OpenRead(path))
+            {
+                byte[] head = new byte[0x150];
+                int n = fs.Read(head, 0, head.Length);
+                if (n == head.Length)
+                {
+                    return head;
+                }
+                byte[] trimmed = new byte[n];
+                Array.Copy(head, trimmed, n);
+                return trimmed;
+            }
+        }
+
+        private static bool IsGbLogo(byte[] b)
+        {
+            byte[] logo = new byte[]
+            {
+                0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73, 0x00, 0x83,
+                0x00, 0x0C, 0x00, 0x0D, 0x00, 0x08, 0x11, 0x1F, 0x88, 0x89, 0x00, 0x0E,
+                0xDC, 0xCC, 0x6E, 0xE6, 0xDD, 0xDD, 0xD9, 0x99, 0xBB, 0xBB, 0x67, 0x63,
+                0x6E, 0x0E, 0xEC, 0xCC, 0xDD, 0xDC, 0x99, 0x9F, 0xBB, 0xB9, 0x33, 0x3E
+            };
+            for (int i = 0; i < logo.Length; i++)
+            {
+                if (b[0x104 + i] != logo[i])
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 内存区名字。地址来自核心通过 SET_MEMORY_MAPS 发来的 descriptor.start，
+        /// 两个平台的地址空间不同，不能共用一张表。
+        /// </summary>
+        public static string RegionName(RetroPlatform platform, uint addr)
+        {
+            if (IsGbFamily(platform))
+            {
+                switch (addr)
+                {
+                    case 0x0000: return "ROM0";
+                    case 0x4000: return "ROM1";
+                    case 0x8000: return "VRAM";
+                    case 0xA000: return "SRAM";
+                    case 0xC000: return "WRAM0";
+                    case 0xD000: return "WRAM1";
+                    case 0xFE00: return "OAM";
+                    case 0xFF00: return "IO";
+                    case 0xFF80: return "HRAM";
+                    case 0xFFFF: return "IE";
+                    default:
+                        if (addr >= 0x10000 && addr < 0x12000)
+                        {
+                            return "WRAM2-7";
+                        }
+                        return string.Format("0x{0:X4}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.NDS)
+            {
+                switch (addr)
+                {
+                    case 0x01000000: return "ITCM";
+                    case 0x02000000: return "MainRAM";
+                    case 0x03000000: return "SharedWRAM";
+                    case 0x04000000: return "IO";
+                    case 0x05000000: return "PALETTE";
+                    case 0x06000000: return "VRAM";
+                    case 0x07000000: return "OAM";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            switch (addr)
+            {
+                case 0x02000000: return "EWRAM";
+                case 0x03000000: return "IWRAM";
+                case 0x05000000: return "PALETTE";
+                case 0x06000000: return "VRAM";
+                case 0x07000000: return "OAM";
+                default: return string.Format("0x{0:X8}", addr);
+            }
+        }
+    }
+}
