@@ -1,0 +1,344 @@
+﻿# RetroTool 交接文档（索引）
+
+> **项目状态：继续开发（2026-11-26）**
+> 2026-10-31 的归档包仍保留；**GB/GBC、NDS 第一版已接入，联机按用户要求暂停**。
+> 新会话先读本文件顶部“2026-11-26 会话交接” → `handover\0-项目总目标.md` → 自己负责的那一层；
+> 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
+
+更新：2026-11-27 19:xx（菜单/设置窗口重整：去掉视图菜单、文件加 ROM 操作/历史/重载、设置改左侧图标导航 + 新增 3DS 页）
+
+> **本轮（2026-11-27 凌晨，已完成）**：NDS 的“屏幕呈现 → 自由布局”改成**双窗口**（上屏主窗口 + 下屏独立窗口，
+> 可放第二块/触摸屏），并把同一套逻辑**应用到 3DS**；修掉标题栏遮挡、上屏黑边、下屏边框细一圈、水平偏移、
+> 两窗口同时绘制同一 Bitmap 崩溃等真 bug；补了**下屏焦点时按键转发**与**两个窗口算同一程序的失焦策略**。
+> 3DS 用 Citra 已安装的 NCCH（.app→.cxi）**真机验收**：400×480、双窗口比例按真机（下屏 4:3 比上屏窄、居中）、
+> 60fps、触摸正确；**红蓝 3D（anaglyph）实测可用**，频闪眼镜不支持。
+> 详见 [双屏与3DS-20261127-handoff.md](handover/双屏与3DS-20261127-handoff.md)。
+>
+> **下一步：PSP（PPSSPP libretro）**，计划与验收清单见同一份交接文档 §5。
+>
+> **上一轮（深夜）**：用户真机试苍月报了三件事 —— ① 游戏内存档下次没了；② 存了即时存档、插上晓月再读档会崩；
+> ③ 想要“载入 NDS 时可选插不插 GBA 卡”。
+> 结论：①的根因是**前端把中文存档路径按 GBK 传给 melonDS，核心 fopen 静默失败**（GBA/GB 是前端自己写盘所以没事），
+> 已改成 UTF-8，中文目录实测能写出 8192 B 的 `.sav`；②是 melonDS 状态里带卡带配置，现已记录每张即时存档的
+> Slot-2 配置、不一致就拒绝读档（不做进程内重建核心，实测 melonDS 会 0x80000003 死进程）；③已做成载入时询问框。
+> ④ 用户又反馈“NDS 玩起来像实机的 95%”，实测是**前端排帧丢了 21% 画面 + 每秒 ~8 次 31ms 帧间隔**（核心一直 59.8 fps），
+> 已改成每帧回调重绘 + 高精度可等待定时器排帧，重绘 59.8 帧/秒、最长帧间隔 17.3ms。
+> 详见 [NDS存档与Slot2-20261126-handoff.md](handover/NDS存档与Slot2-20261126-handoff.md)、
+> [NDS排帧卡顿-20261126-handoff.md](handover/NDS排帧卡顿-20261126-handoff.md)。
+> ⑤ 排帧修完用户又听到 GBA 开机动画/苍月片头“轻度毛爆”：查到的**可测回归**是启动音频欠载 40→80ms
+> （补零=断口），已把开机预填盖住整条 waveOut 缓冲链（GBA 964→0），并把 melonDS 音频插值改成 Cubic / 16-bit；
+> 但新旧构建的 loopback 录音毛刺指标完全一致，**用户听到的“片头毛爆”还没客观复现**，需要按
+> [NDS音频毛爆-20261126-handoff.md](handover/NDS音频毛爆-20261126-handoff.md) §4 抓一次 clicks/日志。
+
+## 2026-11-26 会话交接（最新，新会话先读这一节）
+
+> **结论**：GB/GBC 第一版完成并用真实 ROM 验收；开机画面做成开关，GB/GBC 的 BIOS 由用户自备
+> （放置说明见 [BIOS放置说明.md](handover/BIOS放置说明.md)）；打开 ROM 的爆音已修掉通用场景，
+> 个别宝可梦 ROM 的 APU 阶跃按用户决定**冻结不修**；**GB 机型 / DMG 调色板已做成 UI**
+> （54 个 mGBA 预设 + SGB 边框），并修掉“核心选项值必须 UTF-8”的坑；GB/GBC/GBA 各跑通
+> 113 项存档/倒带回归与 MBC 矩阵长测（GB 另跑 5 分钟浸泡）。
+> **设置改版**：总设置 + 17 个机种选项卡，运行 ROM 时只放开当前机种。
+> **NDS 已接入**（melonDS 第二个核心）：双屏 256×384、触摸、即时存档；**分离式窗口（真机间距 + 转轴）**、
+> **窗口解锁（自由拖动/缩放）**、**Slot-2 GBA 卡联动（苍月+晓月已识别）**；倒带禁用。
+> **爆音修复**：GB 的 5ms 平滑按机种门控（GBA/NDS 关闭），GB 侧再收紧到“开局 4 秒 + 真静音≥20ms”，
+> 输出改用核心原生采样率 32768；GBA/NDS 已确认正常，**GB 最新听感待用户确认**。
+> 联机按用户要求暂停，停在 [3.1.1.2 §3.14](handover/3.1.1.2-联机-锁步移植.md)。
+> 详细会话记录：上午 [GB-GBC-handoff-20261126.md](handover/GB-GBC-handoff-20261126.md)；
+> 晚间 [NDS与设置-20261126-handoff.md](handover/NDS与设置-20261126-handoff.md)（设置选项卡/NDS/窗口/联动/崩溃+爆音）；
+> 深夜 [NDS存档与Slot2-20261126-handoff.md](handover/NDS存档与Slot2-20261126-handoff.md)（电池存档根因/关窗补写/Slot-2 询问/状态卡带校验）。
+
+### 1. 本轮完成
+
+| 项 | 状态 | 证据/位置 |
+|---|---|---|
+| GB/GBC 加载/运行/声音 | ✅ | 7 个宝可梦 + Wario Land 1/3 等；[3.2](handover/3.2-其他机种.md) |
+| 存档 / RTC | ✅ | `saves\Native\{GB,GBC}\`，`.sav` + `.rtc`(48B)，RTC 跨运行前进 26s |
+| 即时存档能力 | ✅ | 核心 serialize：GB/GBC 202,816 B、GBA 462,912 B |
+| 平台识别/标题/窗口 | ✅ | `[GB]/[GBC]/[GBA]`；窗口按 core av（160:144 / 240:160） |
+| GB 机型固定 | ✅ | GB=DMG、GBC=CGB（不用 Autodetect，避免 SGB 256×224 边框） |
+| 联机菜单 | ✅ GB 置灰 | `link_menu=False` |
+| 开机画面开关 | ✅ | 设置→开机画面；`bootanim=On/Off` → `mgba_skip_bios` |
+| 爆音（通用） | ✅ | 设备常开 + 信号触发淡入 + 5ms 阶跃平滑；打开后 300ms 峰值 0 |
+| BIOS 校验/安装工具 | ✅ | `tools\check-bios.ps1` |
+| **GB 机型 / DMG 调色板** | ✅ | 设置→系统设置→“GB/C”选项卡；54 预设 + SGB 边框；`settings.txt` 的 `gbmodel/gbpal/sgbborders`；证据 [3.2 §3.2](handover/3.2-其他机种.md) |
+| **设置改版：总设置 + 机种选项卡** | ✅ | 18 个页签（总设置 + 17 机种）；运行 ROM 只放开当前机种，未载入全可调；`SettingsTabsTest.exe` 38 项全过；见 [1-前端 §4.4](handover/1-前端与框架.md) |
+| **长测（存档/倒带/MBC）** | ✅ | GB/GBC/GBA 各 113/113；MBC 10 种矩阵；宝可梦银 RTC 三轮 +10s/轮；[3.2 §3.3](handover/3.2-其他机种.md) |
+| **NDS 接入（melonDS）** | ✅ | `.nds` 识别、双屏 256×384、默认直接进游戏、触摸（点画面进过场）、即时存档 6,526,677 B；倒带禁用；[3.3-NDS](handover/3.3-NDS.md) |
+| **NDS 分离式窗口 + 窗口解锁** | ✅ | 双屏按真机间距分开画 + 转轴（24/256）；`windowfree=On` 后拖画面移动、自由缩放、不再自动调整；`WM_NCHITTEST` 实测 Off→1 / On→2 |
+| **NDS Slot-2 GBA 联动** | ✅ | 苍月+晓月：核心日志 `GBA game code: A2CJ`、`GBA ROM CRC32: BF6AB339`、`.srm` 在 NDS 存档目录；游戏内奖励待玩到商店确认 |
+| **NDS 电池存档修复** | ✅ | 根因：`StringToHGlobalAnsi` 把中文存档路径按 GBK 传给 melonDS，fopen 静默失败；改 UTF-8 后中文目录实测写出 `.sav` 8192 B（修复前 0 B）；关窗时补跑 3.2 秒帧，急关也不丢最后一次写入；见 [NDS存档与Slot2](handover/NDS存档与Slot2-20261126-handoff.md) |
+| **3DS 双屏 + 3D 显示** | ✅（已用马车7汉化版验收） | 自由布局=双窗口对 3DS 同样生效（上屏 400×240 / 下屏 320×240 居中，共用 `ScreenGeometry`）；视图菜单新增 **3D 显示（3DS）**：关/红蓝/左右并排/交错/反向交错 + 强度 100%/60%，写 `threed`/`threedfactor` → 核心 `citra_render_3d`/`citra_factor_3d`（重载生效）；`ScreenGeometryTest.exe` 18 项全过 |
+| **NDS 自由布局 = 双窗口** | ✅ | 设置 → NDS → 屏幕呈现 → **自由布局**（不再是单独复选框）：上屏主窗口、下屏独立顶层窗口，**按画面区同尺寸/水平对齐/贴上屏正下方**（上屏 4:3 无黑边）；视图菜单**下屏无边框**（`ndsbottomchromeless`，Ctrl+拖动移动）/ **下屏全屏**（仅副屏）；鼠标点下屏=触摸；`NdsDualTest.exe` 32 项全过、`NdsInputTest.exe` 13 项全过（变形触摸/焦点按键/失焦音量）；截图 `_scratch\\nds-dual-main.png`、`nds-dual-bottom.png` |
+| **NDS 画面自由布局** | ✅ | 设置 → NDS → 屏幕呈现 → 自由布局：两屏各自拖动/拖右下角缩放（解锁比例）、点一下下屏仍是触摸、拖动结束写 `ndsview=Free` + `ndsfreetop/ndsfreebottom`；`NdsLayoutTest.exe` 8 项全过；截图 `_scratch\\nds-free-layout.png` |
+| **NDS 排帧/卡顿修复** | ✅ | 核心 59.8 fps 没变，但修前窗口只重绘 47 帧/秒、每秒 8~14 次 31ms 帧间隔；改成 `FrameDone` 每帧 `PostMessage` 重绘 + `FrameClock` 高精度定时器排帧后：重绘 59.8 fps、最长间隔 17.3ms、0 次 >25ms；GBA/GB 同样受益；证据 `_scratch\\nds-pacing-20261126.txt` |
+| **音频启动欠载 + NDS 插值** | ✅/待听感 | 排帧让启动补零 40→80ms（GBA 964 / NDS 2612）；预填盖满缓冲链后 GBA=0、NDS 只剩静音段 1962（`clicks=0`）；98.5 秒核心 PCM（含片头 19–75s）回放层 `clicks/dropped=0`，有声段仅 1 处正常切换断流；默认 `Cubic`+`16-bit`，设置里可改 None/Cosine/Cubic；**是否压住“毛”要用户耳朵定**，见 [handoff](handover/NDS音频毛爆-20261126-handoff.md) |
+| **NDS 载入时问 Slot-2** | ✅ | 弹窗 [选择…/不插卡/插卡并启动/以后不再询问/取消]；`settings.ndsgbaask` 默认 On，可在 NDS 页改回；`Slot2PromptProbe.exe` 实测 PROMPT=ok / CLICKED=插卡并启动 |
+| **即时存档的 Slot-2 校验** | ✅ | 状态格式升 v4，每槽位记当时的 GBA 卡；配置不一致拒绝读档并给出改回来的步骤（原来直接崩） |
+| **GB 5 分钟浸泡** | ✅ | 工作集 53~66 MB 稳定、句柄 425~433、干净退出、`.sav` 8192 B；`_scratch\gb-soak\gb5min.csv` |
+| **修“空窗口打开 ROM 直接消失”** | ✅ | 根因：没载入游戏时 `SaveSram → GetSaveRamSize → retro_get_memory_size` 在 mGBA 里空指针（0xC0000005，WER 报 mgba_libretro.dll）；已加 `_loaded` / `HasGame` 守卫；5 条加载路径全过（`CrossCoreTest.exe`） |
+| **修 GBA/GB 爆音** | ✅ | ① GB 的 5ms 平滑被套到 GBA（2.5s 227 次 ramp）→ 按平台门控 + 原生采样率 32768；② GB 自己整局都在平滑（20s 1232 次 ramp/36 次淡入）→ 收紧到“开局 4 秒 + 真静音≥20ms”；修后 GBA `ramps=0`、GB `ramps=1`（Pokemon Silver 4）、录音单样本尖峰 0；[1-前端 §4.0.1](handover/1-前端与框架.md) |
+| 联机 | ⏸ 暂停 | §3.14：`XFER_X2=0` 后街霸能到 “Please wait”，1613 拍仍断 |
+
+### 2. 当前资产 / 回滚点
+
+| 项 | 值 |
+|---|---|
+| 前端 | `RetroTool.exe` = **299,008 B** @2026-11-26 22:0x（每次 `build.ps1` 的 SHA 会因 PE 时间戳变化，别拿哈希比对，认大小+时间，含 NDS 存档路径 UTF-8 修复 + 关窗补写 + Slot-2 载入询问 + 状态 v4 卡带校验 + 每帧重绘/高精度排帧；上一版 294,400 B `DADD7555…`） |
+| 核心 | `cores\mgba_libretro.dll` = 3,004,545 B，`472DCAC2…`（GB/GBC/GBA）；**本次没改 mGBA** |
+| NDS 核心 | `cores\melonDS_libretro.dll` = **3,726,336 B**，SHA-256 `E173CF78…`（melonDS 0.9.3，buildbot 2026-11-25；zip `AD9EBD26…`） |
+| NDS BIOS | `system\bios7.bin` 16,388 / `bios9.bin` 32,768 / `firmware.bin` 262,144（用户 dump；缺了用 FreeBIOS） |
+| 核心备份 | `cores\mgba_libretro_gbrtc_20261126_1821.dll`；源码 `C:\dev\_backup-gbrtc-20261126_1825\` |
+| 前端备份 | `C:\dev\_backup-nds-pacing-20261126_2152\`（**排帧修复后**：exe + `src\*.cs`）、`C:\dev\_backup-nds-save-20261126_2123\`（**存档修复前**：旧 exe + `src\*.cs` + 测试源）、`C:\dev\_backup-nds-20261126_2005\`（NDS 接入后）、`_backup-menutabs-20261126_1946\`（设置改版前）、`_backup-gbpal-20261126_1923\`（调色板前）；NDS 之前的 exe 在 `_scratch\\RetroTool_before_nds.exe` |
+| 配置 | `linkmode=Off`、`bootanim=On`、`gbmodel=Auto`、`gbpal=Grayscale`、`sgbborders=On`、`ndslayout=Top/Bottom`、`ndstouch=Touch`、`ndsboot=On`、`ndsview=Split`（可选 Free）、`ndsfreetop/ndsfreebottom`（自由布局矩形）、`ndsdual=Off`（可选 On，下屏独立窗口）、`ndsbottom=`（下屏窗口位置）、`ndsgba=`（上次用的 GBA 卡）、`ndsgbaask=On`（载入 NDS 时问要不要插卡）、`ndsinterp=Cubic`（NDS 音频插值）、`windowfree=Off` |
+| 文档 | [3.3-NDS](handover/3.3-NDS.md)（新）、[3.2](handover/3.2-其他机种.md)（§3.2/§3.3）、[1-前端 §4.4/§4.5](handover/1-前端与框架.md)、[BIOS放置说明](handover/BIOS放置说明.md) |
+| 测试脚本 | `NdsSpeedTest.exe`（真实 MainForm 的帧率/排帧/音频实测，`--secs N`）、`NdsSaveFlowTest.exe`（真实 MainForm 里跑 NDS 存档落盘，`--name/--nostate/--wait`）、`Slot2PromptProbe.exe`（起真 exe 验证 Slot-2 询问框）、`_scratch\nds-save-verify.ps1`（中文/英文目录 + 急关窗三组对照）、`CrossCoreTest.exe`（启动路径/菜单路径/跨核心加载矩阵，5 条）、`_scratch\gbpal-test.ps1`（调色板/机型）、`_scratch\gb-ui-click.ps1`（驱动设置对话框）、`_scratch\gb-mbc-smoke.ps1`（MBC 矩阵）、`_scratch\gb-long.ps1`（长测）、`_scratch\gb-soak.ps1`（浸泡）、`_scratch\nds-touch-test.ps1`（NDS 触摸）、`SettingsTabsTest.exe`、`StateFileTest.exe` |
+
+### 3. 已知限制（诚实清单）
+
+- **宝可梦金/银/水晶**：打开后 +0.2s/+0.5s 的 GB APU DAC 上电 DC 阶跃（0.16 满幅）。
+  前端已压到 0.04（金/银）；水晶 +0.5s 音乐中仍有一次 0.16。
+  **2026-11-26 用户决定：不修**（改核心怕引入新问题），记录为已知限制。
+- GB/GBC 开机画面需要自备 BIOS（CRC 必须过 mGBA 白名单）；没有时核心自动跳过。
+- GB 调色板只影响“非彩色”的 GB 卡（GBC 卡用游戏自带调色板）；**GBC 色彩校正**没有对应
+  libretro 选项，未做；单卡带 override（`gb.override.<crc>`）未暴露。
+- SGB 现在可手动选机型 + 开关边框（256×224），但没有 `sgb_bios.bin` 时只是渲染外壳，
+  **SGB 增强/音源未验证**。
+- 商业 ROM 长测只做到“存档画面/RTC/电池存档大小”；**游戏内存档菜单多圈、通关**仍未自动化。
+- **NDS**：电池存档**落盘已修好**（根因是中文路径按 GBK 传给核心，fopen 静默失败；现改为 UTF-8，中文目录实测 8192 B），
+  但“游戏内存档→关窗→再开→续关”这一圈还要用户用手上 ROM 再确认；Slot-2 只验证到
+  “核心真的挂上 GBA 卡”（日志/CRC/.srm 路径），苍月的游戏内奖励要玩到商店才能确认；Slot-2 是全局设置、
+  不是按游戏记忆，GBA 卡 .srm 还没做回读验证；分离式间距固定 24/256；窗口解锁后的位置/大小不跨启动保存；
+  触摸只有鼠标、
+  没有真实触摸屏/麦克风/合盖/换屏/无线联机/金手指；DSi 模式无 BIOS 未验；倒带禁用（状态 6.5 MB/次）；
+  melonDS 会改写 system\firmware.bin（留 .bak）。
+- 换 ROM 的音频设备复用、RTC 落盘、平台分派只在本机验证，没有多设备/多分辨率回归。
+- **排帧**：已改成墙钟 16.7ms + 高精度定时器，但没对齐 VRR/显示器刷新；4K/多开/低配还没长测。
+  “像不像实机”的最终手感要用户再试一轮（硬指标是重绘 59.8 fps、最长帧间隔 17.3ms）。
+
+### 4. 下一步（按优先级）
+
+0. **PSP 模拟**（用户 2026-11-27 指定）：接 PPSSPP libretro，扩展名 .iso/.cso/.chd/.pbp、单屏 480×272、
+   摇杆输入、存档/即时存档、性能验收；详细清单见 [双屏与3DS-20261127-handoff.md](handover/双屏与3DS-20261127-handoff.md) §5。
+
+0b. **3DS 扩展**（用户 2026-11-27 指定，排在 PSP 后；详见同一份 handoff §6）：
+   ① CIA→CCI 转换工具集成进前端；✅ 已完成（工具菜单“3DS：CIA 转 CCI…”，638 MB/3.4 s，`CiaConvertTest` 全过）
+   ② 真机用户模拟（Mii 编辑器/导入、地区/偏好/时长，供擦肩使用；Mii 数据库 CFL_DB.dat 已有样本）；
+   ③ 擦肩模拟（虚拟用户注入 CEC、.rtsp 文件交换擦肩，真实网络擦肩留接口）；
+   ④ 外设接入：✅ 第一阶段完成——6 轴（传感器接口 + 鼠标模拟倾斜）、模拟摇杆、麦克风模拟源（关/底噪/噪声）、摄像头图片+MPO 3D 照片；真实麦克风/摄像头采集待做。`PeripheralTest` 27 项全过。
+
+1. **苍月的游戏内奖励**：走到商店确认插晓月后确实出现联动奖励（目前只验到“卡挂上了”）；Slot-2 改按游戏记忆、GBA 卡 `.srm` 回读；
+2. **NDS 游戏内存档多圈**：苍月（或存档菜单明确的 NDS 游戏）跑“存档→关窗→再开→续关”，确认 `.sav` 回读（写盘链路 2026-11-26 已修）；
+3. 用户 dump 好 BIOS 后：`tools\check-bios.ps1 -Path <dump> -Install`，再验证 GB/GBC/SGB 开机画面；
+4. 真实 GB/GBC 游戏内存档菜单多圈（存档→续关→再存档），以及不同 MBC 的电池存档回读；
+5. 接新机种前先把 [3-机种与插件](handover/3-机种与插件.md) §2 的能力表做成数据；GBC 色彩校正要先给核心加选项；
+6. 排帧：把 16.7ms 墙钟对齐到显示器刷新（VRR/高刷），再做 4K/多开/低配帧时间记录；
+7. 继续联机：从 3.1.1.2 §3.14 的“数据阶段 host/join 不对称”接着做。
+
+### 5. 本轮踩过的坑（给下一次）
+
+- **别用听感判断爆音**：用 `_scratch\audio-monitor.exe`（系统回放连续录 + 5ms 峰值 + 墙钟）；
+  数字流里的“单样本阶跃”才是爆音，音乐起音不是。
+- **`Start-Process -ArgumentList @($path)` 不会自动加引号**：路径含 `&`/空格时必须自己包 `""`。
+- **PowerShell 5.1 读 UTF-8 无 BOM 的中文脚本会乱码**：新脚本一律写成 UTF-8 with BOM。
+- **mGBA 只认官方 BIOS 的 CRC32**：网上找的 boot rom 放进去会被静默跳过。
+- **libretro 核心选项值必须 UTF-8**：`Marshal.StringToHGlobalAnsi` 走系统 ANSI（936/GBK），
+  调色板名里的 `↑↓←→` 就对不上核心的 UTF-8 字符串，核心**静默忽略**（不报错、画面不变）。
+  已改成 UTF-8；排查这类“选项设了没反应”先看编码。
+- **不抢焦点驱动 GUI**：PostMessage 发 F1/WM_KEYDOWN 能开设置；改 ComboBox 要
+  `CB_SETCURSEL` + `WM_COMMAND(CBN_SELCHANGE)`，点按钮用 `BM_CLICK`；
+  截图用 `PrintWindow` 前必须先 `SetProcessDPIAware()`，否则 300% DPI 下只截到 1/3 窗口。
+
+- **音频的“启发式”必须按机种门控**：GB 的 5ms 阶跃平滑/静音重淡入对 GBA 是灾难（每个音头都触发，
+  2.5 秒 227 次），用 AudioPlayer.GapHeuristics 只对 GB/GBC 打开；新机种先关掉再单独验证。
+- **采样率别盲目固定 48k**：GBA/GB/melonDS 核心都是 32768，线性重采样会额外失真；默认先用原生率，
+  RETROTOOL_AUDIO_RATE_MODE=fixed 回退。音频统计用 RETROTOOL_AUDIO_STATS=1（关闭时写 
+otes\audio-stats.txt）。
+- **空载时不能问核心要内存/存档**：
+etro_get_memory_size(SAVE_RAM) 在 mGBA 没 
+etro_load_game 时是空指针，
+  会 0xC0000005；用户看到的就是“打开 exe → 菜单载入 ROM → 窗口消失”。修法：LibretroCore.GetMemoryData/GetMemorySize
+  在 !_loaded 时直接返回空/0，SaveSram 再按 HasGame 早期返回。复现/回归用 CrossCoreTest.exe - <rom>。
+- **melonDS 的 Slot-2 子系统 type 是 1，不是数组下标**：源码 `SLOT_1_2_BOOT = 1`，传 0 会“返回成功但不插卡”；
+  确认方法：核心 stdout 里要有 `GBA game code` / `GBA ROM CRC32` / `GBA save file`。
+- **窗口解锁的拖动靠 `WM_NCHITTEST` 返回 `HTCAPTION`**：菜单区和边缘缩放热区要排除；
+  探测方法：给窗口发 `WM_NCHITTEST`（客户区中心），Off 应得 1、On 应得 2。
+- **分离式窗口是前端切帧**：核心仍给 256×384；触摸坐标必须按“下屏实际矩形”反算回帧坐标，
+  否则切布局/分离式后点击会偏。
+
+## 项目总目标（每个分项文件顶部都有一份）
+
+RetroTool = **像真机一样的** GBA（后续多机种）模拟器 + 方便游玩/TAS/改 ROM 的工具。
+验收以真机/参考实现（mGBA）为基准；**游戏只是验收用例，不是开发手段**——先用测试 ROM + 日志把真值定下来。
+完整版见 **[handover\0-项目总目标.md](handover/0-项目总目标.md)**（含交接规则、验收哲学、用户偏好、目录速查）。
+
+## 交接文档规则（摘要，全文在每份文件顶部）
+
+1. 顶部 = 项目总目标 → 上级/范围/同级摘要/跨项信息；
+2. 只写本层，细节下沉，不重复子分项；
+3. 结论必须带可检验证据（测试 ROM / 日志 / 字节数 / 时间）；
+4. 改完更新本层，跨层才动上层；
+5. 文件名带层级编号，越深越具体、越容易过期；
+6. 过期内容删掉或标废弃，历史进 `_scratch\HANDOFF-archive-*.md`。
+
+## 文档地图
+
+| 层级 | 文件 | 内容 |
+|---|---|---|
+| **L0** | [0-项目总目标.md](handover/0-项目总目标.md) | 项目是什么、总目标、验收哲学、用户偏好、分项地图、规则全文 |
+| L1 | [1-前端与框架.md](handover/1-前端与框架.md) | WinForms 外壳、libretro 加载、窗口/音频/设置、构建与回归 |
+| L1 | [2-扩展功能.md](handover/2-扩展功能.md) | 存读档、变速/逐帧/倒带、内存修改；ROM 魔改入口（跨机种通用，做不到就灰掉） |
+| L2 | [2.1-ROM魔改工作台.md](handover/2.1-ROM魔改工作台.md) | 点像素取图块/精灵/文本/贴图 → 预览替换 → 临时 ROM + 10 版回滚 → 导出（规划） |
+| L1 | [3-机种与插件.md](handover/3-机种与插件.md) | 机种能力契约、插件化设想、平台列表 |
+| L2 | [3.1-GBA核心.md](handover/3.1-GBA核心.md) | mGBA fork、构建部署、libretro 改造、BIOS、SIO 现状、诊断日志 |
+| L2 | [3.2-其他机种.md](handover/3.2-其他机种.md) | GB/GBC 第一版：平台分派、存档/RTC、窗口、BIOS、已知限制 |
+| L2 | [3.3-NDS.md](handover/3.3-NDS.md) | NDS（melonDS）：双屏、触摸、分离式+转轴、窗口解锁、Slot-2 GBA、存档/状态、边界 |
+| L3 | [3.1.1-GBA-联机.md](handover/3.1.1-GBA-联机.md) | 联机协议层：SIO 语义、MULTI 流程、1~4 人、热插拔 |
+| L3 | [3.1.2-GBA-单卡下载.md](handover/3.1.2-GBA-单卡下载.md) | multiboot 协议、BIOS 反汇编、测试 ROM、`.bss` 坑 |
+| **L4** | [3.1.1.1-联机-本机与局域网.md](handover/3.1.1.1-联机-本机与局域网.md) | 旧 netlink 引擎：TCP 传输层、帧锁步 vs 传输锁步、失败数据 |
+| **L4** | [3.1.1.2-联机-锁步移植.md](handover/3.1.1.2-联机-锁步移植.md) | **联机主战场（暂停中）**：mGBA `GBASIOLockstep` 跨进程移植、§3.14 街霸现状 |
+| **L4** | [3.1.1.3-联机-自动化测试.md](handover/3.1.1.3-联机-自动化测试.md) | **测试脚本**：画面指纹识别、马车/街霸按键路径、判定标准、踩坑清单 |
+| 指南 | [BIOS放置说明.md](handover/BIOS放置说明.md) | GB/GBC/SGB 开机画面 BIOS 放哪、叫什么、CRC 校验、开机画面开关 |
+| 会话 | [GB-GBC-handoff-20261126.md](handover/GB-GBC-handoff-20261126.md) | 2026-11-26 上午：GB/GBC 接入、开机画面、音频排查、资产与限制 |
+| 会话 | [NDS与设置-20261126-handoff.md](handover/NDS与设置-20261126-handoff.md) | 2026-11-26 晚间：设置选项卡、NDS 接入、分离式窗口/解锁、Slot-2、崩溃与爆音修复 |
+| 会话 | [NDS存档与Slot2-20261126-handoff.md](handover/NDS存档与Slot2-20261126-handoff.md) | 2026-11-26 深夜：NDS 电池存档根因（GBK 路径）+ 关窗补写、载入时问 Slot-2、即时存档卡带校验 |
+| 会话 | [NDS排帧卡顿-20261126-handoff.md](handover/NDS排帧卡顿-20261126-handoff.md) | 2026-11-26 深夜：手感“95%”实测 = 掉 21% 画面 + 31ms 帧间隔；每帧重绘 + 高精度排帧 |
+| 会话 | [NDS音频毛爆-20261126-handoff.md](handover/NDS音频毛爆-20261126-handoff.md) | 2026-11-26 深夜：音频启动欠载回归修复、melonDS 插值、毛爆 A/B 数据与抓取方法 |
+| 会话 | [3DS接入-20261126-handoff.md](handover/3DS接入-20261126-handoff.md) | 3DS 第 1 阶段：OpenGL 硬件渲染宿主、机种接线、Azahar 核心 + sysdata；待真 ROM 验收 |
+| 会话 | [GBA联机handoff.md](handover/GBA联机handoff.md) | 2026-11-02 联机移植全过程总结（历史） |
+
+## 阅读顺序
+
+1. `0-项目总目标.md`；
+2. 你负责的那一层（例如继续联机 → `3.1.1.1`，它顶部写着上级 3.1.1 / 3.1 / 3 的摘要）；
+3. 需要背景再往上翻，不要从最深层开始读。
+
+## 联机历史焦点（2026-11-02 20:45，现已暂停）
+
+> 本节是联机工作的历史记录；**联机已按用户要求暂停**（2026-11-26），
+> 最新状态与下一步见顶部“2026-11-26 会话交接”和 [3.1.1.2 §3.13/§3.14](handover/3.1.1.2-联机-锁步移植.md)。
+
+**已完成：mGBA 独立版锁步驱动跨进程移植（本机 2 人真实游戏通过）。**
+新增核心引擎 `lockstepipc.c`：把 mGBA `GBASIOLockstep` 的相位机
+（IDLE/STARTING/STARTED/FINISHING/FINISHED、`attachedMulti/attachedNormal` 裁决、
+`addCycles/useCycles`）放进命名共享内存 + 命名事件，每个 RetroTool 进程一个节点，
+从而在“每窗口一个进程”的架构下得到 mGBA 单进程多核锁步的等价行为。
+
+- **本机（共享内存）**：马里奥赛车双卡 2P 已通过——两边出现 P1/P2、进入
+  GAME SELECT（1P 红 / 2P 绿显示 WAIT），`linktest` 双绿；驱动只挂
+  MULTI + NORMAL，不挂 JOYBUS/RCNT（与 mGBA 一致）。
+- **局域网（TCP 桥）**：同一引擎带 TCP 镜像层，链路测试双绿、两边逐帧对齐；
+  真实游戏（马车）能同步到同一画面，但还停在“连接联机线”页，P1/P2 未出现。
+  下一步见 [3.1.1.2](handover/3.1.1.2-联机-锁步移植.md)。
+
+**当前状态（2026-11-12 22:10，第七轮：街霸握手跑通结构性一步）**：
+
+> **新会话从这里开始**：先读 [3.1.1.2 §3.12](handover/3.1.1.2-联机-锁步移植.md)（街霸全过程+根因）
+> 和 [3.1.1.3](handover/3.1.1.3-联机-自动化测试.md)（测试脚本），再看下面“下一步计划”。
+
+- **本轮最大进展：找到并修掉街霸握手卡死的根因**（§3.12.9）
+  - 根因：锁步引擎在 STARTING/STARTED 把 `SIOMULTI0-3` 清成 `0xFFFF`，而 guest 在 FINISHED
+    之前就读这 4 个寄存器 → 永远读到空数据 → 判“没对端”；
+  - 修法：母机 STARTING 预载完**立刻**写进 `SIOMULTI`；子机 STARTED 不再清 `FFFF`，直接暴露共享值；
+  - 效果：host 的 `SIOMLT_SEND` 从恒 `FEFE` 变成 **`FEFE 3402 CBF9 0000 0001 0002 0001 → 3403 CBF8 → …`**
+    （与 mGBA 同构）；`starts` 15 → **60~210**；两边稳定 `am=2 self=2 peer=2`；
+  - 仍差：约 60 拍后停住、画面黑屏（没进 VS/选人）。
+- **mGBA 对照值已拿到**（本地基准）：`_scratch\mgba-groundtruth\mgba-sf-handshake.log`（12.6 MB，
+  DEBUG 级）+ `gba-charselect-1p/2p.png`、`gba-vsmenu.png`。mGBA 的正确答案：
+  node0 `FEFE 3427 CBD4 0000 0001 0002 0001`（34xx 递增 / CBDx 递减），node1 `3421 CBDA …`。
+- **测试脚本**（先读 [3.1.1.3](handover/3.1.1.3-联机-自动化测试.md)）：
+  `tools\gba-link-test.ps1 -Game mk|sf -Runs N`；模板库 `tools\templates\{mk,sf}`；马车 20~23s/轮、街霸 20~21s/轮。
+- **街霸要这样跑**（必须带栅栏，否则进不了 MULTI）：
+  ```powershell
+  $env:RETROTOOL_LS_MODE_BARRIER_MS='120'
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\gba-link-test.ps1 -Game sf -Runs 3 -Atomic 1
+  ```
+- **当前核心 `cores\mgba_libretro.dll`** = 3,003,423 B，SHA-256
+  `4FEEB2B57C5406832F602738C939BB4831712EF9BE4ECEAAFF03DB3D8C7A8226`
+  （含：心跳修复 + 原子切换[默认关] + 帧锁[默认关] + JOYBUS dummy + SIOTAP 读写抓包 + **SIOMULTI 发布修复**）；
+  同版备份 `cores\mgba_libretro_siofix_20261112_2207.dll`；源码备份 `C:\dev\_backup-siofix-20261112_2207\`；
+  上一版 `cores\mgba_libretro_tap3_20261112_2200.dll`（`35E0DFAE…`，无此修复）。
+- **修掉会话 30 秒假死**（第二轮）：旧看门狗把“活着但没碰 SIO 的对端”当死节点清掉
+  （标题页 36 秒 `att 2→1→0` 断线）。现在 `GBASILFrame` 每帧戳 `lastSeen`；
+  标题页停留 2 分钟 `att=2`，准备页不按键存活 90 秒以上（旧核心 36 秒就死）。
+- **原子模式切换**（第二轮，默认关）：`sio.c::_switchMode` 前 `modeSwitchHook` +
+  `switchGen/switchArrived` 会合；实测 18 次切换 `sw=0`（帧差 3~5 帧，8ms 栅栏等不到）。
+- **帧锁 + 同帧提交**（第三轮，默认关）：`RETROTOOL_LS_FRAMELOCK=1` 后帧差从 3~5 帧
+  压到 **0~2 帧**，但按 A 成功率没变（4/8 vs 基线 4/6），且 6~14% 的帧撞 47ms 上限。
+- **按 A 失败仍是间歇性**（默认配置 4/6 成功）：失败时一边 `self=8`(GPIO)、一边
+  `self=2`(MULTI)、`am=1`，副机白屏、主机弹“连接断开”。已排除“时间差/原子性”，
+  指向**两边握手状态不同步**（A 键生效帧不同 + MULTI 通路单向近似）。
+- **下一步计划（新会话按这个顺序做，详见 3.1.1.2 §3.13）**：
+  1. **查“握手跑到 ~60 拍为什么停”**（最高优先）：每秒采样 `starts/fin/to/finishSeq/appliedSeq/ta`，
+     判定是漏拍、超时累计、还是游戏主动放弃；把 stall 前后 20 拍 tap 与 mGBA 对照。
+  2. **马车回归 10 轮**（`SIOMULTI` 发布修复对马车同样生效，必须确认没变差）。
+  3. 街霸若能进 VS/选人：补 `sf\vs`、`sf\char_select` 模板，让脚本能判“成功”。
+  4. 之后：4 人、局域网、或联机核同进程（架构备选）。
+
+**2026-11-12 23:00 更新（本次会话，详见 3.1.1.2 §3.14）**：
+“约 60 拍后停”的根因已定位：严格模式把 `transferCycles` 翻倍（mGBA 不翻倍），一拍在
+guest 眼里变长，guest 在 FINISHED 相位里多写一次 start（**472/1061 次被丢**），对端只看到
+隔拍的乱序 token → 身份握手永远不收敛 → 游戏 ~2 秒 / ~590 拍后判失败。
+**设 `RETROTOOL_LS_XFER_X2=0` 后 start 丢弃 = 0**，街霸握手真的进入数据阶段、两边到
+GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI，join SD→0），数据阶段
+载荷不同步（host `FCFC` / join `0000`）。新增开关 `RETROTOOL_LS_XFER_X2`（默认 1）和
+`RETROTOOL_LS_INCREMENT`（默认 5000），当前核心默认行为不变。下一步：先跑马车 10 轮
+回归 `XFER_X2=0`，没变差再改默认。当前核心 3,004,493 B `BA11DCC5…`（含开关）。
+
+> 以下 10-20 / 11-01 的记录是旧 netlink 引擎（`netlink.c`）的历史，仍可对照：
+
+**帧/周期漂移已修到 0**：联机先等 READY 再开第 0 帧、帧锁步 25ms、子机发完 DATA 等帧。
+修复后 host/join `mc` 完全相同，马里奥赛车菜单逐像素同帧，2 人 `linktest` 288 次/秒。
+真实游戏还剩两道门槛：
+1. **JOYBUS 联机检测**：马车菜单用 `RCNT=0xC000` 扫线，我们仍按“无设备”，所以看不到 2P；
+2. ~~单卡 MULTI multiboot~~ **已作废**：街霸是多卡 VS，不是单卡（2026-11-12 用户确认）；
+   街霸现在卡在模式扫描/多卡握手，见 [3.1.1.3](handover/3.1.1.3-联机-自动化测试.md)。
+路线与数据在 [3.1.1.1](handover/3.1.1.1-联机-本机与局域网.md) 第 7 节。
+
+## 状态摘要
+
+| 项 | 状态 |
+|---|---|
+| 前端（游玩/音频/设置/联机 UI、2~4 开分屏、玩家信息按钮、三色团子图标） | ✅ 稳定；**设置＝总设置 + 17 个机种选项卡**，运行 ROM 时只放开当前机种 |
+| **NDS（melonDS 核心）** | ✅ 第一版：双屏 256×384、默认直接进游戏、触摸（鼠标）、即时存档 6.5 MB；**分离式窗口（转轴）**、**窗口解锁**、**Slot-2 GBA 卡（苍月+晓月已识别）**；倒带禁用（状态太大）；游侠修改灰掉（核心不发内存区）；电池存档目录已接通，真实写卡待验 |
+| **GB / GBC（同一 mGBA 核心）** | ✅ 第一版：商业 ROM 能跑、存档、RTC、即时存读档；**机型/DMG 调色板/SGB 边框可设**（54 预设）；开机画面需自备 BIOS（[说明](handover/BIOS放置说明.md)）；GB/GBC/GBA 各 113/113 存档倒带回归；个别宝可梦 ROM 的开机阶跃已冻结 |
+| 扩展功能（存档/倒带/变速/游侠） | ✅ 已验证；TAS 录制暂缓 |
+| GBA SIO（Normal8/32、MULTI 2/4 人、GP、UART） | ✅ 测试 ROM 全绿；JOYBUS 按"无设备即时完成" |
+| 单卡下载 | Normal 端到端 ✅；MULTI payload 卡住 |
+| **本机真实双卡（lockstep 引擎）** | ✅ 马车 P1/P2、GAME SELECT、**2P 正赛 60fps**；linktest 双绿 |
+| **局域网真实双卡（lockstep 引擎）** | ⚠️ linktest 双绿、逐帧对齐；马车同步到连接页但 P1/P2 未出现 |
+| 旧 netlink 引擎真实双卡 | ⚠️ 链路层正确；游戏仍不认对端（保留作对照） |
+
+## 2026-11-01 联机进展
+
+- **构建**：`RetroTool.exe` = 247,296 B @07:13:51；`cores\mgba_libretro.dll` =
+  2,955,743 B @07:15:22（旧版备份 `mgba_libretro_prev20261101.dll`）。
+- **核心改动**：新增 `retro_netlink_service`（只跑握手）；`SyncFrame` 4ms→25ms；
+  子机 `localDataSent` 后帧锁步继续等。
+- **前端改动**：联机模式先 `StartLinkReadyWait`，双方 READY 后再开第 0 帧。
+- **证据**：host/join `mc` 每个采样点完全相同；马里奥赛车标题/主菜单/角色选择逐像素同帧；
+  街霸两边同时 `link terminated`（不再一边跑飞）；2 人 `linktest` 288 次/秒。
+- **下一步**：JOYBUS 联机检测（马车 2P 入口）、单卡 MULTI multiboot（街霸 GAME LINK）。
+- 2026-10-31 的归档包仍保留：`C:\Users\wxj85\Desktop\RetroTool-2026-10-31.zip`
+  （源码/前端/构建/文档/核心/配置；不含 `_scratch` 大图和 `saves`）。
+
+## 现场速查
+
+- 项目目录：`C:\Users\wxj85\Desktop\RetroTool`
+- 核心：`cores\mgba_libretro.dll` = 3,004,545 B @2026-11-26 18:21（`472DCAC2…`，
+  含 `retro_rtc_flush`；联机用的心跳/帧锁/原子切换也都在里头，后两者默认关）；
+  备份 `mgba_libretro_gbrtc_20261126_1821.dll`；
+  旧回滚基线 `mgba_libretro_working_20261102_2158.dll`；源码 `C:\dev\netlink-full\mgba-netlink`
+- 前端：`RetroTool.exe` = 289,792 B @2026-11-26 20:45（`5A192FFE…`，含 GBA/GB 爆音修复 + 崩溃修复 + NDS 分离式/Slot-2）
+- NDS：核心 `cores\melonDS_libretro.dll`（3,726,336 B `E173CF78…`）；BIOS/固件 `system\bios7.bin`/`bios9.bin`/`firmware.bin`；
+  设置页 NDS 页签；Slot-2 默认不插卡；倒带禁用；细节见 [3.3-NDS](handover/3.3-NDS.md)
+- 联机自动化（**先看 [3.1.1.3](handover/3.1.1.3-联机-自动化测试.md)**）：
+  `tools\gba-link-test.ps1 -Game mk|sf -Runs N [-Atomic 1] [-FrameLock 1]` 跑 N 轮并给判定/截图；
+  底层 `tools\lsvision.ps1`（画面指纹）+ `tools\ls-tpl.ps1`（建模板）+ `tools\templates\{mk,sf}`
+- 手工调试：`tools\lsctl.ps1 -Action start|press|shot|screen|status|summary|stop`（双开/按键/截图，不抢焦点）
+- 状态日志：`notes\lockstep-<role>-<pid>.txt`（`am/self/peer/starts/to`，**不能当成功判据**）
+- 配置：`config\settings.txt`（正常状态 `linkmode=Off` / `linkport=25541` / `bootanim=On` / `gbmodel=Auto` /
+  `gbpal=Grayscale` / `sgbborders=On` / `ndsview=Split` / `ndstouch=Touch` / `ndsboot=On` / `ndsgba=`（空）/ `windowfree=Off`）、`config\keys.txt`
+- 锁步引擎：`src\gba\sio\lockstepipc.c/.h`；默认 `retrotool_link_engine=lockstep`
+- 日志：`RETROTOOL_LS_TRACE=1` 时核心往 stderr 打 `[lspi]`（load/start/finish/wait/frame）；
+  旧 netlink 仍写 `notes\link-diag-*.txt` 等
+- 历史归档：`_scratch\HANDOFF-archive-2026-10-31.md`

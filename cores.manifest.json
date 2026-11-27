@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "cores": [
+    {
+      "id": "mgba-netlink",
+      "name": "mGBA (netlink)",
+      "file": "mgba_libretro.dll",
+      "platforms": ["gba"],
+      "priority": 10,
+      "version": "0.10.5-netlink",
+      "license": "MPL-2.0",
+      "sha256": "123EDF4BF2B29E01",
+      "source": "https://github.com/senhaoran213/mgba (branch netlink) + build/link-core patches"
+    },
+    {
+      "id": "mgba-official",
+      "name": "mGBA (official nightly)",
+      "file": "mgba_libretro_official.dll",
+      "platforms": ["gba"],
+      "priority": 20,
+      "version": "0.11-212-7a12d6d",
+      "license": "MPL-2.0",
+      "sha256": "4BC9755A1486A46DE27D85596CA7516B9B53576EC601A1392CEE73A357E107C9",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip"
+    }
+  ]
+}

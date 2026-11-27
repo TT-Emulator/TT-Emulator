@@ -1,0 +1,20 @@
+$ErrorActionPreference = 'Stop'
+
+$roslyn = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+$legacy = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+# MainForm 由反编译恢复，含 C# 6 字符串插值，必须用 Roslyn 编译
+$csc = if (Test-Path $roslyn) { $roslyn } else { $legacy }
+if (-not (Test-Path $csc)) { throw "找不到 C# 编译器: $csc" }
+
+$root = $PSScriptRoot
+$out = Join-Path $root 'RetroTool.exe'
+$manifest = Join-Path $root 'app.manifest'
+$icon = Join-Path $root 'app.ico'
+$src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
+
+& $csc /nologo /target:winexe /platform:x64 /langversion:latest /codepage:65001 /win32manifest:$manifest `
+    /win32icon:$icon /resource:$icon,RetroTool.app.ico /out:$out `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll $src
+
+if ($LASTEXITCODE -ne 0) { throw "编译失败" }
+Write-Output "built: $out"

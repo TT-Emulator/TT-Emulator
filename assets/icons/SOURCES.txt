@@ -1,0 +1,22 @@
+﻿图标素材来源（Wikimedia Commons，自由授权；均已下载后离线降采样/去背景/限色）
+
+nes      File:Nintendo-Famicom-Console-FL.png
+snes     File:Nintendo-Super-Famicom-Console-FL.jpg
+md       File:Sega-Mega-Drive-JP-Mk1-Console-Set.jpg
+ss       File:Sega-Saturn-Console-Set-Mk2.png
+ps       File:PSX-Console-wController.jpg
+pce      File:NEC-PC-Engine-Console-FL.jpg
+gbc      File:Nintendo-Game-Boy-Color-FL.jpg
+gba      File:Nintendo-Game-Boy-Advance-Purple-FL.jpg
+nds      File:Nintendo-DS-Lite-Black-Open.jpg
+3ds      File:Nintendo-3DS-AquaOpen.png
+psp      File:PSP-2000.jpg
+psv      File:PlayStation-Vita-1101-FL.jpg
+neogeo   File:Neo-Geo-AES-FL.jpg
+ngp      File:Neo-Geo-Pocket-Color-Anthra-Left.jpg
+ws       File:WonderSwan-Color-Blue-Left.jpg
+msx      File:Sharp HotBit MSX computer.jpg（截取键盘部分）
+x68000   File:Sharp X68030 and X68000 Expert.jpg
+
+授权：多数为 Evan-Amos 拍摄，CC BY-SA 3.0 / 2.5；其余见对应文件页
+（https://commons.wikimedia.org/wiki/File:<文件名>）。仅用于本机图标，二次分发请保留此说明。
