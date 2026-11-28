@@ -545,13 +545,20 @@ namespace RetroTool
             }
             bool l3 = (st.Buttons & Gamepad.LeftThumb) != 0;
             bool r3 = (st.Buttons & Gamepad.RightThumb) != 0;
+            string pressed = "";
+            for (int g = 1; g <= (int)GamepadInput.RightStick; g++)
+            {
+                GamepadInput gi = (GamepadInput)g;
+                if (GamepadMapping.IsDown(gi, st)) pressed += gi + " ";
+            }
             detect.Text =
                 "手柄：已连接\r\n" +
                 "左 LS  X " + StickValue(st.LX) + "  Y " + StickValue(st.LY) + "\r\n" +
                 "        L3 " + (l3 ? "按下" : "—") + "\r\n" +
                 "右 RS  X " + StickValue(st.RX) + "  Y " + StickValue(st.RY) + "\r\n" +
                 "        R3 " + (r3 ? "按下" : "—") + "\r\n" +
-                "推 / 按 摇杆看变化";
+                "按键：" + (pressed.Length > 0 ? pressed.Trim() : "—") + "\r\n" +
+                "推 / 按 摇杆/按键看变化";
         }
 
         // ---------------------------------------------------------------- 捕获

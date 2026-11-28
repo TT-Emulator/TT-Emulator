@@ -91,6 +91,12 @@
 >   实时显示左/右摇杆 X/Y 与 **L3/R3（摇杆按下）**；左右各一条 **50%~200% 灵敏度**滑动条，
 >   存进 `gamepad-<机种>.txt` 的 `sensleft/sensright`，`MainForm.PollGamepad` 对模拟量按左右分别缩放并 clamp。
 >   截图 `_scratch\psp-stick-detect.png`；`StickDetectTest` PASS（含连接状态、L3/R3、灵敏度保存读回）。
+> - **2026-11-28 第十三轮修复：PSP 手柄“全按键无效、摇杆偶尔有效”**（战神实测）：
+>   根因有三层——① `BuildInputMask` 只统计键盘，`RunOneFrame` 每帧 `ApplyMask` 会把手柄刚写进核心的按钮位清掉；
+>   ② PSP/3DS 走原生摇杆分支，物理 D-pad 的 4~7 从未设置；③ XInput 轮询在 UI Timer，和核心渲染线程抢写。
+>   修法：`BuildInputMask` 同时算 `_padButtons`；正常游玩不再每帧 `ApplyMask`（仅单帧模式保留）；
+>   D-pad 4~7 无条件映射；`PollGamepad` 挪进 `RunLoop`（渲染线程）、`_windowActive` 缓存，单机不受焦点限制。
+>   验收：用户战神实测手柄全部按键/摇杆正常；`PadMaskTest`/`PadMapTest` PASS；诊断日志存档 `_scratch\pad-diag-20261128\pad.log`。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
 > - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →

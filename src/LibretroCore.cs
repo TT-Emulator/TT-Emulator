@@ -296,6 +296,13 @@ namespace RetroTool
         private readonly List<IntPtr> _envStrings = new List<IntPtr>();
         private readonly Dictionary<string, string> _coreOptions = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly bool[] _buttons = new bool[16];
+        private readonly int[] _inputHits = new int[16];
+
+        /// <summary>核心输入回调里看到该按钮为按下的累计次数（诊断用）。</summary>
+        public int GetInputHits(int id)
+        {
+            return (id >= 0 && id < _inputHits.Length) ? System.Threading.Volatile.Read(ref _inputHits[id]) : 0;
+        }
         private RetroPixelFormat _pixelFormat = RetroPixelFormat.F0RGB1555;
         private RetroSystemInfo _systemInfo;
         private RetroSystemAvInfo _av;
@@ -2026,6 +2033,7 @@ namespace RetroTool
             if (port != 0) return 0;
             if (device == DEVICE_JOYPAD && id < _buttons.Length && _buttons[id])
             {
+                System.Threading.Interlocked.Increment(ref _inputHits[id]);
                 return 1;
             }
             /* 触摸（NDS/DS 核心）：libretro 指针坐标是 -32767..32767，

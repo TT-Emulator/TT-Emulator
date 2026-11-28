@@ -256,6 +256,8 @@ internal sealed class MainForm : Form
 	private bool _rewinding;
 
 	private bool _pausedBeforeRewind;
+	private bool _windowActive;
+	private long _lastPadPoll;
 
 	private uint _linkFrame;
 
@@ -616,7 +618,6 @@ internal sealed class MainForm : Form
 			_timer.Interval = 15;
 			_timer.Tick += delegate
 			{
-				PollGamepad();
 				MotionTick(0.015f);
 				if (_rewindHeld)
 				{
@@ -2124,6 +2125,9 @@ internal sealed class MainForm : Form
 		_perfAt = Environment.TickCount;
 		while (_running)
 		{
+			/* 手柄在渲染线程轮询：和 _core.Run() 同线程写入按钮，避免 UI 线程轮询
+			   与核心读按钮之间的时序/可见性问题（键盘事件仍走 UI 线程）。 */
+			PollGamepad();
 			if (_paused)
 			{
 				if (_ndsFrameSync != null && _ndsFrameSync.Active)
@@ -2737,6 +2741,7 @@ internal sealed class MainForm : Form
 	protected override void OnDeactivate(EventArgs e)
 	{
 		base.OnDeactivate(e);
+		_windowActive = false;
 		if (_core == null)
 		{
 			return;
@@ -2827,6 +2832,7 @@ internal sealed class MainForm : Form
 	protected override void OnActivated(EventArgs e)
 	{
 		base.OnActivated(e);
+		_windowActive = true;
 		RestoreInactiveEffects();
 	}
 
@@ -4635,7 +4641,10 @@ internal sealed class MainForm : Form
 		ushort num = 0;
 		for (int i = 0; i < _liveButtons.Length; i++)
 		{
-			if (_liveButtons[i])
+			/* 关键：每帧 Run 前会用这个 mask 覆盖核心按键位；只算键盘的话，
+			   手柄在 PollGamepad 里设好的 _padButtons 会被这里清掉——
+			   表现就是“手柄全按键无效，但摇杆（走 SetAnalog）有时有效”。 */
+			if (_liveButtons[i] || _padButtons[i])
 			{
 				num |= (ushort)(1 << i);
 			}
@@ -4810,8 +4819,11 @@ private void PressButton(int id, bool down)
 	/// <summary>轮询 XInput 手柄：按键映射到 libretro 键，摇杆按机种决定“原生模拟量”还是“十字键”。</summary>
 	private void PollGamepad()
 	{
-		bool active = OurWindowActive();
-		if (!HasGame || _core == null || (!active && PadRequiresFocus()))
+		long now = Stopwatch.GetTimestamp();
+		if (now - _lastPadPoll < Stopwatch.Frequency / 120) return;
+		_lastPadPoll = now;
+		bool active = _windowActive;
+		if (!HasGame || _core == null || (!active && _ndsLinkRole != 0))
 		{
 			ReleasePadButtons();
 			return;
@@ -4836,6 +4848,13 @@ private void PressButton(int id, bool down)
 		bool padDown = GamepadMapping.IsDown(_padMap.Get(Actions.Down), st);
 		bool padLeft = GamepadMapping.IsDown(_padMap.Get(Actions.Left), st);
 		bool padRight = GamepadMapping.IsDown(_padMap.Get(Actions.Right), st);
+
+		/* 物理十字键对“有原生摇杆”的机种（PSP/3DS）同样必须生效：
+		   以前 4~7 只在 else 分支里设置，PSP/3DS 的十字键就完全丢了（菜单里像“手柄没反应”）。 */
+		SetPadButton(4, padUp);
+		SetPadButton(5, padDown);
+		SetPadButton(6, padLeft);
+		SetPadButton(7, padRight);
 
 		/* 左右摇杆各自的灵敏度（0.5~2.0），只缩放模拟量，不影响按键。 */
 		float lx = ClampStick(st.LX * _padMap.SensitivityLeft);
@@ -4873,11 +4892,93 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	private long _padPostTick;
+	private string _padPostSig = "";
+
+	/// <summary>轮询结束后再记一条：前端 padDown 和核心实际按钮位是否一致。</summary>
+	private void PadDebugPost(Gamepad.State st, bool active)
+	{
+		try
+		{
+			string padDown = "";
+			string coreDown = "";
+			string hits = "";
+			for (int i = 0; i < _padButtons.Length; i++)
+			{
+				if (_padButtons[i]) padDown += i + " ";
+				if (_core != null && _core.GetButton(i)) coreDown += i + " ";
+				if (_core != null && i < 12 && _core.GetInputHits(i) > 0) hits += i + ":" + _core.GetInputHits(i) + " ";
+			}
+			string sig = padDown + "|" + coreDown + "|" + (_core == null ? 0 : _core.FrameCount);
+			long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+			if (sig == _padPostSig && now - _padPostTick < 2000) return;
+			_padPostTick = now;
+			_padPostSig = sig;
+
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "pad.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") +
+				" POST active=" + active + " connected=" + st.Connected +
+				" paused=" + _paused + " frame=" + (_core == null ? 0 : _core.FrameCount) +
+				" padDown=" + padDown.Trim() + " coreDown=" + coreDown.Trim() +
+				" hits=" + hits.Trim() + "\r\n");
+		}
+		catch
+		{
+		}
+	}
+
 	private static float ClampStick(float v)
 	{
 		if (v < -1f) return -1f;
 		if (v > 1f) return 1f;
 		return v;
+	}
+
+	private long _padLogTick;
+	private string _padLogSig = "";
+
+	/// <summary>手柄诊断日志：notes\pad.log（有变化或每 2 秒一条，便于定位“手柄无效”）。</summary>
+	private void PadDebugLog(Gamepad.State st, bool active)
+	{
+		try
+		{
+			long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+			string sig = st.Connected + "|" + st.Buttons + "|" +
+				(int)Math.Round(st.LX * 100) + "|" + (int)Math.Round(st.LY * 100) + "|" +
+				(int)Math.Round(st.RX * 100) + "|" + (int)Math.Round(st.RY * 100);
+			bool changed = sig != _padLogSig;
+			if (!changed && now - _padLogTick < 2000) return;
+			if (!changed && !st.Connected && now - _padLogTick < 5000) return;
+			_padLogTick = now;
+			_padLogSig = sig;
+
+			string pressed = "";
+			for (int g = 1; g <= (int)GamepadInput.RightStick; g++)
+			{
+				GamepadInput gi = (GamepadInput)g;
+				if (GamepadMapping.IsDown(gi, st)) pressed += gi + " ";
+			}
+			string padDown = "";
+			for (int i = 0; i < _padButtons.Length; i++) if (_padButtons[i]) padDown += i + " ";
+
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "pad.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") +
+				" active=" + active + " connected=" + st.Connected +
+				" hasGame=" + HasGame + " paused=" + _paused + " linkRole=" + _ndsLinkRole +
+				" LX=" + st.LX.ToString("0.00") + " LY=" + st.LY.ToString("0.00") +
+				" RX=" + st.RX.ToString("0.00") + " RY=" + st.RY.ToString("0.00") +
+				" buttons=0x" + st.Buttons.ToString("X4") +
+				" mapA=" + _padMap.Get(Actions.A) + " mapB=" + _padMap.Get(Actions.B) +
+				" mapX=" + _padMap.Get(Actions.X) + " mapY=" + _padMap.Get(Actions.Y) +
+				" pressed=" + pressed.Trim() + " padDown=" + padDown.Trim() + "\r\n");
+		}
+		catch
+		{
+		}
 	}
 
 	private void ReleaseAllButtons()
@@ -4936,7 +5037,13 @@ private void PressButton(int id, bool down)
 			}
 		}
 		ushort num = (_lastFrameInput = (_frameMode ? ComboMask() : BuildInputMask()));
-		ApplyMask(num);
+		/* 正常游玩不要再每帧用 mask 覆盖核心按钮：键盘/手柄在按下/松开时已经通过
+		   ApplyButton 写进核心了。这里每帧覆盖会与 UI 线程的 PollGamepad 抢写，
+		   表现就是“手柄长按十字键偶尔才动一下”。只有单帧模式需要按组合 mask 驱动。 */
+		if (_frameMode)
+		{
+			ApplyMask(num);
+		}
 		_core.Run();
 		_frameIndex++;
 		// melonDS DS 把电池存档交给前端（retro_get_memory），这里每 5 秒落一次盘；
