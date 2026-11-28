@@ -64,7 +64,7 @@
 > - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
 >
 > **GitHub 仓库已同步**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），
-> 2026-11-28 的 PSP 雏形提交 **`cf8a64c`**（+ 随后的文档提交）已推送，远端 `master` = 本地 `TT-Emulator-Repo` HEAD
+> 2026-11-28 的 PSP 雏形提交 **`cf8a64c`**、真实游戏验收 **`5a10b3c`**（+ 文档提交）已推送，远端 `master` = 本地 `TT-Emulator-Repo` HEAD
 > （同一次提交也把 11-28 凌晨的 NDS 联机改动补进了仓库）。
 > 上午曾出现 `git fetch/push` 被 `Connection was reset`，重试后恢复；`api.github.com` / `raw.githubusercontent.com` 一直正常。
 
