@@ -1123,9 +1123,9 @@ namespace RetroTool
         /// <summary>
         /// 核心要求硬件渲染时，必须在“调用 retro_run 的线程”上建 GL 上下文并 make current，
         /// 然后调核心的 context_reset。
-        /// 上下文可以在 SET_HW_RENDER 时（retro_load_game 内）就先建好：PPSSPP 在 load_game
-        /// 里就会用 get_proc_address 初始化 GLEW，晚建会让它拿到一堆空函数指针。
-        /// context_reset 仍留到第一次 Run 再调，避免重入核心的加载流程。
+        /// 注意：不能在 SET_HW_RENDER（retro_load_game）里建——那是前端 UI 线程，
+        /// 上下文在 A 线程建好再拿到渲染线程 make current 会 0xC0000005（实测 PPSSPP）。
+        /// PPSSPP 的 GLEW 初始化发生在 context_reset，所以第一次 Run 里建也来得及。
         /// </summary>
         private void EnsureHwContext()
         {
