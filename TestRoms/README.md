@@ -52,6 +52,7 @@ TestRoms\
 | PCE | `PCE\Gradius.pce` | PCE HuCard 冒烟/画面 |
 | PCE-CD | `PCE-CD\CastlevaniaX-RondoOfBlood.cue` | PCE CD 血之轮回（已用 syscard3 启动到开场） |
 | PS | `PS\Castlevania-SOTN-CHS.cue` | PS1 月下夜想曲汉化版（Mode2/2352 + BIOS，已到标题） |
+| PS | `PS\SilentHill-JP.iso` | PS1 寂静岭日版（SLPM_861.92，已到标题/开场；PCSX 主核心） |
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 

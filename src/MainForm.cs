@@ -1576,9 +1576,19 @@ internal sealed class MainForm : Form
 				_core.SetCoreOption("swanstation_BIOS_PathPAL", "scph5502.bin");
 				_core.SetCoreOption("swanstation_GPU_Renderer", "Software");
 				_core.SetCoreOption("swanstation_GPU_UseThread", "Disabled");
+				_core.SetCoreOption("swanstation_GPU_PGXPEnable", "Disabled");
+				_core.SetCoreOption("swanstation_GPU_WidescreenHack", "Disabled");
 				_core.SetCoreOption("swanstation_BIOS_PatchFastBoot", "Enabled");
 				_core.SetCoreOption("swanstation_Console_Region", "NTSC-J");
 				_core.SetCoreOption("swanstation_CDROM_RegionCheck", "Disabled");
+			}
+			/* Silent Hill 在 Beetle PSX 上开 PGXP/widescreen 会卡教堂/西比尔过场；
+			   PS1 默认关掉这两个增强，优先兼容性。 */
+			if (_activeCorePath != null &&
+				Path.GetFileName(_activeCorePath).IndexOf("mednafen_psx", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				_core.SetCoreOption("beetle_psx_pgxp_mode", "disabled");
+				_core.SetCoreOption("beetle_psx_widescreen_hack", "disabled");
 			}
 			return;
 		}
@@ -2168,6 +2178,8 @@ internal sealed class MainForm : Form
 				libretroCore.SetCoreOption("swanstation_BIOS_PathPAL", "scph5502.bin");
 				libretroCore.SetCoreOption("swanstation_GPU_Renderer", "Software");
 				libretroCore.SetCoreOption("swanstation_GPU_UseThread", "Disabled");
+				libretroCore.SetCoreOption("swanstation_GPU_PGXPEnable", "Disabled");
+				libretroCore.SetCoreOption("swanstation_GPU_WidescreenHack", "Disabled");
 				libretroCore.SetCoreOption("swanstation_BIOS_PatchFastBoot", "Enabled");
 				libretroCore.SetCoreOption("swanstation_Console_Region", "NTSC-J");
 				libretroCore.SetCoreOption("swanstation_CDROM_RegionCheck", "Disabled");
@@ -3191,8 +3203,9 @@ internal sealed class MainForm : Form
 				Bitmap frameBitmap = _core.FrameBitmap;
 				if (frameBitmap != null)
 				{
-					e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-					e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+					bool smoothPs = (_platform == RetroPlatform.PS);
+					e.Graphics.InterpolationMode = smoothPs ? InterpolationMode.Bilinear : InterpolationMode.NearestNeighbor;
+					e.Graphics.PixelOffsetMode = smoothPs ? PixelOffsetMode.HighQuality : PixelOffsetMode.Half;
 					e.Graphics.SmoothingMode = SmoothingMode.None;
 					if (IsTwoScreenPlatform && _ndsDualScreen && frameBitmap.Height >= 2)
 					{

@@ -15,7 +15,8 @@
   GBA 马里奥赛车 Advance、超级街霸 II Turbo Revival /
   GB Wario Land 1、Super Mario Land 1 / GBC Wario Land 3、Super Mario Land 2、塞尔达 大地之章/时空之章 /
   PCE Bomberman '93、PC Genjin、Gradius / PCE CD 血之轮回（`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`，已启动到开场）/
-  PS1 月下夜想曲汉化版（`TestRoms\PS\Castlevania-SOTN-CHS.cue`，已到标题）。
+  PS1 月下夜想曲汉化版（`TestRoms\PS\Castlevania-SOTN-CHS.cue`，已到标题）/
+  PS1 寂静岭日版（`TestRoms\PS\SilentHill-JP.iso`，SLPM_861.92，已到标题/开场）。
 - `TestRoms\manifest.tsv`：文件、大小、SHA-256、原始路径、用途、备注；`TestRoms\README.md` 说明目录规则。
 - **商业 ROM/ISO 不入 Git**：`.gitignore` 排除 `TestRoms/*`，只保留 README 与 manifest；
   新 ROM 按平台丢进去后，运行 `tools\UpdateTestRomManifest.ps1` 重新生成清单。
@@ -141,6 +142,12 @@
 >   **根因是 PS1 每 12 帧做一次倒带快照（~100ms），不是核心慢**；PS1 关闭倒带后
 >   PCSX/Beetle/HW/Swan 四核心均 **59.8~60.0fps、0 长帧**。Swan 必须强制软件渲染，
 >   否则 D3D11 初始化失败会黑屏。详见 [3.7-PS.md](handover/3.7-PS.md)。
+> - **2026-11-28 第十九轮：PS1 画面与 Silent Hill**：
+>   PS1 独用 Bilinear（其他机种最近邻），减少 320×240 放大毛刺；黑横线确认是 BIOS 启动动画，
+>   不是前端扫描线。`F:\NewImage.mdx` 是日版 **Silent Hill SLPM_861.92** 数据 ISO；
+>   已收进 `TestRoms\PS\SilentHill-JP.iso`，PCSX 到标题/开场，60fps。
+>   已知 RHP 防盗版、PAL LibCrypt、Beetle PGXP/widescreen 过场冻结、MDX 无 CD 音轨；
+>   应对见 [3.7-PS.md §7](handover/3.7-PS.md)。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

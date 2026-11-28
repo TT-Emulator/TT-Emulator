@@ -49,7 +49,8 @@ FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联�
   MD 街头霸王 2/炸弹人、NDS 苍月、3DS 马车 7、GBA 马车 Advance/超级街霸 II Turbo Revival、
   GB Wario Land 1/Super Mario Land 1、GBC Wario Land 3/Super Mario Land 2/塞尔达两章、
   PCE Bomberman '93/PC Genjin/Gradius，以及 PSP homebrew。
-- PS1 测试镜像：`TestRoms\PS\Castlevania-SOTN-CHS.cue`（汉化版，已到标题）。
+- PS1 测试镜像：`TestRoms\PS\Castlevania-SOTN-CHS.cue`（汉化版，已到标题）；
+  `TestRoms\PS\SilentHill-JP.iso`（寂静岭 SLPM_861.92，PCSX 已到标题/开场）。
 - PCE CD 测试镜像：`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`（配 `system\syscard3.pce`，已启动到开场）。
 - `TestRoms\README.md` 说明目录规则；`TestRoms\manifest.tsv` 记录 SHA-256 与用途。
 - 商业 ROM 不进 Git；新 ROM 丢进对应平台目录后，运行
@@ -195,6 +196,8 @@ FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联�
 | 拉伸 | 填满整个窗口，忽略比例（会变形） |
 
 菜单“视图 → 缩放模式”和 F2 都可以切换。
+
+> PS1 单独使用 **Bilinear** 过滤，减少 320×240 放大后的菱形/文字毛刺；其他机种保持最近邻像素清晰。
 
 ## 变速 / 逐帧 / 倒带
 
