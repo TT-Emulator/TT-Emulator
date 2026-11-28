@@ -26,6 +26,22 @@ namespace RetroTool
             Wait(6500);
             Console.WriteLine("loaded_portrait=" + Get<bool>(form, "_ndsPortrait") +
                 " view=" + (Get<bool>(form, "_ndsDualScreen") ? "Free" : (Get<bool>(form, "_ndsSplitView") ? "Split" : "Combined")));
+            Form loadedBottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
+            Console.WriteLine("initial_main=" + form.Bounds + " initial_bottom=" +
+                (loadedBottom == null ? "null" : loadedBottom.Bounds.ToString()));
+            bool initialStacked = loadedBottom != null && loadedBottom.Bounds.Top >= form.Bounds.Bottom;
+            bool followUnchanged = true;
+            if (loadedBottom != null)
+            {
+                Rectangle beforeMove = loadedBottom.Bounds;
+                Point oldMain = form.Location;
+                form.Location = new Point(oldMain.X + 40, oldMain.Y + 40);
+                Wait(300);
+                followUnchanged = loadedBottom.Bounds == beforeMove;
+                form.Location = oldMain;
+                Wait(200);
+            }
+            Console.WriteLine("initial_stacked=" + initialStacked + " follow_unchanged=" + followUnchanged);
             Directory.CreateDirectory("screenshots");
             Shot(form, "nds-portrait-before.png");
             LibretroCore liveCore = (LibretroCore)typeof(MainForm).GetField("_core", Flags).GetValue(form);
@@ -40,6 +56,9 @@ namespace RetroTool
                 ReferenceEquals(liveCore, typeof(MainForm).GetField("_core", Flags).GetValue(form)) +
                 " old=" + oldClient.Width + "x" + oldClient.Height + " new=" + form.ClientSize.Width + "x" + form.ClientSize.Height +
                 " inside=" + wa.Contains(form.Bounds));
+            Form afterBottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
+            Console.WriteLine("after_main=" + form.Bounds + " after_bottom=" + (afterBottom == null ? "null" : afterBottom.Bounds.ToString()));
+            Console.WriteLine("after_stacked=" + (afterBottom != null && afterBottom.Bounds.Top >= form.Bounds.Bottom));
             form.Location = new Point(wa.Right - 30, wa.Bottom - 30);
             Call(form, "SetNdsPortrait", "Off");
             Wait(500);

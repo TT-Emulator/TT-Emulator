@@ -7171,25 +7171,26 @@ private void PressButton(int id, bool down)
 			}
 			_bottomForm.ClientSize = new Size(num3 + 2 * frameBorder, num4 + frameBorder);
 			int num5 = rectangle.X + (rectangle.Width - num3) / 2 - frameBorder;
-			_bottomForm.Location = new Point(num5, rectangle.Bottom + num2);
+			/* 下屏外框顶放在主窗口外框底之后，避免下屏标题栏盖住主窗口底边。 */
+			int bottomTop = base.Bounds.Bottom + num2;
+			_bottomForm.Location = new Point(num5, bottomTop);
 			for (int i = 0; i < 3; i++)
 			{
 				int num6 = num5 - _bottomForm.RectangleToScreen(_bottomForm.ClientRectangle).X;
-				int num7 = rectangle.Bottom + num2 - _bottomForm.Bounds.Top;
+				int num7 = bottomTop - _bottomForm.Bounds.Top;
 				if (num6 == 0 && num7 == 0)
 				{
 					break;
 				}
 				_bottomForm.Location = new Point(_bottomForm.Left + num6, _bottomForm.Top + num7);
 			}
-			/* 自动对齐时下屏也不能超出主窗口所在显示器的工作区。 */
+			/* 自动对齐时下屏水平方向不能超出工作区；垂直方向交给 AlignAndFitBottom，
+			   不能在这里向上夹，否则会缩进主窗口形成互相遮挡。 */
 			Rectangle wa = Screen.FromRectangle(rectangle).WorkingArea;
-			int dx = 0, dy = 0;
+			int dx = 0;
 			if (_bottomForm.Right > wa.Right) dx = wa.Right - _bottomForm.Right;
 			if (_bottomForm.Left + dx < wa.Left) dx = wa.Left - _bottomForm.Left;
-			if (_bottomForm.Bottom > wa.Bottom) dy = wa.Bottom - _bottomForm.Bottom;
-			if (_bottomForm.Top + dy < wa.Top) dy = wa.Top - _bottomForm.Top;
-			if (dx != 0 || dy != 0) _bottomForm.Location = new Point(_bottomForm.Left + dx, _bottomForm.Top + dy);
+			if (dx != 0) _bottomForm.Location = new Point(_bottomForm.Left + dx, _bottomForm.Top);
 		}
 		finally
 		{
@@ -7262,12 +7263,10 @@ private void PressButton(int id, bool down)
 
 	private void AutoFollowBottom()
 	{
+		/* 双窗口默认仍按上下对齐初始化，但用户拖动/缩放主窗口时不再自动带走下屏。
+		   只在布局切换等显式操作里调用 AlignAndFitBottom。 */
 		if (_ndsDualScreen && _bottomForm != null && !_bottomForm.IsDisposed)
 		{
-			if (_bottomAutoAligned && !_ndsBottomFullscreen)
-			{
-				AlignAndFitBottom();
-			}
 			UpdateBottomMenuState();
 		}
 	}

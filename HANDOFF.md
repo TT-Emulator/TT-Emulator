@@ -201,6 +201,13 @@ git config --global --unset https.proxy
 - **2026-11-28 第二十四轮：NDS 竖屏（双方向）与即时画面切换**：
 - **2026-11-28 第二十五轮：系统设置打开慢（5 秒）修复**：
 - **2026-11-28 第二十六轮：NDS 横竖屏切换保持尺寸/位置**：
+- **2026-11-28 第二十七轮：NDS 双窗口默认上下对齐、取消跟随**：
+  - 双窗口默认位置改为：下屏外框顶 = 主窗口外框底 + 4px（旧实现用画面区底，标题栏会压住主窗口底边）；
+  - `AutoFollowBottom` 在移动/缩放主窗口时只更新菜单状态，不再调用 `AlignAndFitBottom`；
+  - 竖屏/布局切换仍显式重新对齐，但 `AlignBottomBelowMain` 只做水平夹紧，垂直方向交给 `AlignAndFitBottom` 缩小主窗口，
+    避免“下屏被向上夹进主窗口造成互相遮挡”；
+  - 实测：初始 `initial_stacked=True`、`follow_unchanged=True`；切竖屏后 `after_stacked=True`；
+    主窗口 304×... 内、下屏也 `inside=True`；同核心继续跑 43 帧/0.7 秒。
   - 切换竖屏/呈现方式不再调 `ApplyDefaultWindowSize`（会跳到默认大窗口），改为 `ReflowNdsWindowAfterLayout`：
     按旧窗口“每块屏幕的像素缩放”计算新布局的目标客户区，保持旧窗口中心；
   - 目标外框按当前显示器工作区缩放/夹紧，窗口不会超出屏幕；
