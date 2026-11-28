@@ -14,7 +14,9 @@ TestRoms\
   3DS\       .3ds / .cci / .cxi / .cia
   PSP\       .iso / .cso / .pbp
   PSP\Homebrew\   homebrew 测试用 pbp/iso/elf
-  GBA\       .gba（以后放）
+  GB\        .gb（DMG）
+  GBC\       .gbc（GBC 彩色）
+  GBA\       .gba
   manifest.tsv    文件名/大小/SHA-256/来源/用途
   README.md       本文件
 ```
@@ -34,6 +36,12 @@ TestRoms\
 | MD | `MD\Bomberman.bin`、`BattleCity.bin` | 2P 备用 |
 | NDS | `NDS\Castlevania-DawnOfSorrow.nds` | NDS H→Y、双屏黑边验收 |
 | 3DS | `3DS\MarioKart7.cxi` | 3DS 单窗口布局/下屏圆角验收 |
+| GB | `GB\WarioLand1.gb` | GB（DMG）画面/存档（正常窗口/soak） |
+| GB | `GB\SuperMarioLand1.gb` | GB（DMG）画面（正常窗口/soak） |
+| GBC | `GBC\WarioLand3.gbc` | GBC 颜色/画面（正常窗口/soak） |
+| GBC | `GBC\SuperMarioLand2.gbc` | GBC 颜色/画面（正常窗口/soak） |
+| GBC | `GBC\ZeldaOracleOfSeasons.gbc` | GBC 颜色/画面（正常窗口/soak，塞尔达 大地之章） |
+| GBC | `GBC\ZeldaOracleOfAges.gbc` | GBC 颜色/画面（正常窗口/soak，塞尔达 时空之章） |
 | GBA | `GBA\MarioKartAdvance.gba` | GBA 冒烟/画面/性能 |
 | GBA | `GBA\StreetFighterII-Turbo-Revival.gba` | GBA 真游戏冒烟/按键/画面 |
 
