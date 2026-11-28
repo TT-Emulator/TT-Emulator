@@ -82,7 +82,35 @@ namespace RetroTool
             form.Location = new Point(wa.Right - 30, wa.Bottom - 30);
             Call(form, "SetNdsPortrait", "Off");
             Wait(500);
-            Console.WriteLine("clamp_inside=" + wa.Contains(form.Bounds) + " bounds=" + form.Bounds);
+            Form offBottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
+            Console.WriteLine("clamp_inside=" + wa.Contains(form.Bounds) + " bounds=" + form.Bounds +
+                " off_main=" + form.Bounds + " off_bottom=" + (offBottom == null ? "null" : offBottom.Bounds.ToString()));
+
+            /* 再从设置页切回横屏，覆盖“设置路径”的尺寸/位置还原。 */
+            Call(form, "SetNdsPortrait", "CW");
+            Wait(400);
+            System.Windows.Forms.Timer settingsTimer = new System.Windows.Forms.Timer();
+            settingsTimer.Interval = 350;
+            settingsTimer.Tick += delegate
+            {
+                settingsTimer.Stop();
+                foreach (Form f in Application.OpenForms)
+                {
+                    SystemSettingsForm sf = f as SystemSettingsForm;
+                    if (sf == null) continue;
+                    ComboBox pb = (ComboBox)typeof(SystemSettingsForm).GetField("_ndsPortraitBox", Flags).GetValue(sf);
+                    Button ok = (Button)typeof(SystemSettingsForm).GetField("_btnOk", Flags).GetValue(sf);
+                    if (pb != null) pb.SelectedIndex = 0;
+                    if (ok != null) ok.PerformClick();
+                    break;
+                }
+            };
+            settingsTimer.Start();
+            Call(form, "OpenSystemSettings");
+            Wait(500);
+            Form settingsOff = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
+            Console.WriteLine("settings_off_main=" + form.Bounds + " settings_off_bottom=" +
+                (settingsOff == null ? "null" : settingsOff.Bounds.ToString()));
 
             try
             {

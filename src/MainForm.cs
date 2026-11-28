@@ -4821,7 +4821,7 @@ internal sealed class MainForm : Form
 					_bottomForm.PortraitClockwise = _ndsPortraitCw;
 					_bottomForm.Chromeless = _ndsBottomChromeless;
 					_bottomForm.FullscreenMode = _ndsBottomFullscreen;
-					if (!_ndsBottomFullscreen && _bottomAutoAligned)
+					if (!_ndsBottomFullscreen && _bottomAutoAligned && !ndsRenderChanged)
 					{
 						AlignAndFitBottom();
 					}
@@ -7231,36 +7231,43 @@ private void PressButton(int id, bool down)
 		{
 			return;
 		}
-		for (int i = 0; i < 4; i++)
+		Screen screen = Screen.FromRectangle(base.Bounds);
+		Rectangle wa = screen.WorkingArea;
+		for (int i = 0; i < 5; i++)
 		{
 			AlignBottomBelowMain();
-			Screen screen = Screen.FromRectangle(base.Bounds);
-			Rectangle workingArea = screen.WorkingArea;
-			int num = _bottomForm.Bounds.Bottom - workingArea.Bottom;
-			if (num <= 0)
+			int overflow = _bottomForm.Bounds.Bottom - wa.Bottom;
+			if (overflow <= 0)
 			{
-				break;
+				return;
 			}
-			int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+			/* 先整体上移，尽量不缩小主窗口；只有已经顶到工作区上边才缩小。 */
+			int targetTop = Math.Max(wa.Top + Dpi.S(8), base.Top - overflow);
+			if (targetTop < base.Top)
+			{
+				base.Location = new Point(base.Left, targetTop);
+				continue;
+			}
+			int menuH = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
 			int frameBorder = _frameBorder;
-			int num3 = Math.Max(1, base.ClientSize.Height - num2 - frameBorder);
-			int num4 = num3 - num - Dpi.S(4);
-			if (num4 < Dpi.S(120))
+			int mainContentH = Math.Max(1, base.ClientSize.Height - menuH - frameBorder);
+			int newContentH = mainContentH - overflow - Dpi.S(4);
+			if (newContentH < Dpi.S(120))
 			{
 				break;
 			}
-			int num5 = (int)Math.Round((double)num4 * TopAspect);
-			int num6 = workingArea.Width - Dpi.S(16);
-			if (num5 > num6)
+			int newW = (int)Math.Round((double)newContentH * TopAspect);
+			int maxW = Math.Max(1, wa.Width - Dpi.S(16) - 2 * frameBorder);
+			if (newW > maxW)
 			{
-				num5 = num6;
-				num4 = (int)Math.Round((double)num5 / TopAspect);
+				newW = maxW;
+				newContentH = (int)Math.Round((double)newW / TopAspect);
 			}
-			base.ClientSize = new Size(num5 + 2 * frameBorder, num4 + num2 + frameBorder);
-			base.Location = new Point(base.Location.X, Math.Max(workingArea.Top + Dpi.S(8), base.Location.Y));
+			base.ClientSize = new Size(newW + 2 * frameBorder, newContentH + menuH + frameBorder);
+			base.Location = new Point(base.Location.X, Math.Max(wa.Top + Dpi.S(8), base.Location.Y));
 		}
+		AlignBottomBelowMain();
 	}
-
 	private void FitMainForDualStack()
 	{
 		if (!_windowFree && !_fullscreen && base.WindowState != FormWindowState.Maximized)
