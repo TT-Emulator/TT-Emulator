@@ -9,6 +9,11 @@ LinkV2/
 build/
 bin/
 obj/
+tools/bin/
+screenshots/*.png
+screenshots/legacy/
+screenshots/_scratch/
+历史版本/**/*.exe
 
 # 真游戏测试 ROM/ISO 库：内容不入库，只保留说明和清单
 TestRoms/*
