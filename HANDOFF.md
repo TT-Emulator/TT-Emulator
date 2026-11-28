@@ -80,6 +80,9 @@
 >   现在整块内容区先铺**转轴同色** (22,24,28)，下屏再描一圈 (60,64,72) 边，黑画面也能看出屏幕边界。
 >   下屏按真机做**圆角 + 略厚边框**（圆角 ≈ 下屏宽 2.2%，边框 ≈ 宽/150，最小 2px；画面按圆角裁剪）。
 >   截图 `_scratch\3ds-hinge\t006.png`、`_scratch\3ds-round\t006.png`；3DS 仍 59.3fps / 重绘 59.5。
+> - **2026-11-28 第十轮修复：PSP 手柄映射不生效**——根因是 `MainForm._padMap` 在构造时固定成 GBA 映射，
+>   `RefreshGameKeys()` 只刷新键盘、不刷新手柄；先开按键设置再载入 PSP 时，PSP 页设的映射被 GBA 映射覆盖。
+>   现在 `RefreshGameKeys()` 同时刷新 `_keys` 与 `_padMap`；`PadMapTest` PASS（PSP 页 A(○)=B、B(×)=A、X(△)=Y、Y(□)=X）。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
 > - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →

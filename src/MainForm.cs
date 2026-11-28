@@ -4368,7 +4368,11 @@ internal sealed class MainForm : Form
 
 	private void RefreshGameKeys()
 	{
-		_keys = GetGameKeys(PlatformRegistry.TabIdFor(_platform));
+		string tabId = PlatformRegistry.TabIdFor(_platform);
+		_keys = GetGameKeys(tabId);
+		/* 手柄映射也必须跟着机种走：构造时默认是 GBA，载入 PSP 后若不刷新，
+		   玩家在 PSP 页设的“○=B / ×=A”等映射不会生效（表现为手柄按键无效或错位）。 */
+		_padMap = GetPadMap(tabId);
 	}
 
 	private void OpenKeySettings()
