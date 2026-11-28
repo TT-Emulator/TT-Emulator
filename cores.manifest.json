@@ -22,6 +22,39 @@
       "license": "MPL-2.0",
       "sha256": "4BC9755A1486A46DE27D85596CA7516B9B53576EC601A1392CEE73A357E107C9",
       "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip"
+    },
+    {
+      "id": "fceumm",
+      "name": "FCEUmm",
+      "file": "fceumm_libretro.dll",
+      "platforms": ["nes"],
+      "priority": 10,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "A13B122918E059E55463B47F5C55180525DCB57E876B1E947716237BF9DAE47F",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fceumm_libretro.dll.zip"
+    },
+    {
+      "id": "snes9x",
+      "name": "Snes9x",
+      "file": "snes9x_libretro.dll",
+      "platforms": ["snes"],
+      "priority": 10,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "20D4E67C083CE59BEE748533CC309700721943D1EDA83BEFBD073ED2988A3649",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/snes9x_libretro.dll.zip"
+    },
+    {
+      "id": "genesis_plus_gx",
+      "name": "Genesis Plus GX",
+      "file": "genesis_plus_gx_libretro.dll",
+      "platforms": ["md"],
+      "priority": 10,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "C5FD8839CF1FB109AD2A01FD5FD7AA6013650F02B0240D2F4C2DBBF1FEAA9C67",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/genesis_plus_gx_libretro.dll.zip"
     }
   ]
 }

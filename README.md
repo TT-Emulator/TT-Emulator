@@ -2,9 +2,10 @@
 
 > 当前版本、未完成事项和恢复步骤见 [HANDOFF.md](HANDOFF.md)。
 
-一个 Windows 单文件怀旧游戏工具。当前支持 **GBA / GB / GBC / NDS / 3DS**，
+一个 Windows 单文件怀旧游戏工具。当前支持 **GBA / GB / GBC / NDS / 3DS / FC / SFC / MD**，
 以及 **PSP（PPSSPP）雏形**（2026-11-28：480×272、音频、键盘/摇杆、即时存档、设置页；
-已用《山脊赛车 2》进比赛、《战神：斯巴达之魂》进开场战斗，均实机跑出 59.9fps）。联机线仅 GBA 可用。
+已用《山脊赛车 2》进比赛、《战神：斯巴达之魂》进开场战斗，均实机跑出 59.9fps）。
+FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 GBA 可用。
 
 ## 运行要求
 
@@ -18,17 +19,30 @@
 - 核心哈希：见 `cores.manifest.json`
 - BIOS：`system\gba_bios.bin`
 - 其它核心（按需放置）：`cores\melonDS_libretro.dll`（NDS）、`cores\azahar_libretro.dll`（3DS）、
-  `cores\ppsspp_libretro.dll`（PSP，需要 `system\PPSSPP\` 资源；缺了会提示 Core system files missing）
+  `cores\ppsspp_libretro.dll`（PSP，需要 `system\PPSSPP\` 资源；缺了会提示 Core system files missing）、
+  `cores\fceumm_libretro.dll`（FC/NES）、`cores\snes9x_libretro.dll`（SFC/SNES）、
+  `cores\genesis_plus_gx_libretro.dll`（MD/Genesis）
 
 ## 使用
 
 - 双击 `RetroTool.exe`，先显示主界面；从菜单 `文件 → 打开 ROM…`（Ctrl+O）载入游戏。
-- 也可以把 `.gba` / `.gb` / `.gbc` / `.nds` / `.3ds` / `.iso` / `.cso` / `.pbp` 文件拖到主窗口里。
+- 也可以把 `.gba` / `.gb` / `.gbc` / `.nds` / `.3ds` / `.iso` / `.cso` / `.pbp` /
+  `.nes` / `.fds` / `.sfc` / `.smc` / `.md` / `.gen` / `.bin` 文件拖到主窗口里。
 - 或者：`RetroTool.exe "C:\games\游戏.gba"`（命令行直接载入；其它机种同理）。
 
 窗口每次启动都按屏幕工作区（扣掉任务栏）重新计算大小，默认略小于屏幕上下边，不会记忆上次的位置和大小。
 
 打开过一次 ROM 后，文件对话框会自动定位到上次的目录。
+
+## FC / SFC / MD 双人（同屏 2P）
+
+- 这三个机种由核心原生支持 2P（libretro port 1），**不需要开两个 RetroTool 窗口**。
+- `设置 → 按键设置…` 选对应机种，右下角“玩家”切 1P/2P；键盘和手柄映射分开保存。
+- 2P 默认键盘：方向 `8/5/4/6`，A/B/C = `1/2/3`，Start = `0`；
+  SFC 的 X/Y = `7/9`，L/R = `Q/E`，Select = `Back`。
+- **FC 2P 手柄没有 Select**，2P 页不会出现 Select；MD 3 键手柄也没有 Select，只有 A/B/C/Start。
+- 2P 手柄走第二个 XInput 手柄（XInput #2）；只有一个手柄时 2P 用键盘即可。
+- MD 目前是 3 键手柄（A/B/C）；6 键的 X/Y/Z/Mode 还没放进按键页。
 
 ## 高 DPI / 4K 电视
 

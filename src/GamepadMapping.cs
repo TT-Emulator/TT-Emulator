@@ -39,6 +39,7 @@ namespace RetroTool
             _map[Actions.B] = GamepadInput.B;
             _map[Actions.X] = GamepadInput.X;
             _map[Actions.Y] = GamepadInput.Y;
+            _map[Actions.C] = GamepadInput.X;
             _map[Actions.L] = GamepadInput.LeftShoulder;
             _map[Actions.R] = GamepadInput.RightShoulder;
             _map[Actions.Start] = GamepadInput.Start;
@@ -124,6 +125,7 @@ namespace RetroTool
                 string id = Actions.GameActions[i];
                 sb.Append(id).Append('=').Append(Get(id).ToString()).Append('\n');
             }
+            sb.Append(Actions.C).Append('=').Append(Get(Actions.C).ToString()).Append('\n');
             sb.Append("sensleft=").Append(SensitivityLeft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("sensright=").Append(SensitivityRight.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             File.WriteAllText(path, sb.ToString(), Encoding.UTF8);

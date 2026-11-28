@@ -10,7 +10,10 @@ namespace RetroTool
         GBC,
         NDS,
         ThreeDS,
-        PSP
+        PSP,
+        FC,
+        SFC,
+        MD
     }
 
     /// <summary>
@@ -25,6 +28,9 @@ namespace RetroTool
         public const string NdsName = "NDS";
         public const string ThreeDsName = "3DS";
         public const string PspName = "PSP";
+        public const string FcName = "FC";
+        public const string SfcName = "SFC";
+        public const string MdName = "MD";
 
         public static string Name(RetroPlatform platform)
         {
@@ -35,6 +41,9 @@ namespace RetroTool
                 case RetroPlatform.NDS: return NdsName;
                 case RetroPlatform.ThreeDS: return ThreeDsName;
                 case RetroPlatform.PSP: return PspName;
+                case RetroPlatform.FC: return FcName;
+                case RetroPlatform.SFC: return SfcName;
+                case RetroPlatform.MD: return MdName;
                 default: return GbaName;
             }
         }
@@ -66,12 +75,15 @@ namespace RetroTool
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
                        "3DS ROM|*.3ds;*.cci;*.cxi;*.cia;*.3dsx;*.app|" +
                        "PSP 游戏|*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd|" +
+                       "FC / NES ROM|*.nes;*.fds|" +
+                       "SFC / SNES ROM|*.sfc;*.smc;*.fig;*.swc|" +
+                       "MD / Genesis ROM|*.md;*.gen;*.smd;*.bin|" +
                        "所有文件|*.*";
             }
         }
@@ -82,7 +94,10 @@ namespace RetroTool
             return ext == ".gba" || ext == ".agb" || ext == ".gb" || ext == ".gbc" || ext == ".sgb"
                 || ext == ".nds" || ext == ".ids" || ext == ".dsi"
                 || ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app"
-                || ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd";
+                || ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd"
+                || ext == ".nes" || ext == ".fds" || ext == ".unf"
+                || ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc"
+                || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -104,6 +119,18 @@ namespace RetroTool
             if (ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app")
             {
                 return RetroPlatform.ThreeDS;
+            }
+            if (ext == ".nes" || ext == ".fds" || ext == ".unf")
+            {
+                return RetroPlatform.FC;
+            }
+            if (ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc")
+            {
+                return RetroPlatform.SFC;
+            }
+            if (ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin")
+            {
+                return RetroPlatform.MD;
             }
             if (ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd")
             {

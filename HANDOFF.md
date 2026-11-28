@@ -97,6 +97,12 @@
 >   修法：`BuildInputMask` 同时算 `_padButtons`；正常游玩不再每帧 `ApplyMask`（仅单帧模式保留）；
 >   D-pad 4~7 无条件映射；`PollGamepad` 挪进 `RunLoop`（渲染线程）、`_windowActive` 缓存，单机不受焦点限制。
 >   验收：用户战神实测手柄全部按键/摇杆正常；`PadMaskTest`/`PadMapTest` PASS；诊断日志存档 `_scratch\pad-diag-20261128\pad.log`。
+> - **2026-11-28 第十四轮：新增 FC / SFC / MD（原生 1P/2P）**：
+>   FCEUmm / Snes9x / Genesis Plus GX；`LibretroCore` 增加 port1 按钮，`PollGamepad2` 读 XInput #2；
+>   按键设置机种页右下角“玩家 1P/2P”，FC 2P **无 Select**、MD 3 键只有 A/B/C/Start、SFC 2P 与 1P 同布局；
+>   存档目录 `saves\Native\FC|SFC|MD\<游戏>\`。验收：2P 核心 port1 测试 PASS、按键 UI PASS、
+>   FC/MD/SFC 均 60fps、FC 即时存档 PASS；截图 `_scratch\classic-*\t008.png`、`_scratch\twoplayer-keys2.png`。
+>   详细：[3.5-FC-SFC-MD.md](handover/3.5-FC-SFC-MD.md)。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
 > - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →

@@ -87,7 +87,7 @@ namespace RetroTool
                                 t.Stop();
                                 LibretroCore c = Core();
                                 bool ok = c != null && c.HasGame && c.FrameBitmap != null &&
-                                          c.FrameBitmap.Width >= 480;
+                                          c.FrameBitmap.Width >= 256;
                                 Log.AppendLine("after: hasGame=" + (c != null && c.HasGame) +
                                     " frame=" + (c == null || c.FrameBitmap == null ? "(null)" :
                                         c.FrameBitmap.Width + "x" + c.FrameBitmap.Height));

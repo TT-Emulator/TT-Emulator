@@ -296,6 +296,7 @@ namespace RetroTool
         private readonly List<IntPtr> _envStrings = new List<IntPtr>();
         private readonly Dictionary<string, string> _coreOptions = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly bool[] _buttons = new bool[16];
+        private readonly bool[] _buttons2 = new bool[16];
         private readonly int[] _inputHits = new int[16];
 
         /// <summary>核心输入回调里看到该按钮为按下的累计次数（诊断用）。</summary>
@@ -1005,6 +1006,11 @@ namespace RetroTool
         {
             _loaded = true;
             _setControllerPort(0, DEVICE_JOYPAD);
+            /* FC/SFC/MD 等原生双打核心：把 2P 端口也设为手柄。 */
+            if (_setControllerPort != null)
+            {
+                _setControllerPort(1, DEVICE_JOYPAD);
+            }
             _getAvInfo(out _av);
 
             if (UseAudio)
@@ -1309,17 +1315,30 @@ namespace RetroTool
 
         public void SetButton(int id, bool down)
         {
-            if (id >= 0 && id < _buttons.Length)
+            SetButton(0, id, down);
+        }
+
+        /// <summary>port 0 = 1P，port 1 = 2P。</summary>
+        public void SetButton(int port, int id, bool down)
+        {
+            bool[] target = port == 1 ? _buttons2 : (port == 0 ? _buttons : null);
+            if (target != null && id >= 0 && id < target.Length)
             {
-                _buttons[id] = down;
+                target[id] = down;
             }
         }
 
         public bool GetButton(int id)
         {
-            if (id >= 0 && id < _buttons.Length)
+            return GetButton(0, id);
+        }
+
+        public bool GetButton(int port, int id)
+        {
+            bool[] source = port == 1 ? _buttons2 : (port == 0 ? _buttons : null);
+            if (source != null && id >= 0 && id < source.Length)
             {
-                return _buttons[id];
+                return source[id];
             }
             return false;
         }
@@ -2030,12 +2049,14 @@ namespace RetroTool
 
         private short OnInputState(uint port, uint device, uint index, uint id)
         {
-            if (port != 0) return 0;
-            if (device == DEVICE_JOYPAD && id < _buttons.Length && _buttons[id])
+            if (port > 1) return 0;
+            bool[] pad = port == 1 ? _buttons2 : _buttons;
+            if (device == DEVICE_JOYPAD && id < pad.Length && pad[id])
             {
-                System.Threading.Interlocked.Increment(ref _inputHits[id]);
+                if (port == 0) System.Threading.Interlocked.Increment(ref _inputHits[id]);
                 return 1;
             }
+            if (port != 0) return 0;
             /* 触摸（NDS/DS 核心）：libretro 指针坐标是 -32767..32767，
                id 0/1 = X/Y，2 = 按下。melonDS 会把指针映射到下屏。 */
             if (device == DEVICE_POINTER)

@@ -67,13 +67,19 @@ namespace RetroTool
 
         public static State Poll()
         {
+            return Poll(0);
+        }
+
+        /// <summary>index 0 = 1P 手柄，index 1 = 2P 手柄（XInput 编号）。</summary>
+        public static State Poll(int index)
+        {
             State s = new State();
             XINPUT_STATE raw;
             int rc;
-            try { rc = XInputGetState14(0, out raw); }
+            try { rc = XInputGetState14(index, out raw); }
             catch (DllNotFoundException)
             {
-                try { rc = XInputGetState13(0, out raw); }
+                try { rc = XInputGetState13(index, out raw); }
                 catch { return s; }
             }
             catch { return s; }

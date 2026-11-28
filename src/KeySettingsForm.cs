@@ -15,8 +15,13 @@ namespace RetroTool
         private readonly List<string> _platformIds = new List<string>();
         private readonly Dictionary<string, KeyBindingConfig> _platformKeys =
             new Dictionary<string, KeyBindingConfig>(StringComparer.Ordinal);
+        private readonly Dictionary<string, KeyBindingConfig> _platformKeys2 =
+            new Dictionary<string, KeyBindingConfig>(StringComparer.Ordinal);
         private readonly Dictionary<string, GamepadMapping> _platformPads =
             new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
+        private readonly Dictionary<string, GamepadMapping> _platformPads2 =
+            new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
+        private readonly Dictionary<TabPage, int> _pagePlayer = new Dictionary<TabPage, int>();
 
         private Panel _nav;
         private TabControl _tabs;
@@ -28,20 +33,25 @@ namespace RetroTool
         private string _capturingPad;
         private GamepadMapping _capturePadMap;
         private TabPage _capturePadPage;
+        private int _capturePadIndex;
         private Timer _padTimer;
         private Timer _stickTimer;
         private readonly HashSet<GamepadInput> _padStartDown = new HashSet<GamepadInput>();
 
         public KeyBindingConfig ResultSystem { get { return _system; } }
         public Dictionary<string, KeyBindingConfig> ResultPlatformKeys { get { return _platformKeys; } }
+        public Dictionary<string, KeyBindingConfig> ResultPlatformKeys2 { get { return _platformKeys2; } }
         public Dictionary<string, GamepadMapping> ResultPlatformPads { get { return _platformPads; } }
+        public Dictionary<string, GamepadMapping> ResultPlatformPads2 { get { return _platformPads2; } }
 
         internal TabControl Tabs { get { return _tabs; } }
         internal int TabCount { get { return _tabs == null ? 0 : _tabs.TabPages.Count; } }
 
         public KeySettingsForm(KeyBindingConfig system,
             Dictionary<string, KeyBindingConfig> platformKeys,
-            Dictionary<string, GamepadMapping> platformGamepads)
+            Dictionary<string, GamepadMapping> platformGamepads,
+            Dictionary<string, KeyBindingConfig> platformKeys2 = null,
+            Dictionary<string, GamepadMapping> platformGamepads2 = null)
         {
             _system = system == null ? KeyBindingConfig.CreateDefault() : system.Clone();
 
@@ -61,6 +71,22 @@ namespace RetroTool
                 _platformIds.Add(def.Id);
                 _platformKeys[def.Id] = kc.Clone();
                 _platformPads[def.Id] = gm.Clone();
+
+                if (Actions.SupportsTwoPlayers(def.Id))
+                {
+                    KeyBindingConfig kc2;
+                    if (platformKeys2 == null || !platformKeys2.TryGetValue(def.Id, out kc2) || kc2 == null)
+                    {
+                        kc2 = KeyBindingConfig.CreateDefaultFor(def.Id, 2);
+                    }
+                    GamepadMapping gm2;
+                    if (platformGamepads2 == null || !platformGamepads2.TryGetValue(def.Id, out gm2) || gm2 == null)
+                    {
+                        gm2 = GamepadMapping.CreateDefault();
+                    }
+                    _platformKeys2[def.Id] = kc2.Clone();
+                    _platformPads2[def.Id] = gm2.Clone();
+                }
             }
 
             Text = "按键设置";
@@ -177,6 +203,37 @@ namespace RetroTool
                 padTitle.SetBounds(16, 16 + keyListHeight + 62, 200, 22);
                 page.Controls.Add(padTitle);
 
+                if (Actions.SupportsTwoPlayers((string)page.Tag))
+                {
+                    Label playerLabel = new Label();
+                    playerLabel.Text = "玩家";
+                    playerLabel.SetBounds(238, 16 + keyListHeight + 62, 44, 22);
+                    page.Controls.Add(playerLabel);
+
+                    ComboBox playerBox = new ComboBox();
+                    playerBox.Name = "playerBox";
+                    playerBox.DropDownStyle = ComboBoxStyle.DropDownList;
+                    playerBox.Items.Add("1P");
+                    playerBox.Items.Add("2P");
+                    playerBox.SelectedIndex = 0;
+                    playerBox.SetBounds(282, 16 + keyListHeight + 60, 90, 24);
+                    playerBox.SelectedIndexChanged += delegate
+                    {
+                        _pagePlayer[page] = playerBox.SelectedIndex == 1 ? 2 : 1;
+                        _capturing = null;
+                        _capturingPad = null;
+                        if (_padTimer != null) _padTimer.Stop();
+                        RefreshPage(page);
+                        UpdatePadCurrent(page);
+                    };
+                    page.Controls.Add(playerBox);
+                    _pagePlayer[page] = 1;
+                }
+                else
+                {
+                    _pagePlayer[page] = 1;
+                }
+
                 ListBox pads = new ListBox();
                 pads.Name = "padList";
                 pads.SetBounds(16, 16 + keyListHeight + 88, 420, 150);
@@ -270,8 +327,17 @@ namespace RetroTool
                 }
                 else
                 {
-                    _platformKeys[(string)page.Tag].ResetGameFor((string)page.Tag);
-                    _platformPads[(string)page.Tag].Reset();
+                    string tag = (string)page.Tag;
+                    if (PlayerFor(page) == 2 && _platformKeys2.ContainsKey(tag))
+                    {
+                        _platformKeys2[tag].ResetGameFor(tag, 2);
+                        _platformPads2[tag].Reset();
+                    }
+                    else
+                    {
+                        _platformKeys[tag].ResetGameFor(tag);
+                        _platformPads[tag].Reset();
+                    }
                 }
                 RefreshPage(page);
                 hint.Text = "本页已恢复默认。";
@@ -362,11 +428,13 @@ namespace RetroTool
         private KeyBindingConfig KeyConfigFor(TabPage page)
         {
             if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return _system;
+            int player = PlayerFor(page);
+            Dictionary<string, KeyBindingConfig> dict = player == 2 ? _platformKeys2 : _platformKeys;
             KeyBindingConfig c;
-            if (!_platformKeys.TryGetValue((string)page.Tag, out c))
+            if (!dict.TryGetValue((string)page.Tag, out c))
             {
-                c = KeyBindingConfig.CreateDefaultFor((string)page.Tag);
-                _platformKeys[(string)page.Tag] = c;
+                c = KeyBindingConfig.CreateDefaultFor((string)page.Tag, player);
+                dict[(string)page.Tag] = c;
             }
             return c;
         }
@@ -374,13 +442,21 @@ namespace RetroTool
         private GamepadMapping PadMapFor(TabPage page)
         {
             if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return null;
+            int player = PlayerFor(page);
+            Dictionary<string, GamepadMapping> dict = player == 2 ? _platformPads2 : _platformPads;
             GamepadMapping m;
-            if (!_platformPads.TryGetValue((string)page.Tag, out m))
+            if (!dict.TryGetValue((string)page.Tag, out m))
             {
                 m = GamepadMapping.CreateDefault();
-                _platformPads[(string)page.Tag] = m;
+                dict[(string)page.Tag] = m;
             }
             return m;
+        }
+
+        private int PlayerFor(TabPage page)
+        {
+            int p;
+            return page != null && _pagePlayer.TryGetValue(page, out p) ? p : 1;
         }
 
         private string[] KeyActionsFor(TabPage page)
@@ -388,7 +464,21 @@ namespace RetroTool
             if (page == null) return Actions.SystemActions;
             string id = (string)page.Tag;
             if (id == PlatformRegistry.GeneralId) return Actions.SystemActions;
-            return Actions.GameActionsFor(id);
+            return Actions.GameActionsFor(id, PlayerFor(page));
+        }
+
+        /// <summary>手柄映射列表只列真有 libretro 按钮位的动作（排除摇杆/6 轴这类键盘专用项）。</summary>
+        private string[] PadActionsFor(TabPage page)
+        {
+            if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return new string[0];
+            string id = (string)page.Tag;
+            string[] all = KeyActionsFor(page);
+            List<string> list = new List<string>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (Actions.LibretroIdFor(id, all[i]) >= 0) list.Add(all[i]);
+            }
+            return list.ToArray();
         }
 
         private ListBox KeyListOf(TabPage page)
@@ -439,9 +529,10 @@ namespace RetroTool
                 int sel = pads.SelectedIndex;
                 pads.BeginUpdate();
                 pads.Items.Clear();
-                for (int i = 0; i < Actions.GameActions.Length; i++)
+                string[] padActions = PadActionsFor(page);
+                for (int i = 0; i < padActions.Length; i++)
                 {
-                    string id = Actions.GameActions[i];
+                    string id = padActions[i];
                     pads.Items.Add(string.Format("{0}    ——    {1}", Actions.LabelFor((string)page.Tag, id),
                         GamepadMapping.Label(map.Get(id))));
                 }
@@ -508,12 +599,13 @@ namespace RetroTool
             ListBox pads = PadListOf(page);
             Label hint = LabelOf(page, "padHint");
             if (pads == null || hint == null) return;
-            if (pads.SelectedIndex < 0 || pads.SelectedIndex >= Actions.GameActions.Length)
+            string[] actions = PadActionsFor(page);
+            if (pads.SelectedIndex < 0 || pads.SelectedIndex >= actions.Length)
             {
                 hint.Text = "选中一行 → 点“按手柄键” → 按下手柄按键。";
                 return;
             }
-            string action = Actions.GameActions[pads.SelectedIndex];
+            string action = actions[pads.SelectedIndex];
             hint.Text = "当前手柄键：" + GamepadMapping.Label(PadMapFor(page).Get(action)) +
                 "\r\n选中一行 → 点“按手柄键” → 按下手柄按键。";
         }
@@ -537,10 +629,10 @@ namespace RetroTool
             if (page == null) return;
             Label detect = LabelOf(page, "padDetect");
             if (detect == null) return;
-            Gamepad.State st = Gamepad.Poll();
+            Gamepad.State st = Gamepad.Poll(PlayerFor(page) == 2 ? 1 : 0);
             if (!st.Connected)
             {
-                detect.Text = "手柄：未连接\r\n\r\n插上 Xbox 兼容手柄后\r\n这里会显示摇杆数值。";
+                detect.Text = "手柄" + PlayerFor(page) + "：未连接\r\n\r\n插上 Xbox 兼容手柄后\r\n这里会显示摇杆数值。";
                 return;
             }
             bool l3 = (st.Buttons & Gamepad.LeftThumb) != 0;
@@ -552,7 +644,7 @@ namespace RetroTool
                 if (GamepadMapping.IsDown(gi, st)) pressed += gi + " ";
             }
             detect.Text =
-                "手柄：已连接\r\n" +
+                "手柄" + PlayerFor(page) + "：已连接\r\n" +
                 "左 LS  X " + StickValue(st.LX) + "  Y " + StickValue(st.LY) + "\r\n" +
                 "        L3 " + (l3 ? "按下" : "—") + "\r\n" +
                 "右 RS  X " + StickValue(st.RX) + "  Y " + StickValue(st.RY) + "\r\n" +
@@ -582,14 +674,17 @@ namespace RetroTool
             if (page == null) return;
             ListBox pads = PadListOf(page);
             if (pads == null || pads.SelectedIndex < 0) return;
-            Gamepad.State st = Gamepad.Poll();
+            string[] actions = PadActionsFor(page);
+            if (pads.SelectedIndex >= actions.Length) return;
+            _capturePadIndex = PlayerFor(page) == 2 ? 1 : 0;
+            Gamepad.State st = Gamepad.Poll(_capturePadIndex);
             Label hint = LabelOf(page, "padHint");
             if (!st.Connected)
             {
-                if (hint != null) hint.Text = "没有检测到手柄。请插上 Xbox 兼容手柄后再试。";
+                if (hint != null) hint.Text = "没有检测到手柄" + PlayerFor(page) + "。请插上 Xbox 兼容手柄后再试。";
                 return;
             }
-            _capturingPad = Actions.GameActions[pads.SelectedIndex];
+            _capturingPad = actions[pads.SelectedIndex];
             _capturePadMap = PadMapFor(page);
             _capturePadPage = page;
             _padStartDown.Clear();
@@ -598,21 +693,22 @@ namespace RetroTool
                 GamepadInput gi = (GamepadInput)g;
                 if (GamepadMapping.IsDown(gi, st)) _padStartDown.Add(gi);
             }
-            if (hint != null) hint.Text = "请按下手柄上的按键…（Esc 取消）";
+            if (hint != null) hint.Text = "请按下手柄" + (_capturePadIndex + 1) + "上的按键…（Esc 取消）";
             _padTimer.Start();
         }
 
         private void PadTimerTick(object sender, EventArgs e)
         {
             if (_capturingPad == null || _padTimer == null) { _padTimer.Stop(); return; }
-            Gamepad.State st = Gamepad.Poll();
+            Gamepad.State st = Gamepad.Poll(_capturePadIndex);
             if (!st.Connected) return;
             for (int g = 1; g <= (int)GamepadInput.RightStick; g++)
             {
                 GamepadInput gi = (GamepadInput)g;
                 if (!GamepadMapping.IsDown(gi, st) || _padStartDown.Contains(gi)) continue;
                 _capturePadMap.Set(_capturingPad, gi);
-                foreach (string action in Actions.GameActions)
+                string[] samePad = PadActionsFor(_capturePadPage);
+                foreach (string action in samePad)
                 {
                     if (action == _capturingPad) continue;
                     if (_capturePadMap.Get(action) == gi) _capturePadMap.Set(action, GamepadInput.None);
@@ -673,7 +769,7 @@ namespace RetroTool
 
                 Keys value = keyData & (Keys.Control | Keys.Shift | Keys.KeyCode);
                 string action = _capturing;
-                if (Actions.IsGameActionFor((string)CurrentPage.Tag, action) &&
+                if (Actions.IsGameActionFor((string)CurrentPage.Tag, action, PlayerFor(CurrentPage)) &&
                     (value & (Keys.Control | Keys.Shift)) != Keys.None)
                 {
                     Label hint0 = LabelOf(CurrentPage, "keyHint");

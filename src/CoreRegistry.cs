@@ -76,6 +76,25 @@ namespace RetroTool
                 PlatformId = "psp", DisplayName = "PPSSPP", Integrated = true,
                 CoreFiles = new[] { "ppsspp_libretro", "ppsspp" },
             });
+            Add(new CoreEntry
+            {
+                PlatformId = "nes", DisplayName = "FCEUmm", Integrated = true,
+                CoreFiles = new[] { "fceumm_libretro", "mesen_libretro", "nestopia_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "fds", FileName = "disksys.rom", Label = "FDS BIOS（磁碟机游戏可选）", Size = 8192, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "snes", DisplayName = "Snes9x", Integrated = true,
+                CoreFiles = new[] { "snes9x_libretro", "snes9x" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "md", DisplayName = "Genesis Plus GX", Integrated = true,
+                CoreFiles = new[] { "genesis_plus_gx_libretro", "genesis_plus_gx" },
+            });
         }
 
         private static void Add(CoreEntry e) { Map[e.PlatformId] = e; }
@@ -155,7 +174,7 @@ namespace RetroTool
             else if (key.Contains("melonds")) id = "nds";
             else if (key.Contains("azahar") || key.Contains("citra")) id = "3ds";
             else if (key.Contains("snes9x") || key.Contains("bsnes")) id = "snes";
-            else if (key.Contains("nestopia") || key.Contains("fceumm") || key.Contains("quicknes")) id = "nes";
+            else if (key.Contains("nestopia") || key.Contains("fceumm") || key.Contains("quicknes") || key.Contains("mesen")) id = "nes";
             else if (key.Contains("genesis") || key.Contains("picodrive")) id = "md";
             else if (key.Contains("mednafen") && key.Contains("pce")) id = "pce";
             else if (key.Contains("mednafen") && (key.Contains("wswan") || key.Contains("wonderswan"))) id = "ws";

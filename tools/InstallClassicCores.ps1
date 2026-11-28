@@ -1,0 +1,30 @@
+# 下载 FC/SFC/MD 的三个 libretro 核心到 cores\；已存在且哈希匹配就跳过。
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$cores = Join-Path $root "cores"
+New-Item -ItemType Directory -Force $cores | Out-Null
+$items = @(
+    @{ Name = "fceumm"; Sha = "A13B122918E059E55463B47F5C55180525DCB57E876B1E947716237BF9DAE47F" },
+    @{ Name = "snes9x"; Sha = "20D4E67C083CE59BEE748533CC309700721943D1EDA83BEFBD073ED2988A3649" },
+    @{ Name = "genesis_plus_gx"; Sha = "C5FD8839CF1FB109AD2A01FD5FD7AA6013650F02B0240D2F4C2DBBF1FEAA9C67" }
+)
+$tmp = Join-Path $root "_scratch\core-download"
+New-Item -ItemType Directory -Force $tmp | Out-Null
+foreach ($it in $items) {
+    $dll = Join-Path $cores ($it.Name + "_libretro.dll")
+    if (Test-Path $dll) {
+        $h = (Get-FileHash $dll -Algorithm SHA256).Hash
+        if ($h -eq $it.Sha) { Write-Host "[ok] $($it.Name) 已存在"; continue }
+    }
+    $zip = Join-Path $tmp ($it.Name + ".zip")
+    Write-Host "[dl] $($it.Name) ..."
+    Invoke-WebRequest -Uri "https://buildbot.libretro.com/nightly/windows/x86_64/latest/$($it.Name)_libretro.dll.zip" -OutFile $zip
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    $src = Join-Path $tmp ($it.Name + "_libretro.dll")
+    if (!(Test-Path $src)) { throw "压缩包中没有 $($it.Name)_libretro.dll" }
+    $h = (Get-FileHash $src -Algorithm SHA256).Hash
+    if ($h -ne $it.Sha) { Write-Warning "哈希不一致：$h（预期 $($it.Sha)）" }
+    Copy-Item $src $dll -Force
+    Write-Host "[ok] $dll"
+}
+Write-Host "完成。重启 RetroTool 后设置/按键页会出现 FC/SFC/MD。"

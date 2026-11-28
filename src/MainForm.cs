@@ -229,9 +229,13 @@ internal sealed class MainForm : Form
 	private long _frameIndex;
 
 	private readonly bool[] _liveButtons = new bool[16];
+	private readonly bool[] _liveButtons2 = new bool[16];
 	private readonly bool[] _padButtons = new bool[16];
+	private readonly bool[] _padButtons2 = new bool[16];
 	private GamepadMapping _padMap;
+	private GamepadMapping _padMap2;
 	private readonly Dictionary<string, GamepadMapping> _padMaps = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
+	private readonly Dictionary<string, GamepadMapping> _padMaps2 = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
 	private bool _kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight;
 	private bool _motPitchUp, _motPitchDown, _motYawLeft, _motYawRight, _motRollLeft, _motRollRight;
 	private bool _motionLocked;
@@ -296,8 +300,10 @@ internal sealed class MainForm : Form
 	private string _lastRomDir;
 
 	private KeyBindingConfig _keys;              // 当前机种的游戏键
+	private KeyBindingConfig _keys2;             // 当前机种的 2P 键盘
 	private KeyBindingConfig _systemKeys;        // 系统功能快捷键（各机种共用）
 	private readonly Dictionary<string, KeyBindingConfig> _platformKeys = new Dictionary<string, KeyBindingConfig>(StringComparer.Ordinal);
+	private readonly Dictionary<string, KeyBindingConfig> _platformKeys2 = new Dictionary<string, KeyBindingConfig>(StringComparer.Ordinal);
 
 	private ScaleMode _scaleMode;
 
@@ -547,6 +553,8 @@ internal sealed class MainForm : Form
 		_systemKeys = LoadSystemKeys();
 		_padMap = GetPadMap(PlatformRegistry.GbaId);
 		_keys = GetGameKeys(PlatformRegistry.GbaId);
+		_padMap2 = null;
+		_keys2 = null;
 		LoadSettings(SettingsPath);
 		if (string.Equals(linkMode, "host", StringComparison.OrdinalIgnoreCase))
 		{
@@ -1348,7 +1356,8 @@ internal sealed class MainForm : Form
 			_core.FrameReady = false;
 			for (int i = 0; i < 16; i++)
 			{
-				_core.SetButton(i, down: false);
+				_core.SetButton(0, i, down: false);
+				_core.SetButton(1, i, down: false);
 			}
 			if (!EnsureCore(platform, SaveDirFor(platform, fileNameWithoutExtension)))
 			{
@@ -1917,6 +1926,9 @@ internal sealed class MainForm : Form
 			RetroPlatform.NDS => "melonDS_libretro.dll", 
 			RetroPlatform.ThreeDS => "azahar_libretro.dll", 
 			RetroPlatform.PSP => "ppsspp_libretro.dll", 
+			RetroPlatform.FC => "fceumm_libretro.dll",
+			RetroPlatform.SFC => "snes9x_libretro.dll",
+			RetroPlatform.MD => "genesis_plus_gx_libretro.dll",
 			_ => "mgba_libretro.dll", 
 		};
 	}
@@ -1944,6 +1956,11 @@ internal sealed class MainForm : Form
 			{
 				return text2;
 			}
+			if (platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD)
+			{
+				string fallback = CoreRegistry.CorePath(PlatformRegistry.TabIdFor(platform));
+				if (fallback != null) return fallback;
+			}
 			if (platform == RetroPlatform.ThreeDS)
 			{
 				string[] array = new string[3] { "azahar_libretro.dll", "citra_libretro.dll", "panda3ds_libretro.dll" };
@@ -1966,7 +1983,9 @@ internal sealed class MainForm : Form
 				}
 			}
 		}
-		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP) ? null : FindCore();
+		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP ||
+			platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD)
+			? null : FindCore();
 	}
 
 	private string SaveDirFor(RetroPlatform platform, string gameName)
@@ -1980,6 +1999,9 @@ internal sealed class MainForm : Form
 			RetroPlatform.NDS => Path.Combine(_saveRoot, "Native", "NDS", SaveManager.Sanitize(gameName)), 
 			RetroPlatform.ThreeDS => Path.Combine(_saveRoot, "Native", "3DS", SaveManager.Sanitize(gameName)), 
 			RetroPlatform.PSP => Path.Combine(_saveRoot, "Native", "PSP", SaveManager.Sanitize(gameName)), 
+			RetroPlatform.FC => Path.Combine(_saveRoot, "Native", "FC", SaveManager.Sanitize(gameName)),
+			RetroPlatform.SFC => Path.Combine(_saveRoot, "Native", "SFC", SaveManager.Sanitize(gameName)),
+			RetroPlatform.MD => Path.Combine(_saveRoot, "Native", "MD", SaveManager.Sanitize(gameName)),
 			_ => null, 
 		};
 		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，
@@ -2001,7 +2023,7 @@ internal sealed class MainForm : Form
 		string text = ResolveCorePath(platform);
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：fceumm_libretro.dll\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
 		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
@@ -3975,11 +3997,21 @@ internal sealed class MainForm : Form
 				e.Handled = true;
 				return;
 			}
-			int num = _keys.LibretroIdFor(e.KeyCode);
+			string tabId = PlatformRegistry.TabIdFor(_platform);
+			int num = _keys.LibretroIdFor(e.KeyCode, tabId);
 			if (num >= 0)
 			{
-				PressButton(num, down: true);
+				PressButton(0, num, down: true);
 				e.Handled = true;
+			}
+			else if (_keys2 != null)
+			{
+				int num2 = _keys2.LibretroIdFor(e.KeyCode, tabId);
+				if (num2 >= 0)
+				{
+					PressButton(1, num2, down: true);
+					e.Handled = true;
+				}
 			}
 		}
 	}
@@ -4009,11 +4041,21 @@ internal sealed class MainForm : Form
 			e.Handled = true;
 			return;
 		}
-		int num = _keys.LibretroIdFor(e.KeyCode);
+		string tabId = PlatformRegistry.TabIdFor(_platform);
+		int num = _keys.LibretroIdFor(e.KeyCode, tabId);
 		if (num >= 0)
 		{
-			PressButton(num, down: false);
+			PressButton(0, num, down: false);
 			e.Handled = true;
+		}
+		if (_keys2 != null)
+		{
+			int num2 = _keys2.LibretroIdFor(e.KeyCode, tabId);
+			if (num2 >= 0)
+			{
+				PressButton(1, num2, down: false);
+				e.Handled = true;
+			}
 		}
 	}
 
@@ -4322,7 +4364,12 @@ internal sealed class MainForm : Form
 		else
 		{
 			string legacy = Path.Combine(_configDir, "gamepad.txt");
-			map = File.Exists(legacy) ? GamepadMapping.Load(legacy) : GamepadMapping.CreateDefault();
+			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal);
+			map = (!newPlatform && File.Exists(legacy))
+				? GamepadMapping.Load(legacy)
+				: GamepadMapping.CreateDefault();
 			try { map.Save(path); } catch { }
 		}
 		_padMaps[tabId] = map;
@@ -4341,7 +4388,12 @@ internal sealed class MainForm : Form
 		else
 		{
 			string legacy = Path.Combine(_configDir, "keys.txt");
-			cfg = File.Exists(legacy) ? KeyBindingConfig.Load(legacy) : KeyBindingConfig.CreateDefaultFor(tabId);
+			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal);
+			cfg = (!newPlatform && File.Exists(legacy))
+				? KeyBindingConfig.Load(legacy)
+				: KeyBindingConfig.CreateDefaultFor(tabId);
 			try { cfg.Save(path); } catch { }
 		}
 		if (string.Equals(tabId, PlatformRegistry.ThreeDsId, StringComparison.Ordinal) &&
@@ -4372,6 +4424,40 @@ internal sealed class MainForm : Form
 		return cfg;
 	}
 
+	private GamepadMapping GetPadMap2(string tabId)
+	{
+		GamepadMapping map;
+		if (_padMaps2.TryGetValue(tabId, out map)) return map;
+		string path = Path.Combine(_configDir, "gamepad-" + tabId + "-2p.txt");
+		map = File.Exists(path) ? GamepadMapping.Load(path) : GamepadMapping.CreateDefault();
+		if (!File.Exists(path))
+		{
+			try { map.Save(path); } catch { }
+		}
+		_padMaps2[tabId] = map;
+		return map;
+	}
+
+	private KeyBindingConfig GetGameKeys2(string tabId)
+	{
+		KeyBindingConfig cfg;
+		if (_platformKeys2.TryGetValue(tabId, out cfg)) return cfg;
+		string path = Path.Combine(_configDir, "keys-" + tabId + "-2p.txt");
+		cfg = File.Exists(path) ? KeyBindingConfig.Load(path) : KeyBindingConfig.CreateDefaultFor(tabId, 2);
+		bool valid = cfg.Get(Actions.Up) != Keys.None || cfg.Get(Actions.A) != Keys.None ||
+			cfg.Get(Actions.C) != Keys.None;
+		if (!valid)
+		{
+			cfg = KeyBindingConfig.CreateDefaultFor(tabId, 2);
+		}
+		if (!File.Exists(path))
+		{
+			try { cfg.Save(path); } catch { }
+		}
+		_platformKeys2[tabId] = cfg;
+		return cfg;
+	}
+
 	private void RefreshGameKeys()
 	{
 		string tabId = PlatformRegistry.TabIdFor(_platform);
@@ -4379,6 +4465,16 @@ internal sealed class MainForm : Form
 		/* 手柄映射也必须跟着机种走：构造时默认是 GBA，载入 PSP 后若不刷新，
 		   玩家在 PSP 页设的“○=B / ×=A”等映射不会生效（表现为手柄按键无效或错位）。 */
 		_padMap = GetPadMap(tabId);
+		if (Actions.SupportsTwoPlayers(tabId))
+		{
+			_keys2 = GetGameKeys2(tabId);
+			_padMap2 = GetPadMap2(tabId);
+		}
+		else
+		{
+			_keys2 = null;
+			_padMap2 = null;
+		}
 	}
 
 	private void OpenKeySettings()
@@ -4387,7 +4483,7 @@ internal sealed class MainForm : Form
 		_paused = true;
 		try
 		{
-			using KeySettingsForm keySettingsForm = new KeySettingsForm(_systemKeys, _platformKeys, _padMaps);
+			using KeySettingsForm keySettingsForm = new KeySettingsForm(_systemKeys, _platformKeys, _padMaps, _platformKeys2, _padMaps2);
 			if (keySettingsForm.ShowDialog(this) == DialogResult.OK)
 			{
 				_systemKeys = keySettingsForm.ResultSystem;
@@ -4401,6 +4497,16 @@ internal sealed class MainForm : Form
 				{
 					_padMaps[kv.Key] = kv.Value;
 					kv.Value.Save(Path.Combine(_configDir, "gamepad-" + kv.Key + ".txt"));
+				}
+				foreach (KeyValuePair<string, KeyBindingConfig> kv in keySettingsForm.ResultPlatformKeys2)
+				{
+					_platformKeys2[kv.Key] = kv.Value;
+					kv.Value.Save(Path.Combine(_configDir, "keys-" + kv.Key + "-2p.txt"));
+				}
+				foreach (KeyValuePair<string, GamepadMapping> kv in keySettingsForm.ResultPlatformPads2)
+				{
+					_padMaps2[kv.Key] = kv.Value;
+					kv.Value.Save(Path.Combine(_configDir, "gamepad-" + kv.Key + "-2p.txt"));
 				}
 				_padMap = GetPadMap(PlatformRegistry.TabIdFor(_platform));
 				RefreshGameKeys();
@@ -4752,14 +4858,20 @@ internal sealed class MainForm : Form
 
 private void PressButton(int id, bool down)
 	{
-		if (id < 0 || id >= _liveButtons.Length)
+		PressButton(0, id, down);
+	}
+
+	private void PressButton(int port, int id, bool down)
+	{
+		bool[] live = port == 1 ? _liveButtons2 : _liveButtons;
+		if (id < 0 || id >= live.Length)
 		{
 			return;
 		}
-		bool flag = _liveButtons[id];
-		_liveButtons[id] = down;
-		ApplyButton(id);
-		if (down && _frameMode && !flag)
+		bool flag = live[id];
+		live[id] = down;
+		ApplyButton(port, id);
+		if (port == 0 && down && _frameMode && !flag)
 		{
 			int num = _frameCombo.IndexOf(id);
 			if (num >= 0)
@@ -4777,27 +4889,46 @@ private void PressButton(int id, bool down)
 
 	private void ApplyButton(int id)
 	{
-		if (_core == null || id < 0 || id >= _liveButtons.Length) return;
-		_core.SetButton(id, _liveButtons[id] || _padButtons[id]);
+		ApplyButton(0, id);
+	}
+
+	private void ApplyButton(int port, int id)
+	{
+		bool[] live = port == 1 ? _liveButtons2 : _liveButtons;
+		bool[] pad = port == 1 ? _padButtons2 : _padButtons;
+		if (_core == null || id < 0 || id >= live.Length) return;
+		_core.SetButton(port, id, live[id] || pad[id]);
 	}
 
 	private void SetPadButton(int id, bool down)
 	{
-		if (id < 0 || id >= _padButtons.Length) return;
-		if (_padButtons[id] == down) return;
-		_padButtons[id] = down;
-		ApplyButton(id);
+		SetPadButton(0, id, down);
+	}
+
+	private void SetPadButton(int port, int id, bool down)
+	{
+		bool[] pad = port == 1 ? _padButtons2 : _padButtons;
+		if (id < 0 || id >= pad.Length) return;
+		if (pad[id] == down) return;
+		pad[id] = down;
+		ApplyButton(port, id);
 	}
 
 	private void ReleasePadButtons()
 	{
-		for (int i = 0; i < _padButtons.Length; i++)
+		ReleasePadButtons(0);
+	}
+
+	private void ReleasePadButtons(int port)
+	{
+		bool[] pad = port == 1 ? _padButtons2 : _padButtons;
+		for (int i = 0; i < pad.Length; i++)
 		{
-			if (!_padButtons[i]) continue;
-			_padButtons[i] = false;
-			ApplyButton(i);
+			if (!pad[i]) continue;
+			pad[i] = false;
+			ApplyButton(port, i);
 		}
-		if (_core != null && _core.HasGame) _core.SetAnalog(0, 0, 0, 0);
+		if (port == 0 && _core != null && _core.HasGame) _core.SetAnalog(0, 0, 0, 0);
 	}
 
 	private bool OurWindowActive()
@@ -4830,19 +4961,18 @@ private void PressButton(int id, bool down)
 		}
 
 		Gamepad.State st = Gamepad.Poll();
+		PollGamepad2();
 		if (!st.Connected)
 		{
 			ReleasePadButtons();
 			return;
 		}
-		SetPadButton(8, GamepadMapping.IsDown(_padMap.Get(Actions.A), st));
-		SetPadButton(0, GamepadMapping.IsDown(_padMap.Get(Actions.B), st));
-		SetPadButton(9, GamepadMapping.IsDown(_padMap.Get(Actions.X), st));
-		SetPadButton(1, GamepadMapping.IsDown(_padMap.Get(Actions.Y), st));
-		SetPadButton(10, GamepadMapping.IsDown(_padMap.Get(Actions.L), st));
-		SetPadButton(11, GamepadMapping.IsDown(_padMap.Get(Actions.R), st));
-		SetPadButton(3, GamepadMapping.IsDown(_padMap.Get(Actions.Start), st));
-		SetPadButton(2, GamepadMapping.IsDown(_padMap.Get(Actions.Select), st));
+		string[] p1Actions = Actions.GameActionsFor(PlatformRegistry.TabIdFor(_platform), 1);
+		for (int i = 0; i < p1Actions.Length; i++)
+		{
+			int lid = Actions.LibretroIdFor(PlatformRegistry.TabIdFor(_platform), p1Actions[i]);
+			if (lid >= 0) SetPadButton(0, lid, GamepadMapping.IsDown(_padMap.Get(p1Actions[i]), st));
+		}
 
 		bool padUp = GamepadMapping.IsDown(_padMap.Get(Actions.Up), st);
 		bool padDown = GamepadMapping.IsDown(_padMap.Get(Actions.Down), st);
@@ -4890,6 +5020,47 @@ private void PressButton(int id, bool down)
 			SetPadButton(6, padLeft || left);
 			SetPadButton(7, padRight || right);
 		}
+	}
+
+	private void PollGamepad2()
+	{
+		string tabId = PlatformRegistry.TabIdFor(_platform);
+		if (!Actions.SupportsTwoPlayers(tabId) || _padMap2 == null)
+		{
+			ReleasePadButtons(1);
+			return;
+		}
+		Gamepad.State st = Gamepad.Poll(1);
+		if (!st.Connected)
+		{
+			ReleasePadButtons(1);
+			return;
+		}
+		string[] actions = Actions.GameActionsFor(tabId, 2);
+		for (int i = 0; i < actions.Length; i++)
+		{
+			string action = actions[i];
+			int lid = Actions.LibretroIdFor(tabId, action);
+			if (lid < 0) continue;
+			SetPadButton(1, lid, GamepadMapping.IsDown(_padMap2.Get(action), st));
+		}
+		bool padUp = GamepadMapping.IsDown(_padMap2.Get(Actions.Up), st);
+		bool padDown = GamepadMapping.IsDown(_padMap2.Get(Actions.Down), st);
+		bool padLeft = GamepadMapping.IsDown(_padMap2.Get(Actions.Left), st);
+		bool padRight = GamepadMapping.IsDown(_padMap2.Get(Actions.Right), st);
+		SetPadButton(1, 4, padUp);
+		SetPadButton(1, 5, padDown);
+		SetPadButton(1, 6, padLeft);
+		SetPadButton(1, 7, padRight);
+
+		float lx = ClampStick(st.LX * _padMap2.SensitivityLeft);
+		float ly = ClampStick(st.LY * _padMap2.SensitivityLeft);
+		bool up, down, left, right;
+		Gamepad.StickToDPad(lx, -ly, out up, out down, out left, out right);
+		SetPadButton(1, 4, padUp || up);
+		SetPadButton(1, 5, padDown || down);
+		SetPadButton(1, 6, padLeft || left);
+		SetPadButton(1, 7, padRight || right);
 	}
 
 	private long _padPostTick;
@@ -4988,10 +5159,13 @@ private void PressButton(int id, bool down)
 		for (int i = 0; i < _liveButtons.Length; i++)
 		{
 			_liveButtons[i] = false;
+			_liveButtons2[i] = false;
 			_padButtons[i] = false;
+			_padButtons2[i] = false;
 			if (_core != null)
 			{
-				_core.SetButton(i, down: false);
+				_core.SetButton(0, i, down: false);
+				_core.SetButton(1, i, down: false);
 			}
 		}
 	}

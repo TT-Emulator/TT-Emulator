@@ -34,6 +34,7 @@ namespace RetroTool
         public const string R = "r";
         public const string Start = "start";
         public const string Select = "select";
+        public const string C = "c";
         public const string FastForward = "fastforward";
         public const string Pause = "pause";
         public const string Fullscreen = "fullscreen";
@@ -88,6 +89,7 @@ namespace RetroTool
         public static readonly string[] All = new string[]
         {
             Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+            C,
             FastForward, Pause, Fullscreen, MemorySearch,
             FrameStep, Rewind, RewindStep,
             StickUp, StickDown, StickLeft, StickRight,
@@ -111,6 +113,7 @@ namespace RetroTool
                 case R: return "R";
                 case Start: return "Start";
                 case Select: return "Select";
+                case C: return "C";
                 case FastForward: return "快进（按住）";
                 case Pause: return "暂停 / 继续";
                 case Fullscreen: return "全屏";
@@ -152,8 +155,23 @@ namespace RetroTool
         /// <summary>按真机手柄给每个机种列出实际存在的游戏键。</summary>
         public static string[] GameActionsFor(string platformId)
         {
+            return GameActionsFor(platformId, 1);
+        }
+
+        /// <summary>player=2 时按 2P 真机手柄列键（FC 2P 没有 Select）。</summary>
+        public static string[] GameActionsFor(string platformId, int player)
+        {
             switch ((platformId ?? "").ToLowerInvariant())
             {
+                case "nes":
+                    return player == 2
+                        ? new string[] { Up, Down, Left, Right, A, B, Start }
+                        : new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                case "snes":
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
+                case "md":
+                    /* MD 3 键手柄：A/B/C + Start，没有 Select；X/Y/Z 是 6 键手柄，暂不列。 */
+                    return new string[] { Up, Down, Left, Right, A, B, C, Start };
                 case "gbc":
                     /* DMG/GBC：十字键 + A/B + Start/Select，没有 L/R、X/Y。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
@@ -179,9 +197,21 @@ namespace RetroTool
             }
         }
 
+        /// <summary>哪些机种原生支持同屏 2P（不是开两个窗口）。</summary>
+        public static bool SupportsTwoPlayers(string platformId)
+        {
+            string id = (platformId ?? "").ToLowerInvariant();
+            return id == "nes" || id == "snes" || id == "md";
+        }
+
         public static bool IsGameActionFor(string platformId, string id)
         {
-            return Array.IndexOf(GameActionsFor(platformId), id) >= 0;
+            return IsGameActionFor(platformId, id, 1);
+        }
+
+        public static bool IsGameActionFor(string platformId, string id, int player)
+        {
+            return Array.IndexOf(GameActionsFor(platformId, player), id) >= 0;
         }
 
         /// <summary>键盘摇杆方向合成：上下左右单按为满偏，相邻两键为 45°（0.707 归一化）。</summary>
@@ -201,6 +231,21 @@ namespace RetroTool
         public static bool IsGameAction(string id)
         {
             return LibretroId(id) >= 0;
+        }
+
+        /// <summary>按机种把动作翻译成 libretro 按钮位（MD 的 A/B/C 与 SNES 布局不同）。</summary>
+        public static int LibretroIdFor(string platformId, string id)
+        {
+            if (string.Equals(platformId ?? "", "md", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case A: return 1;   // Genesis Plus GX: RetroPad Y = MD A
+                    case B: return 0;   // RetroPad B = MD B
+                    case C: return 8;   // RetroPad A = MD C
+                }
+            }
+            return LibretroId(id);
         }
 
         public static int LibretroId(string id)
@@ -250,6 +295,7 @@ namespace RetroTool
             _map[Actions.R] = Keys.S;
             _map[Actions.Start] = Keys.Enter;
             _map[Actions.Select] = Keys.RShiftKey;
+            _map[Actions.C] = Keys.C;
             _map[Actions.StickUp] = Keys.T;
             _map[Actions.StickDown] = Keys.G;
             _map[Actions.StickLeft] = Keys.F;
@@ -286,17 +332,24 @@ namespace RetroTool
         /// <summary>只重置该机种实际存在的游戏键，不存在的键设为 None。</summary>
         public void ResetGameFor(string platformId)
         {
-            string[] allowed = Actions.GameActionsFor(platformId);
-            foreach (string id in Actions.GameActions)
-            {
-                if (Array.IndexOf(allowed, id) < 0)
-                {
-                    _map[id] = Keys.None;
-                    continue;
-                }
-            }
+            ResetGameFor(platformId, 1);
+        }
+
+        public void ResetGameFor(string platformId, int player)
+        {
+            string[] allowed = Actions.GameActionsFor(platformId, player);
             ResetGame();
-            foreach (string id in Actions.GameActions)
+            if (player == 2)
+            {
+                ApplyPlayer2GameDefaults();
+            }
+            string[] allGame = new string[]
+            {
+                Actions.Up, Actions.Down, Actions.Left, Actions.Right,
+                Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
+                Actions.Start, Actions.Select, Actions.C
+            };
+            foreach (string id in allGame)
             {
                 if (Array.IndexOf(allowed, id) < 0) _map[id] = Keys.None;
             }
@@ -311,6 +364,31 @@ namespace RetroTool
             {
                 if (!analog) _map[id] = Keys.None;
             }
+        }
+
+        /// <summary>2P 默认键盘：方向 8456，A/B/X=123，Y=9，L/R=Q/E，Start=0，Select=Back。</summary>
+        private void ApplyPlayer2GameDefaults()
+        {
+            _map[Actions.Up] = Keys.D8;
+            _map[Actions.Down] = Keys.D5;
+            _map[Actions.Left] = Keys.D4;
+            _map[Actions.Right] = Keys.D6;
+            _map[Actions.A] = Keys.D1;
+            _map[Actions.B] = Keys.D2;
+            _map[Actions.X] = Keys.D3;
+            _map[Actions.Y] = Keys.D9;
+            _map[Actions.L] = Keys.Q;
+            _map[Actions.R] = Keys.E;
+            _map[Actions.Start] = Keys.D0;
+            _map[Actions.Select] = Keys.Back;
+            _map[Actions.C] = Keys.D3;
+        }
+
+        public static KeyBindingConfig CreateDefaultFor(string platformId, int player)
+        {
+            KeyBindingConfig c = CreateDefault();
+            c.ResetGameFor(platformId, player);
+            return c;
         }
 
         public static KeyBindingConfig CreateDefault()
@@ -347,10 +425,15 @@ namespace RetroTool
 
         public int LibretroIdFor(Keys key)
         {
+            return LibretroIdFor(key, null);
+        }
+
+        public int LibretroIdFor(Keys key, string platformId)
+        {
             for (int i = 0; i < Actions.All.Length; i++)
             {
                 string id = Actions.All[i];
-                int lid = Actions.LibretroId(id);
+                int lid = Actions.LibretroIdFor(platformId, id);
                 if (lid < 0) continue;
                 if (Get(id) == key) return lid;
             }
