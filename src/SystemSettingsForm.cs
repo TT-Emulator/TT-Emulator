@@ -38,6 +38,7 @@ namespace RetroTool
         private ComboBox _ndsViewBox;
         private bool _ndsSplitView;
         private bool _ndsViewFree;
+        private bool _ndsViewDirty;
         private string _ndsGbaPath;
         private TextBox _ndsGbaBox;
         private bool _ndsGbaAsk;
@@ -237,6 +238,12 @@ namespace RetroTool
                 if (_ndsViewBox.SelectedIndex == 2) return "Free";
                 return _ndsViewBox.SelectedIndex == 0 ? "Split" : "Combined";
             }
+        }
+
+        /// <summary>用户是否在设置里手动改过“屏幕呈现”。</summary>
+        public bool ResultNdsViewDirty
+        {
+            get { return _ndsViewDirty; }
         }
 
         /// <summary>载入 NDS 时是否弹窗询问 Slot-2（settings.ndsgbaask）。</summary>
@@ -1131,6 +1138,7 @@ namespace RetroTool
             _ndsViewBox.Items.Add("贴合（上下两屏连在一起）");
             _ndsViewBox.Items.Add("自由布局（双窗口：上屏 + 下屏独立窗口）");
             _ndsViewBox.SelectedIndex = _ndsViewFree ? 2 : (_ndsSplitView ? 0 : 1);
+            _ndsViewBox.SelectedIndexChanged += delegate { _ndsViewDirty = true; };
             _ndsViewBox.SetBounds(108, 90, 240, 24);
             page.Controls.Add(_ndsViewBox);
 

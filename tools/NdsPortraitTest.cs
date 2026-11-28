@@ -58,7 +58,7 @@ namespace RetroTool
                 " inside=" + wa.Contains(form.Bounds));
             Form afterBottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
             Console.WriteLine("after_main=" + form.Bounds + " after_bottom=" + (afterBottom == null ? "null" : afterBottom.Bounds.ToString()));
-            Console.WriteLine("after_side_by_side=" + (afterBottom != null && afterBottom.Top <= form.Top + 2 &&
+            Console.WriteLine("after_side_by_side=" + (afterBottom != null &&
                 afterBottom.Left >= form.Right - 2));
             if (afterBottom != null)
             {

@@ -105,6 +105,7 @@ internal sealed class MainForm : Form
 	private bool _ndsBootDirectly = true;
 
 	private bool _ndsSplitView = true;
+	private string _ndsViewPreference = "Split";
 	private bool _ndsPortrait;
 	private bool _ndsPortraitCw = true;
 
@@ -2677,9 +2678,9 @@ internal sealed class MainForm : Form
 				stringBuilder.Append("sgbborders=").Append(_sgbBorders ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
 				stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
-				stringBuilder.Append("ndsview=").Append(_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")).Append('\n');
-		stringBuilder.Append("ndsportrait=").Append(_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off").Append('\n');
-				stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
+				stringBuilder.Append("ndsview=").Append(string.IsNullOrEmpty(_ndsViewPreference) ? "Split" : _ndsViewPreference).Append('\n');
+		stringBuilder.Append("ndsportrait=Off").Append('\n');
+				stringBuilder.Append("ndsdual=").Append(_ndsViewPreference == "Free" ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
 		stringBuilder.Append("ndsbottomauto=").Append(_bottomAutoAligned ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndsfreetop=").Append(NormRectToString(_ndsTopNorm)).Append('\n');
@@ -4663,7 +4664,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath,
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, (_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath,
 				_pad1Index, _pad2Index, _rumbleEnabled,
 				_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off");
 			string backgroundBefore = _backgroundImage;
@@ -4754,8 +4755,13 @@ internal sealed class MainForm : Form
 				_ndsGbaAsk = systemSettingsForm.ResultNdsGbaAsk;
 				_ndsAudioInterp = systemSettingsForm.ResultNdsAudioInterp;
 				string resultNdsView = systemSettingsForm.ResultNdsView;
-				bool flag7 = string.Equals(resultNdsView, "Free", StringComparison.Ordinal);
-				bool flag8 = string.Equals(resultNdsView, "Split", StringComparison.Ordinal);
+				bool viewDirty = systemSettingsForm.ResultNdsViewDirty;
+				bool flag7 = viewDirty ? string.Equals(resultNdsView, "Free", StringComparison.Ordinal) : _ndsDualScreen;
+				bool flag8 = viewDirty ? string.Equals(resultNdsView, "Split", StringComparison.Ordinal) : _ndsSplitView;
+				if (viewDirty)
+				{
+					_ndsViewPreference = resultNdsView;
+				}
 				ndsRenderChanged |= flag7 != _ndsDualScreen || flag8 != _ndsSplitView;
 				if (flag7 && !_ndsDualScreen)
 				{
@@ -4764,10 +4770,7 @@ internal sealed class MainForm : Form
 				}
 				_ndsDualScreen = flag7;
 				_ndsFreeLayout = false;
-				if (flag8 != _ndsSplitView)
-				{
-					_ndsSplitView = flag8;
-				}
+				_ndsSplitView = flag8;
 				_bottomTopmost = systemSettingsForm.ResultNdsBottomTopmost;
 				_ndsBottomChromeless = systemSettingsForm.ResultNdsBottomChromeless;
 				_ndsBottomFullscreen = systemSettingsForm.ResultNdsBottomFullscreen;
@@ -6724,6 +6727,7 @@ private void PressButton(int id, bool down)
 		_ndsConsoleMode = "DS";
 		_ndsBootDirectly = true;
 		_ndsSplitView = true;
+		_ndsViewPreference = "Split";
 		_ndsPortrait = false;
 		_ndsPortraitCw = true;
 		_ndsFreeLayout = false;
@@ -6927,21 +6931,20 @@ private void PressButton(int id, bool down)
 			}
 			else if (string.Equals(text3, "ndsview", StringComparison.OrdinalIgnoreCase))
 			{
-				_ndsDualScreen = string.Equals(text4, "Free", StringComparison.OrdinalIgnoreCase);
+				string view = string.Equals(text4, "Free", StringComparison.OrdinalIgnoreCase) ? "Free" :
+					(string.Equals(text4, "Combined", StringComparison.OrdinalIgnoreCase) ? "Combined" : "Split");
+				_ndsViewPreference = view;
+				_ndsDualScreen = view == "Free";
 				_ndsFreeLayout = false;
-				_ndsSplitView = !_ndsDualScreen && !string.Equals(text4, "Combined", StringComparison.OrdinalIgnoreCase);
+				_ndsSplitView = view == "Split";
 			}
 			else if (string.Equals(text3, "ndsportrait", StringComparison.OrdinalIgnoreCase))
 			{
-				_ndsPortrait = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
-				_ndsPortraitCw = !string.Equals(text4, "CCW", StringComparison.OrdinalIgnoreCase);
+				/* 横竖屏方向只在本次运行有效，重启固定回横屏。 */
 			}
 			else if (string.Equals(text3, "ndsdual", StringComparison.OrdinalIgnoreCase))
 			{
-				if (string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase))
-				{
-					_ndsDualScreen = true;
-				}
+				/* 旧字段；以 ndsview 的呈现偏好为准，避免临时关闭下屏被误当永久设置。 */
 			}
 			else if (string.Equals(text3, "ndsbottomtop", StringComparison.OrdinalIgnoreCase))
 			{
@@ -7290,35 +7293,20 @@ private void PressButton(int id, bool down)
 		{
 			return;
 		}
-		/* 先按主窗口上屏的像素高度给下屏同样的竖屏尺寸；位置稍后改成左右平齐。 */
+		/* 先按主窗口上屏的像素高度给下屏同样的竖屏尺寸。 */
 		AlignBottomBelowMain();
+		_bottomForm.TopInset = 0;
 		_bottomMovingProgrammatic = true;
-		/* 主窗口顶部有菜单栏，下屏没有；给下屏补同高的顶部留白，
-		   让两个窗口外框同高、游戏画面顶边也对齐。 */
-		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
-		int mainChrome = Math.Max(0, base.Height - base.ClientSize.Height);
-		int bottomChrome = Math.Max(0, _bottomForm.Height - _bottomForm.ClientSize.Height);
-		int topInset = Math.Max(0, mainChrome + menuH + _frameBorder - bottomChrome);
-		_bottomForm.TopInset = topInset;
-		if (topInset > 0)
-		{
-			_bottomForm.ClientSize = new Size(_bottomForm.ClientSize.Width,
-				_bottomForm.ClientSize.Height + topInset);
-		}
 
 		Screen screen = Screen.FromRectangle(base.Bounds) ?? Screen.PrimaryScreen;
 		Rectangle wa = screen.WorkingArea;
 		int gap = Dpi.S(4);
 		int groupW = base.Width + gap + _bottomForm.Width;
 		int groupH = Math.Max(base.Height, _bottomForm.Height);
-		int x = base.Left;
-		int y = base.Top;
 
-		/* 只做一个整体平移，尽量保持原来的主窗口位置；不因竖屏而把主窗口缩小。 */
-		if (x + groupW > wa.Right) x = wa.Right - groupW;
-		if (x < wa.Left) x = wa.Left;
-		if (y + groupH > wa.Bottom) y = wa.Bottom - groupH;
-		if (y < wa.Top) y = wa.Top;
+		/* 整个左右组合先在屏幕工作区里居中，不再顶着上方。 */
+		int mainX = wa.Left + Math.Max(0, (wa.Width - groupW) / 2);
+		int mainY = wa.Top + Math.Max(0, (wa.Height - groupH) / 2);
 
 		/* 工作区实在放不下时才整体等比缩小，优先保证两个窗口都在屏内。 */
 		double factor = Math.Min(1.0, Math.Min((double)wa.Width / Math.Max(1, groupW),
@@ -7337,12 +7325,33 @@ private void PressButton(int id, bool down)
 				Math.Max(1, (int)Math.Round(_bottomForm.Height * factor) - chromeBH));
 			groupW = base.Width + gap + _bottomForm.Width;
 			groupH = Math.Max(base.Height, _bottomForm.Height);
-			x = Math.Max(wa.Left, Math.Min(x, wa.Right - groupW));
-			y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - groupH));
+			mainX = wa.Left + Math.Max(0, (wa.Width - groupW) / 2);
+			mainY = wa.Top + Math.Max(0, (wa.Height - groupH) / 2);
 		}
 
-		base.Location = new Point(x, y);
-		_bottomForm.Location = new Point(base.Right + gap, y);
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int mainChrome = Math.Max(0, base.Height - base.ClientSize.Height);
+		int bottomChrome = Math.Max(0, _bottomForm.Height - _bottomForm.ClientSize.Height);
+		int mainScreenTop = mainY + mainChrome + menuH + _frameBorder;
+		int bottomTop = mainScreenTop - bottomChrome;
+
+		base.Location = new Point(mainX, mainY);
+		_bottomForm.Location = new Point(base.Right + gap, bottomTop);
+
+		/* 以两个窗口的并集为准做一次夹紧；竖向可不同高，但画面顶边保持同一水平线。 */
+		int left = Math.Min(base.Left, _bottomForm.Left);
+		int right = Math.Max(base.Right, _bottomForm.Right);
+		int top = Math.Min(base.Top, _bottomForm.Top);
+		int bottom = Math.Max(base.Bottom, _bottomForm.Bottom);
+		int dx = 0, dy = 0;
+		if (right > wa.Right) dx = wa.Right - right;
+		if (left + dx < wa.Left) dx = wa.Left - left;
+		if (bottom > wa.Bottom) dy = wa.Bottom - bottom;
+		if (top + dy < wa.Top) dy = wa.Top - top;
+		if (dx != 0) base.Location = new Point(base.Left + dx, base.Top);
+		if (dy != 0) base.Location = new Point(base.Left, base.Top + dy);
+		_bottomForm.Location = new Point(base.Right + gap, bottomTop + dy);
+
 		_bottomMovingProgrammatic = false;
 		_bottomAutoAligned = true;
 		_ndsBottomBounds = _bottomForm.Bounds;
@@ -7402,7 +7411,10 @@ private void PressButton(int id, bool down)
 		_bottomForm.Chromeless = _ndsBottomChromeless;
 		_bottomForm.CloseRequested += delegate
 		{
+			/* 关闭下屏窗口只是临时变成单窗口无缝模式；
+			   _ndsViewPreference 保持 Free，下次启动仍按用户设置恢复双窗口。 */
 			_ndsDualScreen = false;
+			_ndsSplitView = false;
 			try
 			{
 				SaveSettings(SettingsPath);
@@ -7508,13 +7520,13 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("ndstouch=").Append(_ndsTouchMode).Append('\n');
 		stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
 		stringBuilder.Append("ndsboot=").Append(_ndsBootDirectly ? "On" : "Off").Append('\n');
-		stringBuilder.Append("ndsview=").Append(_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")).Append('\n');
-		stringBuilder.Append("ndsportrait=").Append(_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off").Append('\n');
+		stringBuilder.Append("ndsview=").Append(string.IsNullOrEmpty(_ndsViewPreference) ? "Split" : _ndsViewPreference).Append('\n');
+		stringBuilder.Append("ndsportrait=Off").Append('\n');
 		if (_bottomForm != null && !_bottomForm.IsDisposed)
 		{
 			_ndsBottomBounds = _bottomForm.Bounds;
 		}
-		stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ndsdual=").Append(_ndsViewPreference == "Free" ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
 		stringBuilder.Append("ndsbottomauto=").Append(_bottomAutoAligned ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottomtop=").Append(_bottomTopmost ? "On" : "Off").Append('\n');
