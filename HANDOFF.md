@@ -46,7 +46,7 @@
 >   `PspSpeedTest` 10 秒 `avg_emu=59.2 / avg_paint=59.3 / core_fps=59.940`；
 >   输入：`controller.pbp` 在真实主窗口按住 `T`（摇杆上）→ `Analog Y 128→03`，截图 `_scratch\psp-input-*.png`；
 >   `.iso` 也走真实主窗口验过（cube.iso，`av=480x272`）；
-> - **2026-11-28 第二轮**：PSP 设置页（分辨率 1x/2x/3x、CPU 核心、自动跳帧）`PspSettingsTest` **16/16（现 20/20）**，
+> - **2026-11-28 第二轮**：PSP 设置页（分辨率 1x/2x/3x、CPU 核心、自动跳帧）`PspSettingsTest` **16/16（现 24/24）**，
 >   2x 实测 `av=960x544`；即时存档 `PspStateTest` **PASS**（`.rhs` 83,894,469 B，跨进程重开再读也 PASS）；
 >   按键映射 `PspInputTest` **12/12 PASS**（A○/B×/X△/Y□/L/R/Start/Select/十字）；
 >   **存档** `PspSavedataTest` **9/9 PASS**（savedata.elf 按 × 保存出 `PSP\SAVEDATA\...\DATA.BIN`，关核心重开按 ○ 读档）；
@@ -57,16 +57,22 @@
 >   `psy-ridr2.iso`（1,523,023,872 B）加载 → SELECT/START/○ 进比赛；真实 MainForm 比赛段 15 秒
 >   **`avg_fps=59.9 / avg_paint=60.0`、`maxGap≈17.6ms`、0 长帧**；
 >   截图 `_scratch\rr2-race-ui2.png`（POSITION 12/12、速度表、赛道）、`_scratch\rr2-menu2.png`；
->   一键验收 `tools\PspAcceptance.ps1` → **19/19 PASS**（含真实游戏），报告 `_scratch\psp-acceptance-last.txt`；
+>   一键验收 `tools\PspAcceptance.ps1` → **20/20 PASS**（含山脊赛车 2 与战神），报告 `_scratch\psp-acceptance-last.txt`；
 > - **2026-11-28 第五轮（等《战神：斯巴达之魂》下载时的准备）**：
 >   设置 → PSP 新增 **Fast Memory 兼容开关**（`pspfastmem=On/Off`，默认开；战神在该项开启时会崩溃，需关掉并重载）；
->   `PspSettingsTest` 升到 **20/20 PASS**；新增 `tools\PspSoakTest.exe`（`--secs`/`--keys`/`--shot-dir` 逐秒 fps/长帧/截图）；
+>   `PspSettingsTest` 升到 **24/24 PASS**；新增 `tools\PspSoakTest.exe`（`--secs`/`--keys`/`--qte`/`--shot-dir` 逐秒 fps/长帧/截图）；
 >   记录战神已知问题：Fast Memory 崩溃、QTE 后阴影黑块（PPSSPP #19501）、D3D11 渲染器黑方块（#20110，我们用 OpenGL）、
 >   逻辑 30fps/输出 60Hz、核心带 ffmpeg+atrac3（过场解码可用）。拿到 ISO 后先关 Fast Memory 跑 `PspSoakTest`。
+> - **2026-11-28 第六轮：战神：斯巴达之魂实机验收（`nrp-gowgosa.iso`，1,709,441,024 B）**：
+>   **Fast Memory 关 + 30fps 补帧到 60**（`pspdup=On`）后，启动 → Santa Monica logo → 标题 → New Game →
+>   海船开场 → 战斗/QTE；4 分半 `avg_fps=59.9 / avg_paint=58.8`，全局只有启动阶段 1 次 >40ms，
+>   音频 `clicks=16 dropped=0`。**不开补帧时一进游戏就 30fps / 60ms 长帧**（前端按 60Hz 排帧），
+>   已把“30fps 补帧到 60”做成 PSP 设置默认开；QTE 用 `PspSoakTest --qte` 自动交替 L/R 后提示消失。
+>   证据 `_scratch\gow-title.png`、`gow-gameplay.png`、`gow-qte.png`；还没到存档点（SAVEDATA 目录已建但空）。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
-> - 下一步：**战神：斯巴达之魂**（用户正在下载）→ 关 Fast Memory 跑 `PspSoakTest` 60 秒，验菜单/过场/战斗；
->   再补 1 款真实游戏 + 商业游戏内存档续关 → 真手柄手感（本机无手柄）→ 摇杆死区 / `.cso`/`.chd`；
+> - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →
+>   真手柄手感（本机无手柄）→ 摇杆死区 / `.cso`/`.chd`；
 > - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
 >
 > **GitHub 仓库已同步**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），

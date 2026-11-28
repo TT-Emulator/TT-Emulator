@@ -61,6 +61,7 @@ namespace RetroTool
                 Check(form.ResultPspCpuCore == "IR JIT", "ResultPspCpuCore 回读 IR JIT（实际 " + form.ResultPspCpuCore + "）");
                 Check(form.ResultPspAutoFrameSkip, "ResultPspAutoFrameSkip 回读 true");
                 Check(!form.ResultPspFastMemory, "ResultPspFastMemory 回读 false（战神兼容开关）");
+                Check(form.ResultPspFrameDup, "ResultPspFrameDup 默认 true");
 
                 TabPage psp = null;
                 foreach (TabPage p in form.Tabs.TabPages)
@@ -106,6 +107,7 @@ namespace RetroTool
                 Check(def.ResultPspCpuCore == "JIT", "默认 CPU JIT");
                 Check(!def.ResultPspAutoFrameSkip, "默认不自动跳帧");
                 Check(def.ResultPspFastMemory, "默认 Fast Memory 开");
+                Check(def.ResultPspFrameDup, "默认 30fps 补帧到 60 开");
                 def.Dispose();
 
                 // 3) settings.txt 写入/读回
@@ -115,12 +117,14 @@ namespace RetroTool
                 SetField(mf, "_pspCpuCore", "Interpreter");
                 SetField(mf, "_pspAutoFrameSkip", true);
                 SetField(mf, "_pspFastMemory", false);
+                SetField(mf, "_pspFrameDup", false);
                 Call(mf, "SaveSettings", tmp);
                 string text = File.ReadAllText(tmp, Encoding.UTF8);
                 Check(text.Contains("pspres=1440x816"), "SaveSettings 写 pspres=1440x816");
                 Check(text.Contains("pspcpu=Interpreter"), "SaveSettings 写 pspcpu=Interpreter");
                 Check(text.Contains("pspfs=On"), "SaveSettings 写 pspfs=On");
                 Check(text.Contains("pspfastmem=Off"), "SaveSettings 写 pspfastmem=Off");
+                Check(text.Contains("pspdup=Off"), "SaveSettings 写 pspdup=Off");
                 mf.Dispose();
 
                 MainForm mf2 = new MainForm(null, null, true, null, null, 0, true);
@@ -129,6 +133,7 @@ namespace RetroTool
                 Check((string)Field(mf2, "_pspCpuCore") == "Interpreter", "LoadSettings 读回 pspcpu");
                 Check((bool)Field(mf2, "_pspAutoFrameSkip"), "LoadSettings 读回 pspfs");
                 Check(!(bool)Field(mf2, "_pspFastMemory"), "LoadSettings 读回 pspfastmem=Off");
+                Check(!(bool)Field(mf2, "_pspFrameDup"), "LoadSettings 读回 pspdup=Off");
                 mf2.Dispose();
                 try { File.Delete(tmp); } catch { }
             }

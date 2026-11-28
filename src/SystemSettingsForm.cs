@@ -78,10 +78,12 @@ namespace RetroTool
         private string _pspCpuCore = "JIT";
         private bool _pspAutoFrameSkip;
         private bool _pspFastMemory = true;
+        private bool _pspFrameDup = true;
         private ComboBox _pspResBox;
         private ComboBox _pspCpuBox;
         private CheckBox _pspAutoSkipBox;
         private CheckBox _pspFastMemBox;
+        private CheckBox _pspFrameDupBox;
 
         private CheckBox _ndsBottomTopBox;
         private ComboBox _ndsLayoutBox;
@@ -288,6 +290,11 @@ namespace RetroTool
             get { return _pspFastMemBox != null ? _pspFastMemBox.Checked : _pspFastMemory; }
         }
 
+        public bool ResultPspFrameDup
+        {
+            get { return _pspFrameDupBox != null ? _pspFrameDupBox.Checked : _pspFrameDup; }
+        }
+
         /// <summary>选/清除背景图时立即触发（不用等“确定”）。</summary>
         public event EventHandler BackgroundChanged;
 
@@ -353,7 +360,7 @@ namespace RetroTool
             string threed, int threedFactor, bool motion3d, string micSource, string camImage, bool fullscreen, string backgroundImage,
             float motionSpeed, float motionReturn,
             string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false,
-            bool pspFastMemory = true)
+            bool pspFastMemory = true, bool pspFrameDup = true)
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -391,6 +398,7 @@ namespace RetroTool
             _pspCpuCore = IsOneOf(pspCpuCore, PspCpuValues) ? pspCpuCore : "JIT";
             _pspAutoFrameSkip = pspAutoFrameSkip;
             _pspFastMemory = pspFastMemory;
+            _pspFrameDup = pspFrameDup;
 
             Text = "系统设置";
             ClientSize = new Size(1160, 700);
@@ -1367,6 +1375,12 @@ namespace RetroTool
             _pspFastMemBox.SetBounds(12, 126, 650, 24);
             page.Controls.Add(_pspFastMemBox);
 
+            _pspFrameDupBox = new CheckBox();
+            _pspFrameDupBox.Text = "30fps 游戏补帧到 60（更平滑；战神这类 30fps 游戏建议开）";
+            _pspFrameDupBox.Checked = _pspFrameDup;
+            _pspFrameDupBox.SetBounds(12, 156, 650, 24);
+            page.Controls.Add(_pspFrameDupBox);
+
             Label lblNote = new Label();
             lblNote.Text =
                 "PSP 用 PPSSPP 核心（cores\\ppsspp_libretro.dll，需要显卡 OpenGL）。\r\n" +
@@ -1374,7 +1388,7 @@ namespace RetroTool
                 "改完请重载 ROM（文件 → 重载 ROM）生效。\r\n" +
                 "存档由核心写进 saves\\Native\\PSP\\<游戏>\\（memstick 结构），不是前端 .sav；\r\n" +
                 "即时存档每次约 40~80 MB，倒带已按机种能力禁用。";
-            lblNote.SetBounds(12, 170, 650, 110);
+            lblNote.SetBounds(12, 200, 650, 110);
             page.Controls.Add(lblNote);
 
             AddHelp(page, 420, 17,
@@ -1387,6 +1401,10 @@ namespace RetroTool
                 "Fast Memory：PPSSPP 的快速内存访问优化，默认开。\r\n" +
                 "已知《战神：斯巴达之魂》等游戏在开启时会崩溃/卡死，遇到就把这里关掉，再重载 ROM。\r\n" +
                 "关掉后模拟会略慢，但兼容性更好。");
+            AddHelp(page, 420, 157,
+                "30fps 游戏补帧到 60：PPSSPP 把 30fps 的游戏画面每帧重复一次，输出 60Hz。\r\n" +
+                "《战神：斯巴达之魂》是 30fps 游戏，开启后在 60Hz 显示器上更平滑（实测 30fps 的 60ms 帧间隔变成 17ms）。\r\n" +
+                "改完重载 ROM 生效。");
         }
 
         private void BuildPlannedTab(TabPage page, PlatformDef def)

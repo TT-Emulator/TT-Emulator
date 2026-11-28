@@ -1,4 +1,4 @@
-﻿# PSP（PPSSPP）一键验收：核心/资源 → 画面 → 按键 → 设置 → 即时存档 → SAVEDATA → 性能。
+# PSP（PPSSPP）一键验收：核心/资源 → 画面 → 按键 → 设置 → 即时存档 → SAVEDATA → 性能。
 # 需要先准备 C:\dev\_psp\roms\ 下的 homebrew：
 #   HelloWorldPSP.pbp、savedata.elf（来自 github.com/hrydgard/pspautotests/tree/master/demos）
 # 用法：pwsh -File tools\PspAcceptance.ps1
@@ -40,7 +40,7 @@ Check ($out -match 'RESULT: PASS') '按键 12/12（A○/B×/X△/Y□/L/R/Start/
 
 # 3) 设置页
 $out = & .\PspSettingsTest.exe 2>&1 | Out-String
-Check ($out -match 'RESULT: PASS') 'PSP 设置页 16/16'
+Check ($out -match 'RESULT: PASS') 'PSP 设置页 24/24'
 
 # 4) 即时存档 + 跨进程读档
 $out = & .\tools\PspStateTest.exe $hello $core 2>&1 | Out-String
@@ -79,6 +79,16 @@ if (Test-Path $rr2) {
     }
 } else {
     Say '[info] 桌面没有 psy-ridr2.iso，跳过真实游戏验收'
+}
+
+# 8) 战神：斯巴达之魂（需要 Fast Memory 关；只验加载与画面）
+$gow = 'C:\Users\wxj85\Desktop\nrp-gowgosa.iso'
+if (Test-Path $gow) {
+    $out = & .\tools\PspProbe.exe $core $gow 600 --fastmem-off --shot '_scratch\gow-probe.png' 2>&1 | Out-String
+    Check ($out -match 'loaded=True') '战神：斯巴达之魂加载'
+    Check ($out -match 'bmp=480x272') '战神：画面 480x272'
+} else {
+    Say '[info] 桌面没有 nrp-gowgosa.iso，跳过战神验收'
 }
 
 $result = if ($fail -eq 0) { 'PSP ACCEPTANCE: PASS' } else { 'PSP ACCEPTANCE: FAIL (' + $fail + ')' }

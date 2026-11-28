@@ -26,6 +26,8 @@ namespace RetroTool
         private static int _shotEvery = 10;
         private static string _shotDir;
         private static readonly Dictionary<int, string> KeyAt = new Dictionary<int, string>();
+        private static int _qteAt = -1;
+        private static int _qteSeconds;
         private static int _tick;
         private static long _prevFrames, _prevPaints;
         private static DateTime _prevAt;
@@ -97,6 +99,15 @@ namespace RetroTool
                         if (kv.Length == 2 && int.TryParse(kv[0], out at)) KeyAt[at] = kv[1].Trim();
                     }
                 }
+                else if (args[i] == "--qte" && i + 1 < args.Length)
+                {
+                    string[] kv = args[i + 1].Split(':');
+                    int at;
+                    if (kv.Length == 2 && int.TryParse(kv[0], out at) && int.TryParse(kv[1], out _qteSeconds))
+                    {
+                        _qteAt = at;
+                    }
+                }
             }
 
             try
@@ -122,6 +133,18 @@ namespace RetroTool
                                 {
                                     Tap(key);
                                     Log.AppendLine("t=" + _tick + " key=" + keyName);
+                                }
+                            }
+
+                            /* QTE：快速交替 L/R（战神开场的 QTE 需要）。 */
+                            if (_qteAt > 0 && _tick == _qteAt)
+                            {
+                                int n = Math.Max(4, _qteSeconds * 6);
+                                Log.AppendLine("t=" + _tick + " QTE L/R x" + n);
+                                for (int i = 0; i < n; i++)
+                                {
+                                    Tap(i % 2 == 0 ? Keys.A : Keys.S);
+                                    System.Threading.Thread.Sleep(30);
                                 }
                             }
 
