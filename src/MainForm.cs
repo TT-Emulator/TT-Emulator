@@ -2880,16 +2880,41 @@ internal sealed class MainForm : Form
 		g.InterpolationMode = InterpolationMode.NearestNeighbor;
 		g.PixelOffsetMode = PixelOffsetMode.Half;
 		g.DrawImage(frame, topRect, new Rectangle(0, 0, 400, 240), GraphicsUnit.Pixel);
-		g.DrawImage(frame, bottomRect, new Rectangle(40, 240, 320, 240), GraphicsUnit.Pixel);
+		/* 下屏按真机做成圆角：先按圆角裁剪画面，再画一圈略厚的边框。 */
+		int radius = Math.Max(4, (int)Math.Round(bottomRect.Width * 0.022));
+		using (GraphicsPath path = RoundedRect(bottomRect, radius))
+		{
+			GraphicsState state = g.Save();
+			g.SetClip(path);
+			g.DrawImage(frame, bottomRect, new Rectangle(40, 240, 320, 240), GraphicsUnit.Pixel);
+			g.Restore(state);
+			using (Pen edge = new Pen(Color.FromArgb(60, 64, 72), Math.Max(2f, bottomRect.Width / 150f)))
+			{
+				g.DrawPath(edge, path);
+			}
+		}
 		Rectangle band = new Rectangle(topRect.X, topRect.Bottom, topRect.Width, gap);
 		using (SolidBrush b = new SolidBrush(hinge)) g.FillRectangle(b, band);
 		using (Pen edge = new Pen(Color.FromArgb(60, 64, 72)))
 		{
 			g.DrawLine(edge, band.Left, band.Top, band.Right - 1, band.Top);
 			g.DrawLine(edge, band.Left, band.Bottom - 1, band.Right - 1, band.Bottom - 1);
-			/* 下屏四角描边：下屏画面本身是黑的时候也能看出屏幕边界。 */
-			g.DrawRectangle(edge, bottomRect.X, bottomRect.Y, bottomRect.Width - 1, bottomRect.Height - 1);
 		}
+	}
+
+	/// <summary>圆角矩形路径（给 3DS 下屏裁剪/描边用）。</summary>
+	private static GraphicsPath RoundedRect(Rectangle r, int radius)
+	{
+		GraphicsPath path = new GraphicsPath();
+		int d = Math.Max(2, radius * 2);
+		if (d > r.Width) d = r.Width;
+		if (d > r.Height) d = r.Height;
+		path.AddArc(r.X, r.Y, d, d, 180, 90);
+		path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+		path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+		path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+		path.CloseFigure();
+		return path;
 	}
 
 	/// <summary>窗口客户区尺寸：图片完整显示（不裁切、不变形），大图按屏幕等比缩小，小图保持原尺寸。</summary>
