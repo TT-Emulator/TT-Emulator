@@ -199,6 +199,16 @@ git config --global --unset https.proxy
   键位页 PS 页现有 24 个键盘项、16 个手柄项；`PsControllerTest` 全项 PASS，截图 `screenshots\ps-controller-keys.png`。
 - **2026-11-28 第二十三轮：PS1 震动 / 双摇杆键位 / 1P-2P 手柄分配 / 倒带**：
 - **2026-11-28 第二十四轮：NDS 竖屏（双方向）与即时画面切换**：
+- **2026-11-28 第二十五轮：系统设置打开慢（5 秒）修复**：
+  - 根因：`SystemSettingsForm.BuildPlatformTabs` 每个机种页都调 `CoreRegistry.ScanCores`，
+    每次重新枚举 `cores\*.dll`，并对每个 DLL 做 `PeekSystemInfo + Identify`（后者又 LoadLibrary 一次）；
+    本机 11 个机种页 × 约 420ms = 4.2 秒，构造函数实测 4.4 秒；
+  - 处理：`CoreRegistry` 增加按 DLL 路径/大小/时间戳失效的 `retro_get_system_info` 缓存，
+    并新增 `ScanAllCores` 一次扫描所有 DLL、按机种分组；`ScanCores` 只读缓存；
+    `CoreSummary`/`Identify` 也复用同一缓存；
+  - 实测：冷启动构造函数 4427ms → **309ms**；11 个机种扫描合计 4231ms → **244ms**；
+    设置窗口 Show 约 82–90ms；`SettingsTabsTest` 67/67 PASS；
+  - 工具：`tools\SettingsTimingTest.exe` 可复测 `ctor_ms/show_ms`，加参数 `scan` 可看逐机种扫描耗时。
   - NDS 设置新增“竖屏方向”：关闭 / 顺时针 90° / 逆时针 90°；工具菜单也可直接切换；
   - 竖屏下三种呈现方式都保留：分离式（左右排列 + 竖向转轴）、贴合（左右无缝）、自由布局（上/下屏独立窗口各按 192×256）；
   - 每块屏单独旋转 90°，上屏在左、下屏在右；CW/CCW 触摸逆变换不同；

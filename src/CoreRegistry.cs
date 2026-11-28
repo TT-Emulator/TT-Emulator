@@ -33,6 +33,18 @@ namespace RetroTool
 
         private static readonly Dictionary<string, CoreEntry> Map = new Dictionary<string, CoreEntry>(StringComparer.OrdinalIgnoreCase);
 
+        private sealed class CachedCoreInfo
+        {
+            public string Name;
+            public string Version;
+            public string Stamp;
+        }
+
+        private static readonly Dictionary<string, CachedCoreInfo> InfoCache =
+            new Dictionary<string, CachedCoreInfo>(StringComparer.OrdinalIgnoreCase);
+        private static Dictionary<string, List<CoreChoice>> _allChoices;
+        private static string _allChoicesStamp;
+
         static CoreRegistry()
         {
             Add(new CoreEntry
@@ -165,36 +177,138 @@ namespace RetroTool
         /// <summary>扫描 cores\\ 下属于该机种的核心；未接入/未调试的也列出来，但标记暂不支持。</summary>
         public static List<CoreChoice> ScanCores(string platformId)
         {
-            List<CoreChoice> list = new List<CoreChoice>();
-            if (string.IsNullOrEmpty(platformId) || !Directory.Exists(CoresDir)) return list;
+            Dictionary<string, List<CoreChoice>> all = ScanAllCores();
+            List<CoreChoice> list;
+            if (!string.IsNullOrEmpty(platformId) && all.TryGetValue(platformId, out list))
+            {
+                return new List<CoreChoice>(list);
+            }
+            return new List<CoreChoice>();
+        }
+
+        /// <summary>
+        /// 一次扫描 cores\\ 下所有 DLL，按机种分组。
+        /// 以前每个机种页都 ScanCores 一遍，每个 DLL 被 LoadLibrary 两次（Peek + Identify），
+        /// 11 个机种页累计 5 秒；现在元数据和分组都按文件时间戳缓存。
+        /// </summary>
+        private static Dictionary<string, List<CoreChoice>> ScanAllCores()
+        {
             string[] files;
-            try { files = Directory.GetFiles(CoresDir, "*.dll"); }
-            catch { return list; }
+            try { files = Directory.Exists(CoresDir) ? Directory.GetFiles(CoresDir, "*.dll") : new string[0]; }
+            catch { files = new string[0]; }
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            StringBuilder stamp = new StringBuilder();
+            foreach (string file in files)
+            {
+                try
+                {
+                    FileInfo fi = new FileInfo(file);
+                    stamp.Append(fi.FullName).Append('|').Append(fi.Length).Append('|')
+                        .Append(fi.LastWriteTimeUtc.Ticks).Append(';');
+                }
+                catch { }
+            }
+            string signature = stamp.ToString();
+            lock (InfoCache)
+            {
+                if (_allChoices != null && string.Equals(_allChoicesStamp, signature, StringComparison.Ordinal))
+                {
+                    return _allChoices;
+                }
+            }
+
+            Dictionary<string, List<CoreChoice>> result =
+                new Dictionary<string, List<CoreChoice>>(StringComparer.OrdinalIgnoreCase);
             foreach (string file in files)
             {
                 string name, version;
-                if (!LibretroCore.PeekSystemInfo(file, out name, out version)) continue;
-                string id, label;
-                Identify(file, out id, out label);
-                if (!string.Equals(id, platformId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!TryGetInfo(file, out name, out version)) continue;
+                string id = IdentifyId(name);
+                if (id == null) continue;
+                CoreEntry entry = Get(id);
+                if (entry == null || !entry.Integrated) continue;
                 string baseName = Path.GetFileNameWithoutExtension(file);
-                bool supported = IsKnownCoreFile(platformId, baseName);
-                list.Add(new CoreChoice
+                if (!result.ContainsKey(id)) result[id] = new List<CoreChoice>();
+                result[id].Add(new CoreChoice
                 {
-                    PlatformId = platformId,
+                    PlatformId = id,
                     FilePath = file,
                     FileName = Path.GetFileName(file),
                     Label = string.IsNullOrEmpty(name) ? baseName : name,
                     Version = version,
-                    Supported = supported,
+                    Supported = IsKnownCoreFile(id, baseName),
                 });
             }
-            list.Sort(delegate(CoreChoice a, CoreChoice b)
+            foreach (List<CoreChoice> list in result.Values)
             {
-                if (a.Supported != b.Supported) return a.Supported ? -1 : 1;
-                return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
-            });
-            return list;
+                list.Sort(delegate(CoreChoice a, CoreChoice b)
+                {
+                    if (a.Supported != b.Supported) return a.Supported ? -1 : 1;
+                    return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            lock (InfoCache)
+            {
+                _allChoices = result;
+                _allChoicesStamp = signature;
+            }
+            return result;
+        }
+
+        /// <summary>缓存 retro_get_system_info；按路径 + 文件大小/时间戳失效。</summary>
+        private static bool TryGetInfo(string corePath, out string name, out string version)
+        {
+            name = null;
+            version = null;
+            if (string.IsNullOrEmpty(corePath)) return false;
+            string full;
+            string stamp;
+            try
+            {
+                FileInfo fi = new FileInfo(corePath);
+                if (!fi.Exists) return false;
+                full = fi.FullName;
+                stamp = fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+            }
+            catch { return false; }
+            lock (InfoCache)
+            {
+                CachedCoreInfo cached;
+                if (InfoCache.TryGetValue(full, out cached) && cached.Stamp == stamp)
+                {
+                    name = cached.Name;
+                    version = cached.Version;
+                    return true;
+                }
+            }
+            if (!LibretroCore.PeekSystemInfo(corePath, out name, out version)) return false;
+            lock (InfoCache)
+            {
+                InfoCache[full] = new CachedCoreInfo { Name = name, Version = version, Stamp = stamp };
+            }
+            return true;
+        }
+
+        private static string IdentifyId(string name)
+        {
+            string key = (name ?? "").ToLowerInvariant();
+            if (key.Contains("mgba")) return "gba";
+            if (key.Contains("melonds")) return "nds";
+            if (key.Contains("azahar") || key.Contains("citra")) return "3ds";
+            if (key.Contains("snes9x") || key.Contains("bsnes")) return "snes";
+            if (key.Contains("nestopia") || key.Contains("fceumm") || key.Contains("quicknes") || key.Contains("mesen")) return "nes";
+            if (key.Contains("genesis") || key.Contains("picodrive")) return "md";
+            if (key.Contains("mednafen") && key.Contains("pce")) return "pce";
+            if (key.Contains("mednafen") && (key.Contains("wswan") || key.Contains("wonderswan"))) return "ws";
+            if (key.Contains("yabause") || key.Contains("kronos")) return "ss";
+            if (key.Contains("pcsx") || key.Contains("beetle psx") || key.Contains("duckstation") || key.Contains("swanstation")) return "ps";
+            if (key.Contains("ppsspp")) return "psp";
+            if (key.Contains("vita")) return "psv";
+            if (key.Contains("neocd") || key.Contains("neogeo")) return "neogeo";
+            if (key.Contains("bluemsx") || key.Contains("fmsx")) return "msx";
+            if (key.Contains("px68k")) return "x68000";
+            if (key.Contains("mednafen") && key.Contains("ngp")) return "ngp";
+            return null;
         }
 
         /// <summary>是否为本程序登记并调试过的主核心/别名。</summary>
@@ -243,7 +357,7 @@ namespace RetroTool
             string path = CorePath(id);
             if (path == null) return "核心未安装";
             string name, version;
-            if (LibretroCore.PeekSystemInfo(path, out name, out version))
+            if (TryGetInfo(path, out name, out version))
             {
                 if (string.IsNullOrEmpty(name)) name = e.DisplayName;
                 return string.IsNullOrEmpty(version) ? name : name + " " + version;
@@ -259,26 +373,8 @@ namespace RetroTool
             platformId = null;
             coreLabel = null;
             string name, version;
-            if (!LibretroCore.PeekSystemInfo(corePath, out name, out version)) return false;
-            string key = (name ?? "").ToLowerInvariant();
-            string id = null;
-            if (key.Contains("mgba")) id = "gba";
-            else if (key.Contains("melonds")) id = "nds";
-            else if (key.Contains("azahar") || key.Contains("citra")) id = "3ds";
-            else if (key.Contains("snes9x") || key.Contains("bsnes")) id = "snes";
-            else if (key.Contains("nestopia") || key.Contains("fceumm") || key.Contains("quicknes") || key.Contains("mesen")) id = "nes";
-            else if (key.Contains("genesis") || key.Contains("picodrive")) id = "md";
-            else if (key.Contains("mednafen") && key.Contains("pce")) id = "pce";
-            else if (key.Contains("mednafen") && (key.Contains("wswan") || key.Contains("wonderswan"))) id = "ws";
-            else if (key.Contains("yabause") || key.Contains("kronos")) id = "ss";
-            else if (key.Contains("pcsx") || key.Contains("beetle psx") || key.Contains("duckstation") || key.Contains("swanstation")) id = "ps";
-            else if (key.Contains("ppsspp")) id = "psp";
-            else if (key.Contains("vita")) id = "psv";
-            else if (key.Contains("neocd") || key.Contains("neogeo")) id = "neogeo";
-            else if (key.Contains("bluemsx") || key.Contains("fmsx")) id = "msx";
-            else if (key.Contains("px68k")) id = "x68000";
-            else if (key.Contains("mednafen") && key.Contains("ngp")) id = "ngp";
-
+            if (!TryGetInfo(corePath, out name, out version)) return false;
+            string id = IdentifyId(name);
             if (id == null) return false;
             CoreEntry e = Get(id);
             if (e == null || !e.Integrated)
