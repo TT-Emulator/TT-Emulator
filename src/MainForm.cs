@@ -2873,16 +2873,22 @@ internal sealed class MainForm : Form
 		ScreenGeometry.ThreeDsSplitLayout(frame.Width, frame.Height, ScreenGeometry.ThreeDsRealGapPx, inner,
 			out topRect, out bottomRect, out gap);
 		if (topRect.Width <= 0 || bottomRect.Width <= 0) return;
+		/* 3DS 下屏是 4:3、上屏 5:3：下屏两侧本来会露出黑色背景，和纯黑画面混在一起分不清边界。
+		   先把整块内容区铺成转轴同色，再画两屏/转轴，并给下屏描一圈边。 */
+		Color hinge = Color.FromArgb(22, 24, 28);
+		using (SolidBrush fill = new SolidBrush(hinge)) g.FillRectangle(fill, inner);
 		g.InterpolationMode = InterpolationMode.NearestNeighbor;
 		g.PixelOffsetMode = PixelOffsetMode.Half;
 		g.DrawImage(frame, topRect, new Rectangle(0, 0, 400, 240), GraphicsUnit.Pixel);
 		g.DrawImage(frame, bottomRect, new Rectangle(40, 240, 320, 240), GraphicsUnit.Pixel);
 		Rectangle band = new Rectangle(topRect.X, topRect.Bottom, topRect.Width, gap);
-		using (SolidBrush b = new SolidBrush(Color.FromArgb(22, 24, 28))) g.FillRectangle(b, band);
+		using (SolidBrush b = new SolidBrush(hinge)) g.FillRectangle(b, band);
 		using (Pen edge = new Pen(Color.FromArgb(60, 64, 72)))
 		{
 			g.DrawLine(edge, band.Left, band.Top, band.Right - 1, band.Top);
 			g.DrawLine(edge, band.Left, band.Bottom - 1, band.Right - 1, band.Bottom - 1);
+			/* 下屏四角描边：下屏画面本身是黑的时候也能看出屏幕边界。 */
+			g.DrawRectangle(edge, bottomRect.X, bottomRect.Y, bottomRect.Width - 1, bottomRect.Height - 1);
 		}
 	}
 
