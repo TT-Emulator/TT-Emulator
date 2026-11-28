@@ -173,6 +173,7 @@ internal sealed class MainForm : Form
 	private bool _bottomAutoAligned = true;
 
 	private bool _bottomMovingProgrammatic;
+	private System.Windows.Forms.Timer _bottomAutoMoveTimer;
 
 	private ToolStripMenuItem _miBottomChromeless;
 
@@ -462,6 +463,7 @@ internal sealed class MainForm : Form
 	private readonly int _frameBorder = Dpi.S(4);
 
 	private int _playerSlot;
+	private bool _tiledByPeer;
 
 	private string _playerCustomName = "";
 
@@ -713,6 +715,7 @@ internal sealed class MainForm : Form
 				if (!base.IsDisposed && _playerSlot >= 1 && FindOtherMainWindows().Count <= 0)
 				{
 					SetPlayerSlot(0);
+					RestoreAfterPeersGone();
 				}
 			};
 			_playerWatch.Start();
@@ -2821,6 +2824,35 @@ internal sealed class MainForm : Form
 		return 1;
 	}
 
+	private void RestoreAfterPeersGone()
+	{
+		if (!_tiledByPeer || _windowFree || !HasGame || base.IsDisposed)
+		{
+			return;
+		}
+		_tiledByPeer = false;
+		_bottomAutoAligned = true;
+		if (_ndsDualScreen && _ndsPortrait)
+		{
+			ArrangeNdsPortraitDual();
+		}
+		else if (_ndsDualScreen)
+		{
+			FitMainForDualStack();
+			AlignAndFitBottom();
+		}
+		else
+		{
+			ApplyDefaultWindowSize();
+			Screen screen = Screen.FromRectangle(base.Bounds) ?? Screen.PrimaryScreen;
+			Rectangle wa = screen.WorkingArea;
+			base.Location = new Point(wa.Left + Math.Max(0, (wa.Width - base.Width) / 2),
+				wa.Top + Math.Max(0, (wa.Height - base.Height) / 2));
+		}
+		Invalidate();
+		try { SaveSettings(SettingsPath); } catch { }
+	}
+
 	private void TryArrangeWindows()
 	{
 		if (_windowFree)
@@ -2836,6 +2868,7 @@ internal sealed class MainForm : Form
 		}
 		if (num == 1)
 		{
+			RestoreAfterPeersGone();
 			SetPlayerSlot(0);
 			return;
 		}
@@ -2959,6 +2992,7 @@ internal sealed class MainForm : Form
 		{
 			return;
 		}
+		_tiledByPeer = true;
 		try
 		{
 			if (_fullscreen)
@@ -7391,6 +7425,27 @@ private void PressButton(int id, bool down)
 		_bottomMovingProgrammatic = false;
 		_bottomAutoAligned = true;
 		_ndsBottomBounds = _bottomForm.Bounds;
+	}
+
+	/// <summary>
+	/// 程序自动移动/缩放了下屏：保持“自动”标记一小段时间，
+	/// 让 Windows 稍后投递的 Move/ResizeEnd 不会把自动位置误判成用户手动位置。
+	/// </summary>
+	private void HoldBottomAutoMove()
+	{
+		_bottomMovingProgrammatic = true;
+		if (_bottomAutoMoveTimer == null)
+		{
+			_bottomAutoMoveTimer = new System.Windows.Forms.Timer();
+			_bottomAutoMoveTimer.Interval = 350;
+			_bottomAutoMoveTimer.Tick += delegate
+			{
+				_bottomAutoMoveTimer.Stop();
+				_bottomMovingProgrammatic = false;
+			};
+		}
+		_bottomAutoMoveTimer.Stop();
+		_bottomAutoMoveTimer.Start();
 	}
 
 	private void AutoFollowBottom()
