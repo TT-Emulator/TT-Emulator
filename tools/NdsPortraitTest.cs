@@ -62,13 +62,16 @@ namespace RetroTool
                 afterBottom.Left >= form.Right - 2));
             if (afterBottom != null)
             {
-                int menuH = ((MenuStrip)typeof(MainForm).GetField("_menu", Flags).GetValue(form)).Height;
-                int mainChrome = form.Height - form.ClientSize.Height;
-                int bottomChrome = afterBottom.Height - afterBottom.ClientSize.Height;
+                MethodInfo mainTop = typeof(MainForm).GetMethod("MainNdsPortraitScreenTopOffset", Flags);
+                MethodInfo bottomTop = typeof(MainForm).GetMethod("BottomNdsPortraitScreenTopOffset", Flags);
+                int mainOff = (int)mainTop.Invoke(form, null);
+                int bottomOff = (int)bottomTop.Invoke(form, null);
                 int bottomInset = (int)typeof(NdsBottomForm).GetProperty("TopInset").GetValue(afterBottom, null);
-                Console.WriteLine("align main_screen_top=" + (form.Top + mainChrome + menuH + 4) +
-                    " bottom_screen_top=" + (afterBottom.Top + bottomChrome + bottomInset) +
-                    " menu=" + menuH + " inset=" + bottomInset + " mainH=" + form.Height + " bottomH=" + afterBottom.Height);
+                Console.WriteLine("align main_screen_top=" + (form.Top + mainOff) +
+                    " bottom_screen_top=" + (afterBottom.Top + bottomOff) +
+                    " main_offset=" + mainOff + " bottom_offset=" + bottomOff +
+                    " menu=" + ((MenuStrip)typeof(MainForm).GetField("_menu", Flags).GetValue(form)).Height +
+                    " inset=" + bottomInset + " mainH=" + form.Height + " bottomH=" + afterBottom.Height);
                 using (Bitmap bmp = new Bitmap(afterBottom.Width, afterBottom.Height))
                 {
                     afterBottom.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));

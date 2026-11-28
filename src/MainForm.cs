@@ -7287,6 +7287,35 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	private int MainNdsPortraitScreenTopOffset()
+	{
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int frame = Math.Max(0, _frameBorder);
+		int availW = Math.Max(1, ClientSize.Width - frame * 2);
+		int availH = Math.Max(1, ClientSize.Height - frame - menuH);
+		int dy = NdsFitTop(availW, availH, 192, 256, _scaleMode);
+		return Math.Max(0, Height - ClientSize.Height) + menuH + dy;
+	}
+
+	private int BottomNdsPortraitScreenTopOffset()
+	{
+		if (_bottomForm == null || _bottomForm.IsDisposed) return 0;
+		int frame = Math.Max(0, _frameBorder);
+		int availW = Math.Max(1, _bottomForm.ClientSize.Width - frame * 2);
+		int availH = Math.Max(1, _bottomForm.ClientSize.Height - frame);
+		int dy = NdsFitTop(availW, availH, 192, 256, _scaleMode);
+		return Math.Max(0, _bottomForm.Height - _bottomForm.ClientSize.Height) + dy;
+	}
+
+	private static int NdsFitTop(int availW, int availH, int srcW, int srcH, ScaleMode mode)
+	{
+		if (mode == ScaleMode.Stretch) return 0;
+		double s = Math.Min((double)availW / srcW, (double)availH / srcH);
+		if (mode == ScaleMode.Integer) s = Math.Max(1, (int)s);
+		int dh = Math.Max(1, (int)Math.Round(srcH * s));
+		return (availH - dh) / 2;
+	}
+
 	private void ArrangeNdsPortraitDual()
 	{
 		if (!_ndsDualScreen || !_ndsPortrait || _bottomForm == null || _bottomForm.IsDisposed || !HasGame)
@@ -7332,8 +7361,8 @@ private void PressButton(int id, bool down)
 		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
 		int mainChrome = Math.Max(0, base.Height - base.ClientSize.Height);
 		int bottomChrome = Math.Max(0, _bottomForm.Height - _bottomForm.ClientSize.Height);
-		int mainScreenTop = mainY + mainChrome + menuH + _frameBorder;
-		int bottomTop = mainScreenTop - bottomChrome;
+		int mainScreenTop = mainY + MainNdsPortraitScreenTopOffset();
+		int bottomTop = mainScreenTop - BottomNdsPortraitScreenTopOffset();
 
 		base.Location = new Point(mainX, mainY);
 		_bottomForm.Location = new Point(base.Right + gap, bottomTop);
