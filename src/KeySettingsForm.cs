@@ -353,7 +353,7 @@ namespace RetroTool
                 keys.Items.Clear();
                 for (int i = 0; i < actions.Length; i++)
                 {
-                    keys.Items.Add(string.Format("{0}    ——    {1}", Actions.Label(actions[i]),
+                    keys.Items.Add(string.Format("{0}    ——    {1}", Actions.LabelFor((string)page.Tag, actions[i]),
                         KeyBindingConfig.KeyName(cfg.Get(actions[i]))));
                 }
                 keys.EndUpdate();
@@ -371,7 +371,7 @@ namespace RetroTool
                 for (int i = 0; i < Actions.GameActions.Length; i++)
                 {
                     string id = Actions.GameActions[i];
-                    pads.Items.Add(string.Format("{0}    ——    {1}", Actions.Label(id),
+                    pads.Items.Add(string.Format("{0}    ——    {1}", Actions.LabelFor((string)page.Tag, id),
                         GamepadMapping.Label(map.Get(id))));
                 }
                 pads.EndUpdate();

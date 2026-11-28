@@ -4613,6 +4613,9 @@ internal sealed class MainForm : Form
 
 		private bool HandleStickKey(Keys key, bool down)
 	{
+		/* 只有原生摇杆机种（3DS / PSP）才吃“键盘摇杆/6 轴”键。
+		   NDS/GBA/GB 没有摇杆：老配置里残留的 stickright=H 之类的键不能抢走 Y 键。 */
+		if (!Gamepad.HasNativeAnalog(_platform)) return false;
 		if (key == _keys.Get(Actions.MotionLock))
 		{
 			if (down && !_motLockHeld)

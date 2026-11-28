@@ -133,6 +133,22 @@ namespace RetroTool
             }
         }
 
+        /// <summary>按机种给按键名做本地化：PSP 没有 ABXY，对应 △○×□。</summary>
+        public static string LabelFor(string platformId, string id)
+        {
+            if (string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case A: return "○（Circle）";
+                    case B: return "×（Cross）";
+                    case X: return "△（Triangle）";
+                    case Y: return "□（Square）";
+                }
+            }
+            return Label(id);
+        }
+
         /// <summary>按真机手柄给每个机种列出实际存在的游戏键。</summary>
         public static string[] GameActionsFor(string platformId)
         {
