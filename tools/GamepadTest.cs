@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace RetroTool
 {
@@ -60,6 +60,10 @@ namespace RetroTool
 
             Gamepad.State st = Gamepad.Poll();
             Console.WriteLine("[info] xinput connected=" + st.Connected + " LX=" + st.LX.ToString("0.00"));
+
+            Check(Gamepad.HasNativeAnalog(RetroPlatform.PSP), "PSP 被识别为原生摇杆机种（左滑杆走 ANALOG）");
+            Check(Gamepad.HasNativeAnalog(RetroPlatform.ThreeDS), "3DS 仍是原生摇杆机种");
+            Check(!Gamepad.HasNativeAnalog(RetroPlatform.GBA), "GBA 不走原生摇杆（摇杆映射十字键）");
 
             Console.WriteLine("fails=" + _fails);
             Environment.ExitCode = _fails == 0 ? 0 : 1;

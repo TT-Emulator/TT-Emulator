@@ -49,11 +49,13 @@
 > - **2026-11-28 第二轮**：PSP 设置页（分辨率 1x/2x/3x、CPU 核心、自动跳帧）`PspSettingsTest` **16/16 PASS**，
 >   2x 实测 `av=960x544`；即时存档 `PspStateTest` **PASS**（`.rhs` 83,894,469 B，跨进程重开再读也 PASS）；
 >   按键映射 `PspInputTest` **12/12 PASS**（A○/B×/X△/Y□/L/R/Start/Select/十字）；
+>   **存档** `PspSavedataTest` **9/9 PASS**（savedata.elf 按 × 保存出 `PSP\SAVEDATA\...\DATA.BIN`，关核心重开按 ○ 读档）；
+>   手柄映射 `GamepadTest` **17/17**（PSP 原生 ANALOG 分支；本机无手柄硬件）；README 已补 PSP 条目；
 >   为此修掉两个连带问题：**状态操作必须在渲染线程执行**（UI 线程直接 serialize → 0xC0000005）、
 >   槽位上限 64 MB→256 MB（PPSSPP 80 MB 才能读回）+ 大状态不存 undo（.rhs 从 160 MB 降到 80 MB）；
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
-> - 下一步：补 △○×□/L/R/Start/手柄按键 → 用户给真实 ISO 后验收重负载/存档 → PSP/SAVEDATA 存→关→再开→续关 → 摇杆死区；
+> - 下一步：用户给真实 ISO 后验收重负载/游戏内存档 → 真手柄手感（本机无手柄）→ 摇杆死区；
 > - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
 >
 > **GitHub 仓库已同步**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），

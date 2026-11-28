@@ -32,10 +32,14 @@ namespace RetroTool
             int frames = 120;
             string shot = null;
             bool doState = false;
+            bool pressSave = false;
+            bool pressLoad = false;
             for (int i = 2; i < args.Length; i++)
             {
                 if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
                 else if (args[i] == "--state") doState = true;
+                else if (args[i] == "--press-save") pressSave = true;
+                else if (args[i] == "--press-load") pressLoad = true;
                 else int.TryParse(args[i], out frames);
             }
 
@@ -70,6 +74,16 @@ namespace RetroTool
 
                 for (int i = 1; i <= frames; i++)
                 {
+                    if (pressSave && i >= 150 && i < 420)
+                    {
+                        /* PSP × = libretro B。savedata 对话框要“开框 + 确认”，所以周期性按。 */
+                        core.SetButton(0, ((i - 150) % 60) < 12);
+                    }
+                    if (pressLoad && i >= 150 && i < 420)
+                    {
+                        /* PSP ○ = libretro A。savedata 读档同样要开框 + 确认。 */
+                        core.SetButton(8, ((i - 150) % 60) < 12);
+                    }
                     core.Run();
                     if (i == 1 || i == 2 || i == 5 || i == 10 || i % 30 == 0 || i == frames)
                     {
@@ -82,6 +96,21 @@ namespace RetroTool
                 }
 
                 W("serializeSize=" + core.SerializeSize);
+                string saveRoot = Path.Combine(Path.GetTempPath(), "rt-psp-save");
+                if (Directory.Exists(saveRoot))
+                {
+                    int n = 0;
+                    foreach (string f in Directory.GetFiles(saveRoot, "*", SearchOption.AllDirectories))
+                    {
+                        W("savefile: " + f.Substring(saveRoot.Length).TrimStart('\\') + " " + new FileInfo(f).Length + " B");
+                        n++;
+                    }
+                    if (n == 0) W("savefile: (目录存在但没有文件)");
+                }
+                else
+                {
+                    W("savefile: (没有存档目录)");
+                }
                 if (doState)
                 {
                     System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
