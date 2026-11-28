@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Reflection;
@@ -9,7 +9,7 @@ namespace RetroTool
     /// <summary>
     /// 设置窗口验收（新 UI）：
     ///   · 只显示“本机已有核心”的机种；没有核心的机种在左侧栏隐藏；
-    ///   · 左侧按钮两排：机种全称 + 核心名/版本；最后一个是“添加核心”；
+    ///   · 左侧按钮：机种全称 + 核心名/版本；没有“添加核心”按钮；
     ///   · 载入 ROM 时其它机种页锁定，点被锁的导航按钮会给提示；
     ///   · 每个机种页的提示都改成 “?” 按钮（不再有大段提示文字）；
     ///   · 结果回读（机型/调色板/开机画面）。
@@ -90,15 +90,15 @@ namespace RetroTool
                 Check(f.Tabs.TabPages[0].Text == "总设置", "第一个页仍是总设置");
 
                 List<Button> navs = Navs(f);
-                Check(navs != null && navs.Count == f.TabCount + 1,
-                    "导航按钮 = 页数 + 添加核心（" + (navs == null ? 0 : navs.Count) + "）");
-                SettingsNavButton add = navs[navs.Count - 1] as SettingsNavButton;
-                Check(add != null && add.IsAction && add.Line1 == "添加核心", "最后一个是“添加核心”按钮");
+                Check(navs != null && navs.Count == f.TabCount,
+                    "导航按钮 = 页数（" + (navs == null ? 0 : navs.Count) + "）");
+                Check(navs != null && navs[navs.Count - 1] is SettingsNavButton &&
+                    !((SettingsNavButton)navs[navs.Count - 1]).IsAction, "不再有“添加核心”动作按钮");
                 Check(Line1(navs[0]) == "系统设置" && Line2(navs[0]).Length > 0,
                     "第一个按钮两排文字（" + Line1(navs[0]) + " / " + Line2(navs[0]) + "）");
 
                 bool twoLine = true;
-                for (int i = 1; i < navs.Count - 1; i++)
+                for (int i = 1; i < navs.Count; i++)
                 {
                     if (string.IsNullOrEmpty(Line1(navs[i])) || string.IsNullOrEmpty(Line2(navs[i]))) twoLine = false;
                 }

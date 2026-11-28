@@ -7,7 +7,7 @@ namespace RetroTool
 {
     /// <summary>
     /// 机种全称 + 核心/BIOS 安装与校验。
-    /// “设置 → 左侧栏”只显示这里判定为“有核心”的机种；没有核心的用“添加核心”装进来。
+    /// 设置页只显示这里判定为“有核心”的机种；机种由程序更新，不再给用户“添加核心”。
     /// </summary>
     internal static class CoreRegistry
     {
@@ -144,7 +144,79 @@ namespace RetroTool
             get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system"); }
         }
 
-        /// <summary>本地已经存在的核心文件路径（找不到返回 null）。</summary>
+        internal sealed class CoreChoice
+        {
+            public string PlatformId;
+            public string FilePath;
+            public string FileName;
+            public string Label;
+            public string Version;
+            public bool Supported;
+
+            public override string ToString()
+            {
+                if (!Supported) return FileName + "（暂不支持）";
+                string name = string.IsNullOrEmpty(Label) ? FileName : Label;
+                if (!string.IsNullOrEmpty(Version)) name += " " + Version;
+                return name;
+            }
+        }
+
+        /// <summary>扫描 cores\\ 下属于该机种的核心；未接入/未调试的也列出来，但标记暂不支持。</summary>
+        public static List<CoreChoice> ScanCores(string platformId)
+        {
+            List<CoreChoice> list = new List<CoreChoice>();
+            if (string.IsNullOrEmpty(platformId) || !Directory.Exists(CoresDir)) return list;
+            string[] files;
+            try { files = Directory.GetFiles(CoresDir, "*.dll"); }
+            catch { return list; }
+            foreach (string file in files)
+            {
+                string name, version;
+                if (!LibretroCore.PeekSystemInfo(file, out name, out version)) continue;
+                string id, label;
+                Identify(file, out id, out label);
+                if (!string.Equals(id, platformId, StringComparison.OrdinalIgnoreCase)) continue;
+                string baseName = Path.GetFileNameWithoutExtension(file);
+                bool supported = IsKnownCoreFile(platformId, baseName);
+                list.Add(new CoreChoice
+                {
+                    PlatformId = platformId,
+                    FilePath = file,
+                    FileName = Path.GetFileName(file),
+                    Label = string.IsNullOrEmpty(name) ? baseName : name,
+                    Version = version,
+                    Supported = supported,
+                });
+            }
+            list.Sort(delegate(CoreChoice a, CoreChoice b)
+            {
+                if (a.Supported != b.Supported) return a.Supported ? -1 : 1;
+                return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
+            });
+            return list;
+        }
+
+        /// <summary>是否为本程序登记并调试过的主核心/别名。</summary>
+        public static bool IsKnownCoreFile(string platformId, string fileBaseName)
+        {
+            CoreEntry e = Get(platformId);
+            if (e == null) return false;
+            foreach (string n in e.CoreFiles)
+            {
+                if (string.Equals(n, fileBaseName, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        public static bool IsCoreForPlatform(string corePath, string platformId)
+        {
+            string id, label;
+            return Identify(corePath, out id, out label) &&
+                string.Equals(id, platformId, StringComparison.OrdinalIgnoreCase) &&
+                IsKnownCoreFile(platformId, Path.GetFileNameWithoutExtension(corePath));
+        }
+
         public static string CorePath(string id)
         {
             CoreEntry e = Get(id);

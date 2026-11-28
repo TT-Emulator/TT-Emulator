@@ -92,6 +92,17 @@ namespace RetroTool
         private ComboBox _ndsConsoleBox;
         private CheckBox _ndsBootBox;
 
+        /* ---- 核心选择 / PS 记忆卡 ---- */
+        private readonly Dictionary<string, string> _coreSelections;
+        private readonly Dictionary<string, ComboBox> _coreBoxes = new Dictionary<string, ComboBox>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Label> _coreStatus = new Dictionary<string, Label>(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _coreLastGood = new Dictionary<string, int>(StringComparer.Ordinal);
+        private string _psMemoryCard;
+        private TextBox _psCardBox;
+        private Label _psCardStatus;
+        public Dictionary<string, string> ResultCoreSelections { get; private set; }
+        public string ResultPsMemoryCard { get { return _psMemoryCard; } }
+
         private ComboBox _scale;
         private ComboBox _inactive;
         private ComboBox _device;
@@ -360,7 +371,8 @@ namespace RetroTool
             string threed, int threedFactor, bool motion3d, string micSource, string camImage, bool fullscreen, string backgroundImage,
             float motionSpeed, float motionReturn,
             string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false,
-            bool pspFastMemory = true, bool pspFrameDup = true)
+            bool pspFastMemory = true, bool pspFrameDup = true,
+            Dictionary<string, string> coreSelections = null, string psMemoryCard = null)
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -399,6 +411,15 @@ namespace RetroTool
             _pspAutoFrameSkip = pspAutoFrameSkip;
             _pspFastMemory = pspFastMemory;
             _pspFrameDup = pspFrameDup;
+            _coreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (coreSelections != null)
+            {
+                foreach (KeyValuePair<string, string> kv in coreSelections)
+                {
+                    if (!string.IsNullOrEmpty(kv.Value)) _coreSelections[kv.Key] = kv.Value;
+                }
+            }
+            _psMemoryCard = string.IsNullOrEmpty(psMemoryCard) ? MemoryCardManager.DefaultCardPath : psMemoryCard;
 
             Text = "系统设置";
             ClientSize = new Size(1160, 700);
@@ -559,16 +580,6 @@ namespace RetroTool
                 _navButtons.Add(b);
                 y += 106;
             }
-            SettingsNavButton add = new SettingsNavButton();
-            add.IsAction = true;
-            add.Line1 = "添加核心";
-            add.Font = new Font("Microsoft YaHei", 9.5f);
-            add.Size = new Size(368, 72);
-            add.Location = new Point(8, y + 14);
-            add.Click += AddCoreClick;
-            _nav.Controls.Add(add);
-            _navButtons.Add(add);   // 第 N+1 个按钮（测试/遍历用）
-            y += 100;
 
             _nav.AutoScrollMinSize = new Size(0, y + 8);
             UpdateNavSelection();
@@ -593,46 +604,7 @@ namespace RetroTool
             }
         }
 
-        // ---------------------------------------------------------------- 添加核心 / BIOS / 提示
-
-        /// <summary>用户点“添加核心”后需要重新打开设置窗口（由 MainForm 处理）。</summary>
-        public bool ReopenRequested { get; private set; }
-
-        private void AddCoreClick(object sender, EventArgs e)
-        {
-            using (OpenFileDialog dlg = new OpenFileDialog())
-            {
-                dlg.Title = "选择要添加的核心（libretro DLL）";
-                dlg.Filter = "libretro 核心 (*.dll)|*.dll|所有文件 (*.*)|*.*";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-
-                string id, label;
-                if (!CoreRegistry.Identify(dlg.FileName, out id, out label))
-                {
-                    MessageBox.Show(this,
-                        "暂不支持该核心：\r\n" + Path.GetFileName(dlg.FileName) + "\r\n\r\n" +
-                        "它可能不是 libretro 核心，或者该机种还没有接入本程序。",
-                        "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                string msg;
-                if (!CoreRegistry.InstallCore(dlg.FileName, id, out msg))
-                {
-                    MessageBox.Show(this, msg, "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                PlatformDef def = PlatformRegistry.Find(id);
-                MessageBox.Show(this,
-                    msg + "\r\n\r\n机种：" + (def == null ? id : def.FullName) +
-                    "\r\n设置窗口会重新打开，并加载该机种的设置。",
-                    "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                ReopenRequested = true;
-                DialogResult = DialogResult.OK;
-                Close();
-            }
-        }
+        // ---------------------------------------------------------------- BIOS / 提示
 
         private Button AddHelp(Control parent, int x, int y, string text)
         {
@@ -932,6 +904,7 @@ namespace RetroTool
                     BuildPlannedTab(page, def);
                 }
 
+                AddCoreSelector(page, def);
                 _tabs.TabPages.Add(page);
             }
         }
@@ -1471,6 +1444,195 @@ namespace RetroTool
                 bios.SetBounds(12, 210, 650, 44);
                 page.Controls.Add(bios);
                 AddBiosButton(page, "ps", 12, 262);
+                AddPsMemoryCard(page);
+            }
+        }
+
+        /// <summary>每个机种页底部：扫描 cores\\ 后选择本机种核心；未调试核心标“暂不支持”。</summary>
+        private void AddCoreSelector(TabPage page, PlatformDef def)
+        {
+            Label lbl = new Label();
+            lbl.Text = "核心";
+            lbl.SetBounds(12, 524, 60, 22);
+            page.Controls.Add(lbl);
+
+            ComboBox box = new ComboBox();
+            box.DropDownStyle = ComboBoxStyle.DropDownList;
+            box.DropDownWidth = Dpi.S(460);
+            box.SetBounds(96, 522, 420, 24);
+            page.Controls.Add(box);
+
+            Label status = new Label();
+            status.SetBounds(12, 552, 650, 34);
+            status.ForeColor = Color.FromArgb(70, 76, 86);
+            page.Controls.Add(status);
+
+            List<CoreRegistry.CoreChoice> choices = CoreRegistry.ScanCores(def.Id);
+            string current;
+            _coreSelections.TryGetValue(def.Id, out current);
+            int selected = -1;
+            int lastGood = -1;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                box.Items.Add(choices[i]);
+                if (choices[i].Supported && lastGood < 0) lastGood = i;
+                if (choices[i].Supported && !string.IsNullOrEmpty(current) &&
+                    string.Equals(choices[i].FileName, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    selected = i;
+                }
+            }
+            if (box.Items.Count == 0)
+            {
+                box.Items.Add("（cores 文件夹里没有找到该机种核心）");
+                status.Text = "把对应核心 DLL 放到 cores\\ 后重新打开设置。";
+            }
+            else
+            {
+                if (selected < 0) selected = lastGood >= 0 ? lastGood : 0;
+                _coreLastGood[def.Id] = lastGood;
+                box.SelectedIndex = selected;
+                CoreRegistry.CoreChoice c = choices[selected];
+                if (c.Supported) _coreSelections[def.Id] = c.FileName;
+                status.Text = c.Supported ? "当前：" + c.FileName : "该核心暂不支持（未调试），请选择其它核心。";
+            }
+            _coreBoxes[def.Id] = box;
+            _coreStatus[def.Id] = status;
+            box.SelectedIndexChanged += delegate
+            {
+                if (box.SelectedIndex < 0) return;
+                CoreRegistry.CoreChoice c = box.SelectedItem as CoreRegistry.CoreChoice;
+                if (c == null) return;
+                if (!c.Supported)
+                {
+                    status.Text = "该核心暂不支持（我们还没有调试过）。";
+                    int good;
+                    if (_coreLastGood.TryGetValue(def.Id, out good) && good >= 0)
+                    {
+                        box.SelectedIndex = good;
+                    }
+                    MessageBox.Show(this,
+                        "暂不支持该核心：\r\n" + c.FileName + "\r\n\r\n" +
+                        "它虽然被识别为 " + def.Label + " 核心，但本程序还没有调试/登记；\r\n" +
+                        "请选择列表里没有“暂不支持”的核心。",
+                        "核心选择", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                _coreSelections[def.Id] = c.FileName;
+                _coreLastGood[def.Id] = box.SelectedIndex;
+                status.Text = "当前：" + c.FileName;
+            };
+        }
+
+        private void AddPsMemoryCard(TabPage page)
+        {
+            Label lbl = new Label();
+            lbl.Text = "记忆卡文件";
+            lbl.SetBounds(12, 330, 84, 22);
+            page.Controls.Add(lbl);
+
+            _psCardBox = new TextBox();
+            _psCardBox.SetBounds(96, 328, 420, 24);
+            _psCardBox.Text = _psMemoryCard;
+            page.Controls.Add(_psCardBox);
+
+            Button browse = new Button();
+            browse.Text = "选择…";
+            browse.SetBounds(524, 327, 70, 26);
+            browse.Click += delegate { BrowsePsCard(); };
+            page.Controls.Add(browse);
+
+            Button create = new Button();
+            create.Text = "新建 128KB";
+            create.SetBounds(12, 362, 110, 26);
+            create.Click += delegate { NewPsCard(); };
+            page.Controls.Add(create);
+
+            Button clear = new Button();
+            clear.Text = "清空";
+            clear.SetBounds(130, 362, 70, 26);
+            clear.Click += delegate
+            {
+                if (MessageBox.Show(this, "清空记忆卡会删除里面的所有 PS 存档，继续？", "记忆卡",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                try
+                {
+                    MemoryCardManager.Clear(_psCardBox.Text.Trim());
+                    UpdatePsCardStatus();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            };
+            page.Controls.Add(clear);
+
+            _psCardStatus = new Label();
+            _psCardStatus.SetBounds(12, 394, 650, 34);
+            _psCardStatus.ForeColor = Color.FromArgb(70, 76, 86);
+            page.Controls.Add(_psCardStatus);
+
+            if (string.IsNullOrEmpty(_psCardBox.Text))
+            {
+                _psCardBox.Text = MemoryCardManager.DefaultCardPath;
+            }
+            try { MemoryCardManager.Ensure(_psCardBox.Text.Trim()); } catch { }
+            UpdatePsCardStatus();
+            _psCardBox.TextChanged += delegate { UpdatePsCardStatus(); };
+        }
+
+        private void UpdatePsCardStatus()
+        {
+            if (_psCardStatus == null) return;
+            string path = _psCardBox == null ? "" : _psCardBox.Text.Trim();
+            _psMemoryCard = path;
+            long size;
+            bool ok = MemoryCardManager.IsValidSize(path, out size);
+            if (!File.Exists(path))
+                _psCardStatus.Text = "文件不存在；点“新建 128KB”创建。";
+            else if (!ok)
+                _psCardStatus.Text = "大小 " + size + " B，不是 128KB PS1 记忆卡。";
+            else
+                _psCardStatus.Text = "128 KB 记忆卡：" + path;
+        }
+
+        private void BrowsePsCard()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择 PS1 记忆卡";
+                dlg.Filter = "PS1 记忆卡|*.mcd;*.mcr;*.sav|所有文件|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                long size;
+                if (!MemoryCardManager.IsValidSize(dlg.FileName, out size))
+                {
+                    MessageBox.Show(this, "这个文件不是 128 KB 的 PS1 记忆卡。", "记忆卡",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                _psCardBox.Text = dlg.FileName;
+                UpdatePsCardStatus();
+            }
+        }
+
+        private void NewPsCard()
+        {
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Title = "新建 PS1 记忆卡";
+                dlg.Filter = "PS1 记忆卡|*.mcd|所有文件|*.*";
+                dlg.FileName = Path.GetFileName(_psCardBox.Text.Trim());
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    MemoryCardManager.Create(dlg.FileName, true);
+                    _psCardBox.Text = dlg.FileName;
+                    UpdatePsCardStatus();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -1552,6 +1714,17 @@ namespace RetroTool
 
         private void BtnOkClick(object sender, EventArgs e)
         {
+            ResultCoreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, string> kv in _coreSelections)
+            {
+                if (!string.IsNullOrEmpty(kv.Value)) ResultCoreSelections[kv.Key] = kv.Value;
+            }
+            foreach (KeyValuePair<string, ComboBox> kv in _coreBoxes)
+            {
+                CoreRegistry.CoreChoice c = kv.Value.SelectedItem as CoreRegistry.CoreChoice;
+                if (c != null && c.Supported) ResultCoreSelections[kv.Key] = c.FileName;
+            }
+            if (_psCardBox != null) _psMemoryCard = _psCardBox.Text.Trim();
             _scaleMode = (ScaleMode)_scale.SelectedIndex;
             _inactiveMode = (InactiveMode)_inactive.SelectedIndex;
             _volume = _volumeBar.Value;

@@ -148,6 +148,11 @@
 >   已收进 `TestRoms\PS\SilentHill-JP.iso`，PCSX 到标题/开场，60fps。
 >   已知 RHP 防盗版、PAL LibCrypt、Beetle PGXP/widescreen 过场冻结、MDX 无 CD 音轨；
 >   应对见 [3.7-PS.md §7](handover/3.7-PS.md)。
+> - **2026-11-28 第二十轮：核心选择 + PS 记忆卡**：
+>   每个机种页底部增加核心下拉（扫描 `cores\`，未调试核心标“暂不支持”）；
+>   选择写入 `settings.txt` 的 `core.<机种>=...`，`ResolveCorePath` 优先用它；左侧栏“添加核心”已移除。
+>   PS 页增加 128KB 记忆卡管理（新建/导入/清空），默认 `saves\MemoryCards\PS\ps-card1.mcd`；
+>   Beetle/Swan 直接读写，PCSX 在每游戏 `.sav` 与这张卡之间启动前/关闭后同步（实测 SHA 一致）。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
@@ -248,7 +253,7 @@
 | 项 | 状态 | 位置/说明 |
 |---|---|---|
 | 菜单重整 | ✅ | 删除“视图”菜单；文件加 ROM 操作/打开历史/重载；游戏加独立单帧步进 |
-| 设置窗口 | ✅ | 左侧图标导航 + 按核心显示机种 + 添加核心/BIOS + 提示改 `?`；300% DPI 修复 |
+| 设置窗口 | ✅ | 左侧图标导航 + 按核心显示机种 + 每机种核心选择/PS 记忆卡 + BIOS + 提示改 `?`；不再提供“添加核心”（机种由我们更新）；300% DPI 修复 |
 | 机种图标 | ✅ | 每个机种一张真机照片像素化（`assets\icons`，`SOURCES.txt` 有授权） |
 | NDS 双屏 | ✅ | 分离式默认转轴 88px（真机 21mm/0.24mm），窗口/触摸/双窗口 |
 | 3DS 双屏 | ✅ | 上屏 400×240、下屏 320×240 居中；转轴 56px（与 NDS 分开） |

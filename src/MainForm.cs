@@ -196,6 +196,10 @@ internal sealed class MainForm : Form
 
 	private string _activeCorePath;
 
+	private readonly Dictionary<string, string> _coreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+	private string _psMemoryCardPath = MemoryCardManager.DefaultCardPath;
+	private string _psPcsxSavePath;
+
 	private string _activeSaveDir;
 
 	private bool _touchDown;
@@ -829,6 +833,7 @@ internal sealed class MainForm : Form
 			_titleInfo = "";
 			_platform = Platforms.Detect(_romPath);
 		RefreshGameKeys();
+			PreparePsMemoryCard(_platform, _gameName);
 			if (!EnsureCore(_platform, SaveDirFor(_platform, _gameName)))
 			{
 				_failed = true;
@@ -1454,6 +1459,7 @@ internal sealed class MainForm : Form
 			_titleInfo = "";
 			_platform = Platforms.Detect(rom);
 		RefreshGameKeys();
+			PreparePsMemoryCard(_platform, _gameName);
 			if (EnsureCore(_platform, SaveDirFor(_platform, Path.GetFileNameWithoutExtension(rom))))
 			{
 				_core.Platform = _platform;
@@ -1590,6 +1596,12 @@ internal sealed class MainForm : Form
 				_core.SetCoreOption("beetle_psx_pgxp_mode", "disabled");
 				_core.SetCoreOption("beetle_psx_widescreen_hack", "disabled");
 			}
+			if (_activeCorePath != null &&
+				Path.GetFileName(_activeCorePath).IndexOf("pcsx_rearmed", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				/* PCSX 的记忆卡走核心自己的共享卡；前端负责把文件放到 SaveDirectory。 */
+				_core.SetCoreOption("pcsx_rearmed_memcard1", "Shared Between All Games");
+			}
 			return;
 		}
 		if (_platform == RetroPlatform.FC)
@@ -1629,12 +1641,33 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	private void PreparePsMemoryCard(RetroPlatform platform, string gameName)
+	{
+		if (platform != RetroPlatform.PS) return;
+		_psMemoryCardPath = MemoryCardManager.Ensure(_psMemoryCardPath);
+		string corePath = ResolveCorePath(platform);
+		if (corePath == null || Path.GetFileName(corePath).IndexOf("pcsx", StringComparison.OrdinalIgnoreCase) < 0) return;
+		string dir = SaveManager.NativeDirectory(_saveRoot, Platforms.Name(platform), gameName);
+		Directory.CreateDirectory(dir);
+		string nativeSave = Path.Combine(dir, SaveManager.Sanitize(gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
+		_psPcsxSavePath = nativeSave;
+		MemoryCardManager.CopyToGame(_psMemoryCardPath, nativeSave);
+	}
+
 	private void SetupSram()
 	{
 		string text = SaveManager.NativeDirectory(_saveRoot, Platforms.Name(_platform), _gameName);
 		Directory.CreateDirectory(text);
-		_sramPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
+		string nativeSave = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
+		_psPcsxSavePath = nativeSave;
+		_sramPath = nativeSave;
 		_rtcPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".rtc");
+		if (_platform == RetroPlatform.PS)
+		{
+			_psMemoryCardPath = MemoryCardManager.Ensure(_psMemoryCardPath);
+			/* Beetle/Swan 直接把这张卡当 SaveRAM；PCSX 的 .sav 由启动前/关闭后同步。 */
+			_sramPath = _psMemoryCardPath;
+		}
 		LoadSram();
 		StartNdsLinkIfNeeded();
 	}
@@ -2012,6 +2045,16 @@ internal sealed class MainForm : Form
 			}
 		}
 		string text = CoreFileNameFor(platform);
+		string selectedFile;
+		string tabId = PlatformRegistry.TabIdFor(platform);
+		if (_coreSelections.TryGetValue(tabId, out selectedFile) && !string.IsNullOrEmpty(selectedFile))
+		{
+			string selectedPath = Path.Combine(_coresDir, selectedFile);
+			if (File.Exists(selectedPath) && CoreRegistry.IsCoreForPlatform(selectedPath, tabId))
+			{
+				return selectedPath;
+			}
+		}
 		if (Directory.Exists(_coresDir))
 		{
 			string text2 = Path.Combine(_coresDir, text);
@@ -2183,6 +2226,10 @@ internal sealed class MainForm : Form
 				libretroCore.SetCoreOption("swanstation_BIOS_PatchFastBoot", "Enabled");
 				libretroCore.SetCoreOption("swanstation_Console_Region", "NTSC-J");
 				libretroCore.SetCoreOption("swanstation_CDROM_RegionCheck", "Disabled");
+			}
+			if (platform == RetroPlatform.PS && text.IndexOf("pcsx_rearmed", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				libretroCore.SetCoreOption("pcsx_rearmed_memcard1", "Shared Between All Games");
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
@@ -4285,12 +4332,12 @@ internal sealed class MainForm : Form
 		bool flag2 = false;
 		bool flag3 = false;
 		bool flag4 = false;
-		bool flag5 = false;
 		bool pspChanged = false;
+		bool coreChanged = false;
 		try
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup);
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath);
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -4314,6 +4361,19 @@ internal sealed class MainForm : Form
 			}
 			if (settingsResult == DialogResult.OK)
 			{
+				string currentTabId = PlatformRegistry.TabIdFor(_platform);
+				string oldCoreSelection;
+				_coreSelections.TryGetValue(currentTabId, out oldCoreSelection);
+				_coreSelections.Clear();
+				foreach (KeyValuePair<string, string> kv in systemSettingsForm.ResultCoreSelections)
+				{
+					if (!string.IsNullOrEmpty(kv.Value)) _coreSelections[kv.Key] = kv.Value;
+				}
+				string newCoreSelection;
+				_coreSelections.TryGetValue(currentTabId, out newCoreSelection);
+				coreChanged = !string.Equals(oldCoreSelection, newCoreSelection, StringComparison.OrdinalIgnoreCase);
+				_psMemoryCardPath = systemSettingsForm.ResultPsMemoryCard;
+				try { MemoryCardManager.Ensure(_psMemoryCardPath); } catch { }
 				_scaleMode = systemSettingsForm.ResultScaleMode;
 				_inactiveMode = systemSettingsForm.ResultInactiveMode;
 				string resultAudioDevice = systemSettingsForm.ResultAudioDevice;
@@ -4438,7 +4498,6 @@ internal sealed class MainForm : Form
 				UpdateScaleMenu();
 				UpdateTitle();
 				Invalidate();
-				flag5 = systemSettingsForm.ReopenRequested;
 			}
 		}
 		finally
@@ -4447,12 +4506,7 @@ internal sealed class MainForm : Form
 			UpdateTitle();
 			Invalidate();
 		}
-		if (flag5)
-		{
-			OpenSystemSettings();
-			return;
-		}
-		if ((flag || flag2 || flag3 || pspChanged) && HasGame)
+		if ((flag || flag2 || flag3 || pspChanged || coreChanged) && HasGame)
 		{
 			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 画面选项 / PSP 分辨率与 CPU 核心只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 		}
@@ -6081,9 +6135,22 @@ private void PressButton(int id, bool down)
 		if (_core != null && _core.HasGame)
 		{
 			_core.FlushRtc();
-			SaveMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
+			if (_platform == RetroPlatform.PS && IsPcsxCore())
+			{
+				MemoryCardManager.CopyFromGame(_psPcsxSavePath, _psMemoryCardPath);
+			}
+			else
+			{
+				SaveMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
+			}
 			SaveMemoryFile(_core.GetRtcData(), _core.GetRtcSize(), _rtcPath);
 		}
+	}
+
+	private bool IsPcsxCore()
+	{
+		return _activeCorePath != null &&
+			Path.GetFileName(_activeCorePath).IndexOf("pcsx", StringComparison.OrdinalIgnoreCase) >= 0;
 	}
 
 	private static void LoadMemoryFile(IntPtr p, long n, string path)
@@ -6152,6 +6219,8 @@ private void PressButton(int id, bool down)
 		_ndsGbaPath = "";
 		_windowFree = false;
 		_backgroundImage = "";
+		_coreSelections.Clear();
+		_psMemoryCardPath = MemoryCardManager.DefaultCardPath;
 		ReleaseBackground();
 		if (!File.Exists(path))
 		{
@@ -6240,6 +6309,15 @@ private void PressButton(int id, bool down)
 				{
 					_linkPort = result2;
 				}
+			}
+			else if (text3.StartsWith("core.", StringComparison.OrdinalIgnoreCase))
+			{
+				string id = text3.Substring(5);
+				if (id.Length > 0 && !string.IsNullOrEmpty(text4)) _coreSelections[id] = text4;
+			}
+			else if (string.Equals(text3, "psmemcard", StringComparison.OrdinalIgnoreCase))
+			{
+				_psMemoryCardPath = string.IsNullOrEmpty(text4) ? MemoryCardManager.DefaultCardPath : text4;
 			}
 			else if (string.Equals(text3, "bootanim", StringComparison.OrdinalIgnoreCase))
 			{
@@ -6823,6 +6901,11 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
 		stringBuilder.Append("pspfastmem=").Append(_pspFastMemory ? "On" : "Off").Append('\n');
 		stringBuilder.Append("pspdup=").Append(_pspFrameDup ? "On" : "Off").Append('\n');
+		foreach (KeyValuePair<string, string> kv in _coreSelections)
+		{
+			if (!string.IsNullOrEmpty(kv.Value)) stringBuilder.Append("core.").Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
+		}
+		stringBuilder.Append("psmemcard=").Append(string.IsNullOrEmpty(_psMemoryCardPath) ? MemoryCardManager.DefaultCardPath : _psMemoryCardPath).Append('\n');
 		stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
 		stringBuilder.Append("lastRomDir=").Append((_lastRomDir == null) ? "" : _lastRomDir).Append('\n');
 		File.WriteAllText(path, stringBuilder.ToString(), Encoding.UTF8);
