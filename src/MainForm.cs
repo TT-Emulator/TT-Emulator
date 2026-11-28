@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -25,6 +26,12 @@ internal sealed class MainForm : Form
 	{
 		public long Frame;
 
+		public byte[] Data;
+	}
+
+	private sealed class RawRewindSnapshot
+	{
+		public long Frame;
 		public byte[] Data;
 	}
 
@@ -242,12 +249,16 @@ internal sealed class MainForm : Form
 	private readonly Dictionary<string, GamepadMapping> _padMaps2 = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
 	private bool _kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight;
 	private bool _kbStick2Up, _kbStick2Down, _kbStick2Left, _kbStick2Right;
+	private bool _kbP2StickUp, _kbP2StickDown, _kbP2StickLeft, _kbP2StickRight;
+	private bool _kbP2Stick2Up, _kbP2Stick2Down, _kbP2Stick2Left, _kbP2Stick2Right;
 	private bool _motPitchUp, _motPitchDown, _motYawLeft, _motYawRight, _motRollLeft, _motRollRight;
 	private bool _motionLocked;
 	private bool _motLockHeld;
 	private float _motPitchCur, _motYawCur, _motRollCur;
 	private int _kbAnalogX, _kbAnalogY;
 	private int _kbAnalogRX, _kbAnalogRY;
+	private int _kbP2AnalogX, _kbP2AnalogY;
+	private int _kbP2AnalogRX, _kbP2AnalogRY;
 
 	private readonly List<int> _frameCombo = new List<int>();
 
@@ -256,6 +267,8 @@ internal sealed class MainForm : Form
 	private bool _pacingReset;
 
 	private readonly List<RewindSnapshot> _snapshots = new List<RewindSnapshot>();
+	private readonly ConcurrentQueue<RawRewindSnapshot> _rawRewind = new ConcurrentQueue<RawRewindSnapshot>();
+	private Thread _rewindWorker;
 
 	private readonly object _rewindLock = new object();
 
@@ -268,6 +281,11 @@ internal sealed class MainForm : Form
 	private bool _pausedBeforeRewind;
 	private bool _windowActive;
 	private long _lastPadPoll;
+	private int _pad1Index;
+	private int _pad2Index = 1;
+	private bool _rumbleEnabled = true;
+	private readonly ushort[] _rumbleStrong = new ushort[2];
+	private readonly ushort[] _rumbleWeak = new ushort[2];
 
 	private uint _linkFrame;
 
@@ -1603,6 +1621,7 @@ internal sealed class MainForm : Form
 			{
 				/* PCSX 的记忆卡走核心自己的共享卡；前端负责把文件放到 SaveDirectory。 */
 				_core.SetCoreOption("pcsx_rearmed_memcard1", "Shared Between All Games");
+				_core.SetCoreOption("pcsx_rearmed_vibration", _rumbleEnabled ? "enabled" : "disabled");
 			}
 			return;
 		}
@@ -2168,6 +2187,9 @@ internal sealed class MainForm : Form
 		{
 			_core.Platform = platform;
 			_core.FrameDone = OnCoreFrameDone;
+			_core.Rumble -= OnCoreRumble;
+			_core.Rumble += OnCoreRumble;
+			_core.RumbleEnabled = _rumbleEnabled;
 			return true;
 		}
 		if (_core != null)
@@ -2232,6 +2254,7 @@ internal sealed class MainForm : Form
 			if (platform == RetroPlatform.PS && text.IndexOf("pcsx_rearmed", StringComparison.OrdinalIgnoreCase) >= 0)
 			{
 				libretroCore.SetCoreOption("pcsx_rearmed_memcard1", "Shared Between All Games");
+				libretroCore.SetCoreOption("pcsx_rearmed_vibration", _rumbleEnabled ? "enabled" : "disabled");
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
@@ -2254,6 +2277,8 @@ internal sealed class MainForm : Form
 			};
 			libretroCore.Platform = platform;
 			libretroCore.FrameDone = OnCoreFrameDone;
+			libretroCore.Rumble += OnCoreRumble;
+			libretroCore.RumbleEnabled = _rumbleEnabled;
 			_core = libretroCore;
 			_activeCorePath = text;
 			_activeSaveDir = saveDir;
@@ -4165,7 +4190,7 @@ internal sealed class MainForm : Form
 				e.Handled = true;
 				return;
 			}
-			if (HandleStickKey(e.KeyCode, true))
+			if (HandleStickKey(e.KeyCode, true, 0))
 			{
 				e.Handled = true;
 				return;
@@ -4175,6 +4200,10 @@ internal sealed class MainForm : Form
 			if (num >= 0)
 			{
 				PressButton(0, num, down: true);
+				e.Handled = true;
+			}
+			else if (HandleStickKey(e.KeyCode, true, 1))
+			{
 				e.Handled = true;
 			}
 			else if (_keys2 != null)
@@ -4209,7 +4238,7 @@ internal sealed class MainForm : Form
 			e.Handled = true;
 			return;
 		}
-		if (HandleStickKey(e.KeyCode, false))
+		if (HandleStickKey(e.KeyCode, false, 0))
 		{
 			e.Handled = true;
 			return;
@@ -4221,7 +4250,11 @@ internal sealed class MainForm : Form
 			PressButton(0, num, down: false);
 			e.Handled = true;
 		}
-		if (_keys2 != null)
+		else if (HandleStickKey(e.KeyCode, false, 1))
+		{
+			e.Handled = true;
+		}
+		else if (_keys2 != null)
 		{
 			int num2 = _keys2.LibretroIdFor(e.KeyCode, tabId);
 			if (num2 >= 0)
@@ -4339,7 +4372,8 @@ internal sealed class MainForm : Form
 		try
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath);
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath,
+				_pad1Index, _pad2Index, _rumbleEnabled);
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -4376,6 +4410,16 @@ internal sealed class MainForm : Form
 				coreChanged = !string.Equals(oldCoreSelection, newCoreSelection, StringComparison.OrdinalIgnoreCase);
 				_psMemoryCardPath = systemSettingsForm.ResultPsMemoryCard;
 				try { MemoryCardManager.Ensure(_psMemoryCardPath); } catch { }
+				bool padChanged = _pad1Index != systemSettingsForm.ResultPad1Index ||
+					_pad2Index != systemSettingsForm.ResultPad2Index;
+				_pad1Index = systemSettingsForm.ResultPad1Index;
+				_pad2Index = systemSettingsForm.ResultPad2Index;
+				_rumbleEnabled = systemSettingsForm.ResultRumbleEnabled;
+				if (_core != null) _core.RumbleEnabled = _rumbleEnabled;
+				if (padChanged || !_rumbleEnabled)
+				{
+					StopRumble();
+				}
 				_scaleMode = systemSettingsForm.ResultScaleMode;
 				_inactiveMode = systemSettingsForm.ResultInactiveMode;
 				string resultAudioDevice = systemSettingsForm.ResultAudioDevice;
@@ -4667,7 +4711,8 @@ internal sealed class MainForm : Form
 		_paused = true;
 		try
 		{
-			using KeySettingsForm keySettingsForm = new KeySettingsForm(_systemKeys, _platformKeys, _padMaps, _platformKeys2, _padMaps2);
+			using KeySettingsForm keySettingsForm = new KeySettingsForm(_systemKeys, _platformKeys, _padMaps, _platformKeys2, _padMaps2,
+				_pad1Index, _pad2Index);
 			if (keySettingsForm.ShowDialog(this) == DialogResult.OK)
 			{
 				_systemKeys = keySettingsForm.ResultSystem;
@@ -4970,53 +5015,118 @@ internal sealed class MainForm : Form
 		ApplyMask(BuildInputMask());
 	}
 
-		private bool HandleStickKey(Keys key, bool down)
+	private bool HandleStickKey(Keys key, bool down, int port)
 	{
-		/* 只有原生摇杆机种（3DS / PSP）才吃“键盘摇杆/6 轴”键。
-		   NDS/GBA/GB 没有摇杆：老配置里残留的 stickright=H 之类的键不能抢走 Y 键。 */
+		/* 只有原生摇杆机种才吃键盘摇杆；1P/2P 各自一套键。 */
 		if (!Gamepad.HasNativeAnalog(_platform)) return false;
-		if (key == _keys.Get(Actions.MotionLock))
+		KeyBindingConfig cfg = port == 1 ? _keys2 : _keys;
+		if (cfg == null) return false;
+		if (port == 0)
 		{
-			if (down && !_motLockHeld)
+			if (key == cfg.Get(Actions.MotionLock))
 			{
-				_motLockHeld = true;
-				_motionLocked = !_motionLocked;
-				if (!_motionLocked)
+				if (down && !_motLockHeld)
 				{
-					/* 解除锁定：清掉方向键，姿态由 MotionTick 较快地回正。 */
-					_motPitchUp = _motPitchDown = _motYawLeft = _motYawRight = _motRollLeft = _motRollRight = false;
+					_motLockHeld = true;
+					_motionLocked = !_motionLocked;
+					if (!_motionLocked)
+					{
+						_motPitchUp = _motPitchDown = _motYawLeft = _motYawRight = _motRollLeft = _motRollRight = false;
+					}
 				}
+				else if (!down)
+				{
+					_motLockHeld = false;
+				}
+				return true;
 			}
-			else if (!down)
-			{
-				_motLockHeld = false;
-			}
-			return true;
+			bool motionAxis = key == cfg.Get(Actions.MotionPitchUp) || key == cfg.Get(Actions.MotionPitchDown) ||
+				key == cfg.Get(Actions.MotionYawLeft) || key == cfg.Get(Actions.MotionYawRight) ||
+				key == cfg.Get(Actions.MotionRollLeft) || key == cfg.Get(Actions.MotionRollRight);
+			if (motionAxis && _motionLocked) return true;
 		}
-		bool motionAxis = key == _keys.Get(Actions.MotionPitchUp) || key == _keys.Get(Actions.MotionPitchDown) ||
-			key == _keys.Get(Actions.MotionYawLeft) || key == _keys.Get(Actions.MotionYawRight) ||
-			key == _keys.Get(Actions.MotionRollLeft) || key == _keys.Get(Actions.MotionRollRight);
-		if (motionAxis && _motionLocked) return true;   // 锁定时忽略轴向键，保持当前姿态
+
 		bool changed = false;
-		if (key == _keys.Get(Actions.StickUp)) { _kbStickUp = down; changed = true; }
-		else if (key == _keys.Get(Actions.StickDown)) { _kbStickDown = down; changed = true; }
-		else if (key == _keys.Get(Actions.StickLeft)) { _kbStickLeft = down; changed = true; }
-		else if (key == _keys.Get(Actions.StickRight)) { _kbStickRight = down; changed = true; }
-		else if (key == _keys.Get(Actions.Stick2Up)) { _kbStick2Up = down; changed = true; }
-		else if (key == _keys.Get(Actions.Stick2Down)) { _kbStick2Down = down; changed = true; }
-		else if (key == _keys.Get(Actions.Stick2Left)) { _kbStick2Left = down; changed = true; }
-		else if (key == _keys.Get(Actions.Stick2Right)) { _kbStick2Right = down; changed = true; }
-		if (key == _keys.Get(Actions.MotionPitchUp)) { _motPitchUp = down; changed = true; }
-		else if (key == _keys.Get(Actions.MotionPitchDown)) { _motPitchDown = down; changed = true; }
-		else if (key == _keys.Get(Actions.MotionYawLeft)) { _motYawLeft = down; changed = true; }
-		else if (key == _keys.Get(Actions.MotionYawRight)) { _motYawRight = down; changed = true; }
-		else if (key == _keys.Get(Actions.MotionRollLeft)) { _motRollLeft = down; changed = true; }
-		else if (key == _keys.Get(Actions.MotionRollRight)) { _motRollRight = down; changed = true; }
-		if (changed)
+		if (key == cfg.Get(Actions.StickUp)) { SetKbStick(port, 0, down); changed = true; }
+		else if (key == cfg.Get(Actions.StickDown)) { SetKbStick(port, 1, down); changed = true; }
+		else if (key == cfg.Get(Actions.StickLeft)) { SetKbStick(port, 2, down); changed = true; }
+		else if (key == cfg.Get(Actions.StickRight)) { SetKbStick(port, 3, down); changed = true; }
+		else if (key == cfg.Get(Actions.Stick2Up)) { SetKbStick(port, 4, down); changed = true; }
+		else if (key == cfg.Get(Actions.Stick2Down)) { SetKbStick(port, 5, down); changed = true; }
+		else if (key == cfg.Get(Actions.Stick2Left)) { SetKbStick(port, 6, down); changed = true; }
+		else if (key == cfg.Get(Actions.Stick2Right)) { SetKbStick(port, 7, down); changed = true; }
+		if (port == 0)
 		{
-			ApplyKeyboardStick();
+			if (key == cfg.Get(Actions.MotionPitchUp)) { _motPitchUp = down; changed = true; }
+			else if (key == cfg.Get(Actions.MotionPitchDown)) { _motPitchDown = down; changed = true; }
+			else if (key == cfg.Get(Actions.MotionYawLeft)) { _motYawLeft = down; changed = true; }
+			else if (key == cfg.Get(Actions.MotionYawRight)) { _motYawRight = down; changed = true; }
+			else if (key == cfg.Get(Actions.MotionRollLeft)) { _motRollLeft = down; changed = true; }
+			else if (key == cfg.Get(Actions.MotionRollRight)) { _motRollRight = down; changed = true; }
 		}
+		if (changed) ApplyKeyboardStick(port);
 		return changed;
+	}
+
+	private void SetKbStick(int port, int which, bool down)
+	{
+		if (port == 1)
+		{
+			switch (which)
+			{
+				case 0: _kbP2StickUp = down; break;
+				case 1: _kbP2StickDown = down; break;
+				case 2: _kbP2StickLeft = down; break;
+				case 3: _kbP2StickRight = down; break;
+				case 4: _kbP2Stick2Up = down; break;
+				case 5: _kbP2Stick2Down = down; break;
+				case 6: _kbP2Stick2Left = down; break;
+				case 7: _kbP2Stick2Right = down; break;
+			}
+			return;
+		}
+		switch (which)
+		{
+			case 0: _kbStickUp = down; break;
+			case 1: _kbStickDown = down; break;
+			case 2: _kbStickLeft = down; break;
+			case 3: _kbStickRight = down; break;
+			case 4: _kbStick2Up = down; break;
+			case 5: _kbStick2Down = down; break;
+			case 6: _kbStick2Left = down; break;
+			case 7: _kbStick2Right = down; break;
+		}
+	}
+
+	private void ApplyKeyboardStick()
+	{
+		ApplyKeyboardStick(0);
+	}
+
+	private void ApplyKeyboardStick(int port)
+	{
+		if (port == 1)
+		{
+			int x2, y2, rx2, ry2;
+			Actions.StickVector(_kbP2StickUp, _kbP2StickDown, _kbP2StickLeft, _kbP2StickRight, out x2, out y2);
+			Actions.StickVector(_kbP2Stick2Up, _kbP2Stick2Down, _kbP2Stick2Left, _kbP2Stick2Right, out rx2, out ry2);
+			_kbP2AnalogX = x2;
+			_kbP2AnalogY = y2;
+			_kbP2AnalogRX = rx2;
+			_kbP2AnalogRY = ry2;
+			if (Gamepad.HasNativeAnalog(_platform) && _core != null && _core.HasGame)
+				_core.SetAnalog(1, x2, y2, rx2, ry2);
+			return;
+		}
+		int x, y, rx, ry;
+		Actions.StickVector(_kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight, out x, out y);
+		Actions.StickVector(_kbStick2Up, _kbStick2Down, _kbStick2Left, _kbStick2Right, out rx, out ry);
+		_kbAnalogX = x;
+		_kbAnalogY = y;
+		_kbAnalogRX = rx;
+		_kbAnalogRY = ry;
+		if (Gamepad.HasNativeAnalog(_platform) && _core != null && _core.HasGame)
+			_core.SetAnalog(0, x, y, rx, ry);
 	}
 
 	internal static float MoveToward(float current, float target, float maxDelta)
@@ -5045,21 +5155,6 @@ internal sealed class MainForm : Form
 
 		_core.SetMotion(_motRollCur * 0.6f, -1f + _motPitchCur * 0.3f, _motPitchCur * 0.2f,
 			-_motPitchCur * 0.8f, _motRollCur * 0.8f, _motYawCur * 0.8f);
-	}
-
-	private void ApplyKeyboardStick()
-	{
-		int x, y, rx, ry;
-		Actions.StickVector(_kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight, out x, out y);
-		Actions.StickVector(_kbStick2Up, _kbStick2Down, _kbStick2Left, _kbStick2Right, out rx, out ry);
-		_kbAnalogX = x;
-		_kbAnalogY = y;
-		_kbAnalogRX = rx;
-		_kbAnalogRY = ry;
-		if (Gamepad.HasNativeAnalog(_platform) && _core != null && _core.HasGame)
-		{
-			_core.SetAnalog(x, y, rx, ry);
-		}
 	}
 
 private void PressButton(int id, bool down)
@@ -5167,11 +5262,12 @@ private void PressButton(int id, bool down)
 			return;
 		}
 
-		Gamepad.State st = Gamepad.Poll();
+		Gamepad.State st = Gamepad.Poll(_pad1Index);
 		PollGamepad2();
 		if (!st.Connected)
 		{
 			ReleasePadButtons();
+			ApplyKeyboardStick();
 			return;
 		}
 		string[] p1Actions = Actions.GameActionsFor(PlatformRegistry.TabIdFor(_platform), 1);
@@ -5237,10 +5333,11 @@ private void PressButton(int id, bool down)
 			ReleasePadButtons(1);
 			return;
 		}
-		Gamepad.State st = Gamepad.Poll(1);
+		Gamepad.State st = Gamepad.Poll(_pad2Index);
 		if (!st.Connected)
 		{
 			ReleasePadButtons(1);
+			ApplyKeyboardStick(1);
 			return;
 		}
 		string[] actions = Actions.GameActionsFor(tabId, 2);
@@ -5278,6 +5375,25 @@ private void PressButton(int id, bool down)
 			SetPadButton(1, 6, padLeft || left);
 			SetPadButton(1, 7, padRight || right);
 		}
+	}
+
+	private void OnCoreRumble(uint port, uint effect, ushort strength)
+	{
+		if (!_rumbleEnabled || port > 1) return;
+		int p = (int)port;
+		if (effect == 0) _rumbleStrong[p] = strength;       // RETRO_RUMBLE_STRONG
+		else if (effect == 1) _rumbleWeak[p] = strength;    // RETRO_RUMBLE_WEAK
+		else return;
+		int index = p == 0 ? _pad1Index : _pad2Index;
+		Gamepad.SetVibration(index, _rumbleStrong[p], _rumbleWeak[p]);
+	}
+
+	private void StopRumble()
+	{
+		Array.Clear(_rumbleStrong, 0, _rumbleStrong.Length);
+		Array.Clear(_rumbleWeak, 0, _rumbleWeak.Length);
+		Gamepad.SetVibration(_pad1Index, 0, 0);
+		Gamepad.SetVibration(_pad2Index, 0, 0);
 	}
 
 	private long _padPostTick;
@@ -5373,7 +5489,10 @@ private void PressButton(int id, bool down)
 	{
 		_kbStickUp = _kbStickDown = _kbStickLeft = _kbStickRight = false;
 		_kbStick2Up = _kbStick2Down = _kbStick2Left = _kbStick2Right = false;
+		_kbP2StickUp = _kbP2StickDown = _kbP2StickLeft = _kbP2StickRight = false;
+		_kbP2Stick2Up = _kbP2Stick2Down = _kbP2Stick2Left = _kbP2Stick2Right = false;
 		_kbAnalogX = _kbAnalogY = _kbAnalogRX = _kbAnalogRY = 0;
+		_kbP2AnalogX = _kbP2AnalogY = _kbP2AnalogRX = _kbP2AnalogRY = 0;
 		for (int i = 0; i < _liveButtons.Length; i++)
 		{
 			_liveButtons[i] = false;
@@ -5510,9 +5629,13 @@ private void PressButton(int id, bool down)
 		lock (_rewindLock)
 		{
 			_inputHistory[(int)(_frameIndex % 7800)] = num;
-			if (Platforms.SupportsRewind(_platform) && _frameIndex % 12 == 0)
+			if (Platforms.SupportsRewind(_platform))
 			{
-				AddSnapshotLocked();
+				int every = (_platform == RetroPlatform.PS) ? 60 : 12;
+				if (_frameIndex % every == 0)
+				{
+					AddSnapshotLocked();
+				}
 			}
 		}
 	}
@@ -5529,6 +5652,8 @@ private void PressButton(int id, bool down)
 				}
 				_lastFrameInput = 0;
 				_snapshots.Clear();
+				RawRewindSnapshot ignored;
+				while (_rawRewind.TryDequeue(out ignored)) { }
 				_inputHistory = new ushort[7800];
 				AddSnapshotLocked();
 			}
@@ -5540,6 +5665,8 @@ private void PressButton(int id, bool down)
 		lock (_rewindLock)
 		{
 			_snapshots.Clear();
+			RawRewindSnapshot ignored;
+			while (_rawRewind.TryDequeue(out ignored)) { }
 			_inputHistory = new ushort[7800];
 			_frameIndex = 0L;
 		}
@@ -5556,6 +5683,13 @@ private void PressButton(int id, bool down)
 		{
 			return;
 		}
+		if (_platform == RetroPlatform.PS)
+		{
+			/* PS1：序列化 ~2ms，压缩 ~37ms。序列化留在渲染线程，压缩交给后台。 */
+			_rawRewind.Enqueue(new RawRewindSnapshot { Frame = _frameIndex, Data = array });
+			EnsureRewindWorker();
+			return;
+		}
 		byte[] array2 = Compress(array);
 		if (array2 != null)
 		{
@@ -5563,9 +5697,40 @@ private void PressButton(int id, bool down)
 			rewindSnapshot.Frame = _frameIndex;
 			rewindSnapshot.Data = array2;
 			_snapshots.Add(rewindSnapshot);
-			while (_snapshots.Count > 300)
+			int max = (_platform == RetroPlatform.PS) ? 60 : 300;
+			while (_snapshots.Count > max)
 			{
 				_snapshots.RemoveAt(0);
+			}
+		}
+	}
+
+	private void EnsureRewindWorker()
+	{
+		if (_rewindWorker != null) return;
+		_rewindWorker = new Thread(RewindWorkerLoop);
+		_rewindWorker.IsBackground = true;
+		_rewindWorker.Name = "PS1-rewind-compress";
+		_rewindWorker.Start();
+	}
+
+	private void RewindWorkerLoop()
+	{
+		while (!IsDisposed)
+		{
+			RawRewindSnapshot raw;
+			if (!_rawRewind.TryDequeue(out raw))
+			{
+				Thread.Sleep(20);
+				continue;
+			}
+			byte[] packed = Compress(raw.Data);
+			if (packed == null) continue;
+			lock (_rewindLock)
+			{
+				_snapshots.Add(new RewindSnapshot { Frame = raw.Frame, Data = packed });
+				int max = (_platform == RetroPlatform.PS) ? 60 : 300;
+				while (_snapshots.Count > max) _snapshots.RemoveAt(0);
 			}
 		}
 	}
@@ -6242,6 +6407,9 @@ private void PressButton(int id, bool down)
 		_backgroundImage = "";
 		_coreSelections.Clear();
 		_psMemoryCardPath = MemoryCardManager.DefaultCardPath;
+		_pad1Index = 0;
+		_pad2Index = 1;
+		_rumbleEnabled = true;
 		ReleaseBackground();
 		if (!File.Exists(path))
 		{
@@ -6339,6 +6507,18 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "psmemcard", StringComparison.OrdinalIgnoreCase))
 			{
 				_psMemoryCardPath = string.IsNullOrEmpty(text4) ? MemoryCardManager.DefaultCardPath : text4;
+			}
+			else if (string.Equals(text3, "pad1", StringComparison.OrdinalIgnoreCase))
+			{
+				int v; if (int.TryParse(text4, out v)) _pad1Index = Math.Max(0, Math.Min(3, v));
+			}
+			else if (string.Equals(text3, "pad2", StringComparison.OrdinalIgnoreCase))
+			{
+				int v; if (int.TryParse(text4, out v)) _pad2Index = Math.Max(0, Math.Min(3, v));
+			}
+			else if (string.Equals(text3, "rumble", StringComparison.OrdinalIgnoreCase))
+			{
+				_rumbleEnabled = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
 			}
 			else if (string.Equals(text3, "bootanim", StringComparison.OrdinalIgnoreCase))
 			{
@@ -6927,6 +7107,9 @@ private void PressButton(int id, bool down)
 			if (!string.IsNullOrEmpty(kv.Value)) stringBuilder.Append("core.").Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
 		}
 		stringBuilder.Append("psmemcard=").Append(string.IsNullOrEmpty(_psMemoryCardPath) ? MemoryCardManager.DefaultCardPath : _psMemoryCardPath).Append('\n');
+		stringBuilder.Append("pad1=").Append(_pad1Index).Append('\n');
+		stringBuilder.Append("pad2=").Append(_pad2Index).Append('\n');
+		stringBuilder.Append("rumble=").Append(_rumbleEnabled ? "On" : "Off").Append('\n');
 		stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
 		stringBuilder.Append("lastRomDir=").Append((_lastRomDir == null) ? "" : _lastRomDir).Append('\n');
 		File.WriteAllText(path, stringBuilder.ToString(), Encoding.UTF8);
@@ -6989,6 +7172,7 @@ private void PressButton(int id, bool down)
 
 	protected override void OnFormClosing(FormClosingEventArgs e)
 	{
+		StopRumble();
 		if (_memoryForm != null && !_memoryForm.IsDisposed)
 		{
 			_memoryForm.Close();

@@ -477,6 +477,14 @@ namespace RetroTool
             _map[Actions.MdY] = Keys.D9;
             _map[Actions.MdZ] = Keys.D8;
             _map[Actions.MdMode] = Keys.OemPeriod;
+            _map[Actions.StickUp] = Keys.OemSemicolon;
+            _map[Actions.StickDown] = Keys.OemQuotes;
+            _map[Actions.StickLeft] = Keys.Oemcomma;
+            _map[Actions.StickRight] = Keys.OemPeriod;
+            _map[Actions.Stick2Up] = Keys.OemPipe;
+            _map[Actions.Stick2Down] = Keys.Oemtilde;
+            _map[Actions.Stick2Left] = Keys.OemMinus;
+            _map[Actions.Stick2Right] = Keys.Oemplus;
         }
 
         public static KeyBindingConfig CreateDefaultFor(string platformId, int player)

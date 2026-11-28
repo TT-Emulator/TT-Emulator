@@ -36,6 +36,8 @@ namespace RetroTool
         private int _capturePadIndex;
         private Timer _padTimer;
         private Timer _stickTimer;
+        private int _pad1Index;
+        private int _pad2Index;
         private readonly HashSet<GamepadInput> _padStartDown = new HashSet<GamepadInput>();
 
         public KeyBindingConfig ResultSystem { get { return _system; } }
@@ -51,9 +53,12 @@ namespace RetroTool
             Dictionary<string, KeyBindingConfig> platformKeys,
             Dictionary<string, GamepadMapping> platformGamepads,
             Dictionary<string, KeyBindingConfig> platformKeys2 = null,
-            Dictionary<string, GamepadMapping> platformGamepads2 = null)
+            Dictionary<string, GamepadMapping> platformGamepads2 = null,
+            int pad1Index = 0, int pad2Index = 1)
         {
             _system = system == null ? KeyBindingConfig.CreateDefault() : system.Clone();
+            _pad1Index = Math.Max(0, Math.Min(3, pad1Index));
+            _pad2Index = Math.Max(0, Math.Min(3, pad2Index));
 
             foreach (PlatformDef def in PlatformRegistry.Platforms)
             {
@@ -439,6 +444,16 @@ namespace RetroTool
             return c;
         }
 
+        private KeyBindingConfig OtherPlayerKeys(TabPage page)
+        {
+            if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return null;
+            string id = (string)page.Tag;
+            int player = PlayerFor(page);
+            Dictionary<string, KeyBindingConfig> dict = player == 1 ? _platformKeys2 : _platformKeys;
+            KeyBindingConfig c;
+            return dict.TryGetValue(id, out c) ? c : null;
+        }
+
         private GamepadMapping PadMapFor(TabPage page)
         {
             if (page == null || (string)page.Tag == PlatformRegistry.GeneralId) return null;
@@ -629,7 +644,7 @@ namespace RetroTool
             if (page == null) return;
             Label detect = LabelOf(page, "padDetect");
             if (detect == null) return;
-            Gamepad.State st = Gamepad.Poll(PlayerFor(page) == 2 ? 1 : 0);
+            Gamepad.State st = Gamepad.Poll(PlayerFor(page) == 2 ? _pad2Index : _pad1Index);
             if (!st.Connected)
             {
                 detect.Text = "手柄" + PlayerFor(page) + "：未连接\r\n\r\n插上 Xbox 兼容手柄后\r\n这里会显示摇杆数值。";
@@ -676,7 +691,7 @@ namespace RetroTool
             if (pads == null || pads.SelectedIndex < 0) return;
             string[] actions = PadActionsFor(page);
             if (pads.SelectedIndex >= actions.Length) return;
-            _capturePadIndex = PlayerFor(page) == 2 ? 1 : 0;
+            _capturePadIndex = PlayerFor(page) == 2 ? _pad2Index : _pad1Index;
             Gamepad.State st = Gamepad.Poll(_capturePadIndex);
             Label hint = LabelOf(page, "padHint");
             if (!st.Connected)
@@ -777,6 +792,27 @@ namespace RetroTool
                     return true;
                 }
 
+                KeyBindingConfig otherPlayer = OtherPlayerKeys(CurrentPage);
+                if (otherPlayer != null)
+                {
+                    int otherPlayerNo = PlayerFor(CurrentPage) == 1 ? 2 : 1;
+                    string[] otherActions = Actions.GameActionsFor((string)CurrentPage.Tag, otherPlayerNo);
+                    foreach (string oa in otherActions)
+                    {
+                        if (otherPlayer.Get(oa) != value) continue;
+                        if (MessageBox.Show(this,
+                            "这个键已经被 " + otherPlayerNo + "P 的「" +
+                            Actions.LabelFor((string)CurrentPage.Tag, oa) + "」使用。\r\n\r\n仍要设置吗？",
+                            "1P/2P 键位冲突", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                        {
+                            _capturing = null;
+                            Label hintConflict = LabelOf(CurrentPage, "keyHint");
+                            if (hintConflict != null) hintConflict.Text = "已取消：与 " + otherPlayerNo + "P 键位冲突。";
+                            return true;
+                        }
+                        break;
+                    }
+                }
                 string[] actions = KeyActionsFor(CurrentPage);
                 foreach (string other in actions)
                 {

@@ -26,6 +26,11 @@ namespace RetroTool
             Check(Array.IndexOf(Actions.GameActionsFor("ps"), Actions.L2) >= 0, "PS actions include L2");
             Check(Array.IndexOf(Actions.GameActionsFor("ps"), Actions.Stick2Up) >= 0, "PS actions include right stick");
 
+            KeyBindingConfig ps2 = KeyBindingConfig.CreateDefaultFor("ps", 2);
+            Check(ps2.Get(Actions.StickUp) != ps.Get(Actions.StickUp), "2P left stick defaults do not collide with 1P");
+            Check(ps2.Get(Actions.Stick2Up) != ps.Get(Actions.Stick2Up), "2P right stick defaults do not collide with 1P");
+            Check(Array.IndexOf(Actions.GameActionsFor("ps", 2), Actions.Stick2Right) >= 0, "2P actions include right stick");
+
             GamepadMapping pad = GamepadMapping.CreateDefault();
             Check(pad.Get(Actions.L2) == GamepadInput.LeftTrigger, "L2 default pad = LT");
             Check(pad.Get(Actions.R2) == GamepadInput.RightTrigger, "R2 default pad = RT");
@@ -50,6 +55,23 @@ namespace RetroTool
             Check((short)input.Invoke(core, new object[] { 1u, 5u, 0u, 0u }) == 5000, "core left analog X port1");
             Check((short)input.Invoke(core, new object[] { 1u, 5u, 1u, 1u }) == -8000, "core right analog Y port1");
             core.Dispose();
+
+            LibretroCore rumbleCore = new LibretroCore();
+            int rumblePort = -1;
+            ushort rumbleStrength = 0;
+            rumbleCore.Rumble += delegate(uint p, uint eff, ushort s)
+            {
+                rumblePort = (int)p;
+                rumbleStrength = s;
+            };
+            MethodInfo rumble = typeof(LibretroCore).GetMethod("OnRumbleSetState", Flags);
+            rumble.Invoke(rumbleCore, new object[] { 0u, 0u, (ushort)1234 });
+            Check(rumblePort == 0 && rumbleStrength == 1234, "rumble callback port0 strong");
+            rumbleCore.RumbleEnabled = false;
+            rumblePort = -1;
+            rumble.Invoke(rumbleCore, new object[] { 0u, 0u, (ushort)4321 });
+            Check(rumblePort == -1, "rumble disabled ignores callback");
+            Console.WriteLine("pad_vibration_no_device=" + Gamepad.SetVibration(0, 0, 0));
 
             using (KeySettingsForm f = new KeySettingsForm(KeyBindingConfig.CreateDefault(),
                 new Dictionary<string, KeyBindingConfig>(StringComparer.OrdinalIgnoreCase) { { "ps", ps } },

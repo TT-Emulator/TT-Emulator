@@ -29,11 +29,24 @@ namespace RetroTool
             public XINPUT_GAMEPAD Gamepad;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct XINPUT_VIBRATION
+        {
+            public ushort wLeftMotorSpeed;
+            public ushort wRightMotorSpeed;
+        }
+
         [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
         private static extern int XInputGetState14(int index, out XINPUT_STATE state);
 
         [DllImport("xinput1_3.dll", EntryPoint = "XInputGetState")]
         private static extern int XInputGetState13(int index, out XINPUT_STATE state);
+
+        [DllImport("xinput1_4.dll", EntryPoint = "XInputSetState")]
+        private static extern int XInputSetState14(int index, ref XINPUT_VIBRATION vibration);
+
+        [DllImport("xinput1_3.dll", EntryPoint = "XInputSetState")]
+        private static extern int XInputSetState13(int index, ref XINPUT_VIBRATION vibration);
 
         public const ushort DPadUp = 0x0001;
         public const ushort DPadDown = 0x0002;
@@ -95,10 +108,22 @@ namespace RetroTool
             return s;
         }
 
-        /// <summary>
-        /// 把左摇杆映射成十字键：只输出一个方向，偏斜不超过阈值不会串到另一个方向。
+        /// <summary>设置 XInput 手柄震动；left=强马达，right=弱马达。返回 false 表示未连接/失败。</summary>
+        public static bool SetVibration(int index, ushort left, ushort right)
+        {
+            XINPUT_VIBRATION v = new XINPUT_VIBRATION { wLeftMotorSpeed = left, wRightMotorSpeed = right };
+            try { return XInputSetState14(index, ref v) == 0; }
+            catch (DllNotFoundException)
+            {
+                try { return XInputSetState13(index, ref v) == 0; }
+                catch { return false; }
+            }
+            catch { return false; }
+        }
+
         /// 返回 false 表示在死区/方向不明确（此时四个方向都不按）。
         /// </summary>
+        /// <summary>Left stick to D-pad direction (dominant axis only).</summary>
         public static bool StickToDPad(float x, float y, out bool up, out bool down, out bool left, out bool right)
         {
             up = down = left = right = false;

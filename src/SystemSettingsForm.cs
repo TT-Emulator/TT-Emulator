@@ -100,6 +100,15 @@ namespace RetroTool
         private string _psMemoryCard;
         private TextBox _psCardBox;
         private Label _psCardStatus;
+        private int _pad1Index;
+        private int _pad2Index;
+        private bool _rumbleEnabled;
+        private ComboBox _pad1Box;
+        private ComboBox _pad2Box;
+        private CheckBox _rumbleBox;
+        public int ResultPad1Index { get { return _pad1Box == null ? _pad1Index : _pad1Box.SelectedIndex; } }
+        public int ResultPad2Index { get { return _pad2Box == null ? _pad2Index : _pad2Box.SelectedIndex; } }
+        public bool ResultRumbleEnabled { get { return _rumbleBox == null ? _rumbleEnabled : _rumbleBox.Checked; } }
         public Dictionary<string, string> ResultCoreSelections { get; private set; }
         public string ResultPsMemoryCard { get { return _psMemoryCard; } }
 
@@ -372,7 +381,8 @@ namespace RetroTool
             float motionSpeed, float motionReturn,
             string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false,
             bool pspFastMemory = true, bool pspFrameDup = true,
-            Dictionary<string, string> coreSelections = null, string psMemoryCard = null)
+            Dictionary<string, string> coreSelections = null, string psMemoryCard = null,
+            int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true)
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -420,6 +430,9 @@ namespace RetroTool
                 }
             }
             _psMemoryCard = string.IsNullOrEmpty(psMemoryCard) ? MemoryCardManager.DefaultCardPath : psMemoryCard;
+            _pad1Index = Math.Max(0, Math.Min(3, pad1Index));
+            _pad2Index = Math.Max(0, Math.Min(3, pad2Index));
+            _rumbleEnabled = rumbleEnabled;
 
             Text = "系统设置";
             ClientSize = new Size(1160, 700);
@@ -854,6 +867,61 @@ namespace RetroTool
 
             TrackBar volumeBarRef = volumeBar;
             _volumeBar = volumeBarRef;
+            BuildControllerSection(page);
+        }
+
+        private void BuildControllerSection(TabPage page)
+        {
+            Label lbl1 = new Label();
+            lbl1.Text = "1P 手柄";
+            lbl1.SetBounds(12, 424, 70, 22);
+            page.Controls.Add(lbl1);
+
+            _pad1Box = new ComboBox();
+            _pad1Box.DropDownStyle = ComboBoxStyle.DropDownList;
+            _pad1Box.SetBounds(96, 422, 190, 24);
+            page.Controls.Add(_pad1Box);
+
+            Label lbl2 = new Label();
+            lbl2.Text = "2P 手柄";
+            lbl2.SetBounds(300, 424, 70, 22);
+            page.Controls.Add(lbl2);
+
+            _pad2Box = new ComboBox();
+            _pad2Box.DropDownStyle = ComboBoxStyle.DropDownList;
+            _pad2Box.SetBounds(374, 422, 190, 24);
+            page.Controls.Add(_pad2Box);
+
+            Button refresh = new Button();
+            refresh.Text = "刷新";
+            refresh.SetBounds(574, 421, 70, 26);
+            refresh.Click += delegate { FillPadBoxes(); };
+            page.Controls.Add(refresh);
+
+            _rumbleBox = new CheckBox();
+            _rumbleBox.Text = "手柄震动（支持的核心）";
+            _rumbleBox.Checked = _rumbleEnabled;
+            _rumbleBox.SetBounds(96, 456, 360, 24);
+            page.Controls.Add(_rumbleBox);
+            AddHelp(page, 470, 456, "1P/2P 选择当前接入的手柄编号（XInput 0~3）。\r\n只影响本次运行，适合临时分配；同一只手柄不能同时给 1P/2P。\r\n震动需要手柄支持，且核心已启用。");
+
+            FillPadBoxes();
+        }
+
+        private void FillPadBoxes()
+        {
+            if (_pad1Box == null || _pad2Box == null) return;
+            _pad1Box.Items.Clear();
+            _pad2Box.Items.Clear();
+            for (int i = 0; i < 4; i++)
+            {
+                Gamepad.State st = Gamepad.Poll(i);
+                string label = "手柄" + (i + 1) + (st.Connected ? "（已连接）" : "（未连接）");
+                _pad1Box.Items.Add(label);
+                _pad2Box.Items.Add(label);
+            }
+            _pad1Box.SelectedIndex = _pad1Index;
+            _pad2Box.SelectedIndex = _pad2Index;
         }
 
         /// <summary>音量条要给“确定”读值，单独留一个引用。</summary>
@@ -1714,6 +1782,12 @@ namespace RetroTool
 
         private void BtnOkClick(object sender, EventArgs e)
         {
+            if (_pad1Box != null && _pad2Box != null && _pad1Box.SelectedIndex == _pad2Box.SelectedIndex)
+            {
+                MessageBox.Show(this, "1P 和 2P 不能选择同一只手柄。", "手柄分配",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             ResultCoreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, string> kv in _coreSelections)
             {

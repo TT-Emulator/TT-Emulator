@@ -77,10 +77,8 @@ namespace RetroTool
         public static bool SupportsRewind(RetroPlatform platform)
         {
             /* NDS 状态 6.5 MB/次；3DS（Citra/Azahar）与 PSP（PPSSPP 80 MB/次）更大。 */
-            /* PS1 的 PCSX/Beetle 状态约数 MB，retro_serialize+压缩一次 ~100ms；
-               每 2 秒快照会造成可见长帧，暂时关闭 PS1 倒带，先保证 60fps。 */
             return platform != RetroPlatform.NDS && platform != RetroPlatform.ThreeDS
-                && platform != RetroPlatform.PSP && platform != RetroPlatform.PS;
+                && platform != RetroPlatform.PSP;
         }
 
         public static string RomFilter

@@ -26,10 +26,14 @@ namespace RetroTool
                 GbDisplay.AutoModel, GbDisplay.DefaultPalette, true, true, null,
                 "Top/Bottom", 0, "Touch", "DS", true, "Split", "", true, "Cubic", false, false, false,
                 false, false, false, "off", 100, true, "none", "", false, "", 2.8f, 6.0f,
-                "480x272", "JIT", false, true, true, sel, card))
+                "480x272", "JIT", false, true, true, sel, card, 2, 3, true))
             {
                 f.Show();
                 Application.DoEvents();
+                ComboBox pad1 = (ComboBox)typeof(SystemSettingsForm).GetField("_pad1Box", Flags).GetValue(f);
+                ComboBox pad2 = (ComboBox)typeof(SystemSettingsForm).GetField("_pad2Box", Flags).GetValue(f);
+                Console.WriteLine("pad_boxes=" + pad1.Items.Count + "/" + pad2.Items.Count +
+                    " selected=" + pad1.SelectedIndex + "/" + pad2.SelectedIndex);
                 TabControl tabs = (TabControl)typeof(SystemSettingsForm).GetField("_tabs", Flags).GetValue(f);
                 int psIndex = -1;
                 for (int i = 0; i < tabs.TabPages.Count; i++)

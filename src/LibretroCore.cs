@@ -159,6 +159,8 @@ namespace RetroTool
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void SetInputStateFn(InputStateCb cb);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool RumbleSetStateFn(uint port, uint effect, ushort strength);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void VoidFn();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -322,6 +324,9 @@ namespace RetroTool
         private AudioBatchCb _audioBatchCb;
         private InputPollCb _inputPollCb;
         private InputStateCb _inputStateCb;
+        private RumbleSetStateFn _rumbleSetStateCb;
+        public event Action<uint, uint, ushort> Rumble;
+        public bool RumbleEnabled = true;
 
         /* ---- 核心日志（RETRO_ENVIRONMENT_GET_LOG_INTERFACE） ----
            PPSSPP 等核心只有拿到日志接口才会打开自己的日志；没有它，核心启动失败/卡住时
@@ -1552,6 +1557,11 @@ namespace RetroTool
                     return true;
                 case 19: // GET_LIBRETRO_PATH
                     return WriteStringPtr(data, _corePath);
+                case 23: // SET_RUMBLE_INTERFACE
+                    if (data == IntPtr.Zero) return false;
+                    if (_rumbleSetStateCb == null) _rumbleSetStateCb = OnRumbleSetState;
+                    Marshal.WriteIntPtr(data, Marshal.GetFunctionPointerForDelegate(_rumbleSetStateCb));
+                    return true;
                 case 27: // GET_LOG_INTERFACE
                     if (data == IntPtr.Zero) return false;
                     Marshal.WriteIntPtr(data, Marshal.GetFunctionPointerForDelegate(LogPrintfKeepAlive));
@@ -2139,6 +2149,16 @@ namespace RetroTool
             bool ok = _diskSetImage((uint)index);
             if (_diskSetEject != null) _diskSetEject(false);
             return ok;
+        }
+
+        private bool OnRumbleSetState(uint port, uint effect, ushort strength)
+        {
+            if (RumbleEnabled)
+            {
+                Action<uint, uint, ushort> handler = Rumble;
+                if (handler != null) handler(port, effect, strength);
+            }
+            return true;
         }
 
         private short OnInputState(uint port, uint device, uint index, uint id)

@@ -197,6 +197,17 @@ git config --global --unset https.proxy
   PS1 动作新增 L2/R2/L3/R3；libretro 位 12/13/14/15；键盘默认 Q/E、`[`/`]`，手柄 LT/RT、L3/R3；
   左右双摇杆走 libretro ANALOG index 0/1，1P/2P 的 port0/port1 都支持；键盘右摇杆默认小键盘 8/5/4/6。
   键位页 PS 页现有 24 个键盘项、16 个手柄项；`PsControllerTest` 全项 PASS，截图 `screenshots\ps-controller-keys.png`。
+- **2026-11-28 第二十三轮：PS1 震动 / 双摇杆键位 / 1P-2P 手柄分配 / 倒带**：
+  - 手柄震动：`LibretroCore` 接 `SET_RUMBLE_INTERFACE`，XInput `SetVibration` 映射 1P/2P 所选手柄；
+    PCSX 选项 `pcsx_rearmed_vibration`，系统设置“手柄震动”开关；无实物手柄时用回调测试。
+  - 2P 键盘摇杆：1P/2P 各一套 Stick/Stick2 状态；2P 默认键位避开 1P；
+    键位设置里 1P/2P 切换后可分别设置，和另一玩家键位冲突会弹确认框。
+  - 手柄分配：系统设置总页新增 1P/2P 手柄下拉（XInput 0~3，显示已连接/未连接），可刷新；
+    1P/2P 不能选同一只；选择写 `pad1`/`pad2`，`PollGamepad` 用所选编号。
+  - PS1 倒带：恢复倒带，60 帧（1 秒）一个检查点、60 个检查点=60 秒窗口；
+    原始序列化约 2ms 留在渲染线程，Deflate 约 37ms 交给后台线程，30 秒实测 60fps/0 长帧；
+    `PsRewindTest` 3 秒产生 3 个快照并成功回退。
+  - 全局倒带窗口：其他机种仍是 300 检查点 × 12 帧 = 60 秒；PS1 也是 60 秒。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
