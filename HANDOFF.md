@@ -103,6 +103,8 @@
 >   存档目录 `saves\Native\FC|SFC|MD\<游戏>\`。验收：2P 核心 port1 测试 PASS、按键 UI PASS、
 >   FC/MD/SFC 均 60fps、FC 即时存档 PASS；截图 `_scratch\classic-*\t008.png`、`_scratch\twoplayer-keys2.png`。
 >   详细：[3.5-FC-SFC-MD.md](handover/3.5-FC-SFC-MD.md)。
+>   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
+>   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
 > - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →
