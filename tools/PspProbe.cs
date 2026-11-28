@@ -34,12 +34,20 @@ namespace RetroTool
             bool doState = false;
             bool pressSave = false;
             bool pressLoad = false;
+            bool pressSelect = false;
+            bool pressStart = false;
+            bool pressA = false;
+            string saveState = null;
             for (int i = 2; i < args.Length; i++)
             {
                 if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
+                else if (args[i] == "--save-state" && i + 1 < args.Length) saveState = args[++i];
                 else if (args[i] == "--state") doState = true;
                 else if (args[i] == "--press-save") pressSave = true;
                 else if (args[i] == "--press-load") pressLoad = true;
+                else if (args[i] == "--press-select") pressSelect = true;
+                else if (args[i] == "--press-start") pressStart = true;
+                else if (args[i] == "--press-a") pressA = true;
                 else int.TryParse(args[i], out frames);
             }
 
@@ -84,6 +92,21 @@ namespace RetroTool
                         /* PSP ○ = libretro A。savedata 读档同样要开框 + 确认。 */
                         core.SetButton(8, ((i - 150) % 60) < 12);
                     }
+                    if (pressSelect && i >= 620 && i < 1000)
+                    {
+                        /* PSP SELECT = libretro Select(2)：山脊赛车 2 开头的 “Press SELECT” 用。 */
+                        core.SetButton(2, ((i - 620) % 60) < 12);
+                    }
+                    if (pressStart && i >= 1500 && i < 2800)
+                    {
+                        /* PSP START = libretro Start(3)：进标题/菜单。 */
+                        core.SetButton(3, ((i - 1500) % 90) < 12);
+                    }
+                    if (pressA && i >= 3000 && i < 5600)
+                    {
+                        /* PSP ○ = libretro A(8)：确认 YES / 菜单默认项。 */
+                        core.SetButton(8, ((i - 3000) % 120) < 12);
+                    }
                     core.Run();
                     if (i == 1 || i == 2 || i == 5 || i == 10 || i % 30 == 0 || i == frames)
                     {
@@ -95,6 +118,20 @@ namespace RetroTool
                     }
                 }
 
+                if (!string.IsNullOrEmpty(saveState))
+                {
+                    byte[] st = core.Serialize();
+                    if (st != null)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(saveState)));
+                        File.WriteAllBytes(saveState, st);
+                        W("saved state: " + saveState + " " + st.Length + " B");
+                    }
+                    else
+                    {
+                        W("saved state: FAILED");
+                    }
+                }
                 W("serializeSize=" + core.SerializeSize);
                 string saveRoot = Path.Combine(Path.GetTempPath(), "rt-psp-save");
                 if (Directory.Exists(saveRoot))

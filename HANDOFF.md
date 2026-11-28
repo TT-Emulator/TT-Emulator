@@ -1,6 +1,6 @@
 # RetroTool 交接文档（索引）
 
-> **项目状态：PSP 雏形已跑通（2026-11-28 14:00）**
+> **项目状态：PSP 真实游戏已验收（2026-11-28 14:30）**
 > 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
 > 新会话先读本文件顶部“2026-11-28 PSP 雏形” → `handover\0-项目总目标.md` → 自己负责的那一层；
 > 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
@@ -33,9 +33,9 @@
 
 ## 2026-11-28 PSP 雏形（最新，先读这一节）
 
-> **结论：PSP（PPSSPP libretro）已在 RetroTool 真实主窗口跑起来**——homebrew `.pbp` 和 `.iso` 都出画面，
-> 真机 `480×272`、音频 44100 Hz、核心 59.94fps / 重绘 59.3fps、启动后最长帧间隔 ≈17.4ms、0 长帧。
-> **还没有商业 PSP 游戏验收**（本机没有任何 PSP ROM），所以只算雏形。
+> **结论：PSP（PPSSPP libretro）已在 RetroTool 真实主窗口跑通**——homebrew `.pbp/.iso` 和真实商业游戏
+> **《山脊赛车 2》**（`psy-ridr2.iso`，1.42 GB）都出画面、有声音、真机 `480×272`；
+> 真实游戏**比赛段** 15 秒实测 `avg_fps=59.9 / avg_paint=60.0`、`maxGap≈17.6ms`、0 长帧。
 >
 > - 核心：`cores\ppsspp_libretro.dll` = **15,935,488 B**，SHA-256 `E5C30EF6…`（libretro buildbot nightly 2026-11-27）；
 > - 资源：`system\PPSSPP\`（PPSSPP 1.20.4 便携版 assets，189 文件 / 21.4 MB），缺了会报 `Core system files missing`；
@@ -53,9 +53,14 @@
 >   手柄映射 `GamepadTest` **17/17**（PSP 原生 ANALOG 分支；本机无手柄硬件）；README 已补 PSP 条目；
 >   为此修掉两个连带问题：**状态操作必须在渲染线程执行**（UI 线程直接 serialize → 0xC0000005）、
 >   槽位上限 64 MB→256 MB（PPSSPP 80 MB 才能读回）+ 大状态不存 undo（.rhs 从 160 MB 降到 80 MB）；
+> - **2026-11-28 第四轮：真实游戏验收（用户提供山脊赛车 2）**：
+>   `psy-ridr2.iso`（1,523,023,872 B）加载 → SELECT/START/○ 进比赛；真实 MainForm 比赛段 15 秒
+>   **`avg_fps=59.9 / avg_paint=60.0`、`maxGap≈17.6ms`、0 长帧**；
+>   截图 `_scratch\rr2-race-ui2.png`（POSITION 12/12、速度表、赛道）、`_scratch\rr2-menu2.png`；
+>   一键验收 `tools\PspAcceptance.ps1` → **19/19 PASS**（含真实游戏），报告 `_scratch\psp-acceptance-last.txt`；
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
-> - 下一步：用户给真实 ISO 后验收重负载/游戏内存档 → 真手柄手感（本机无手柄）→ 摇杆死区；
+> - 下一步：再验 1~2 款真实游戏 + 商业游戏内存档续关 → 真手柄手感（本机无手柄）→ 摇杆死区 / `.cso`/`.chd`；
 > - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
 >
 > **GitHub 仓库已同步**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），
