@@ -56,10 +56,10 @@
 > - 下一步：补 △○×□/L/R/Start/手柄按键 → 用户给真实 ISO 后验收重负载/存档 → PSP/SAVEDATA 存→关→再开→续关 → 摇杆死区；
 > - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
 >
-> **GitHub 仓库地址已确认**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），
-> 远端 `master` = 本地 `TT-Emulator-Repo` HEAD = `ba2f4a4f…`。注意：本机 `git fetch/push` 到 github.com
-> 会被 `Connection was reset`，但 `api.github.com` / `raw.githubusercontent.com` / `codeload` 正常；
-> 推送需要在网络恢复后重试（或先本地 commit，见 §6）。
+> **GitHub 仓库已同步**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），
+> 2026-11-28 的 PSP 雏形提交 **`cf8a64c`** 已推送，远端 `master` = 本地 `TT-Emulator-Repo` HEAD
+> （同一次提交也把 11-28 凌晨的 NDS 联机改动补进了仓库）。
+> 上午曾出现 `git fetch/push` 被 `Connection was reset`，重试后恢复；`api.github.com` / `raw.githubusercontent.com` 一直正常。
 
 ## 2026-11-28 凌晨会话交接（NDS 联机，上一轮）
 
