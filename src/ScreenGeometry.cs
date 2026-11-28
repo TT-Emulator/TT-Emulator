@@ -109,6 +109,31 @@ namespace RetroTool
         /// NDS 竖屏布局：每个屏幕旋转 90° 后变成 192×256，上屏在左、下屏在右，
         /// 中间留转轴 gapPx（核心像素）；gapPx=0 即“贴合”。
         /// </summary>
+        /// <summary>
+        /// 3DS 竖屏：上屏 400×240 → 旋转后 240×400，下屏 320×240 → 240×320。
+        /// 两块屏物理尺寸不同，不强行等高，按横中线（垂直中心）对齐。
+        /// </summary>
+        public static void ThreeDsPortraitLayout(Rectangle area,
+            out Rectangle topRect, out Rectangle bottomRect, out int scaledGap)
+        {
+            topRect = Rectangle.Empty;
+            bottomRect = Rectangle.Empty;
+            scaledGap = 0;
+            if (area.Width <= 0 || area.Height <= 0) return;
+            int gap = ThreeDsRealGapPx;
+            double scale = Math.Min((double)area.Width / (240.0 * 2 + gap),
+                (double)area.Height / 400.0);
+            int w = Math.Max(1, (int)Math.Round(240 * scale));
+            int topH = Math.Max(1, (int)Math.Round(400 * scale));
+            int bottomH = Math.Max(1, (int)Math.Round(320 * scale));
+            scaledGap = (int)Math.Round(gap * scale);
+            int totalW = w * 2 + scaledGap;
+            int x = area.X + (area.Width - totalW) / 2;
+            int centerY = area.Y + area.Height / 2;
+            topRect = new Rectangle(x, centerY - topH / 2, w, topH);
+            bottomRect = new Rectangle(x + w + scaledGap, centerY - bottomH / 2, w, bottomH);
+        }
+
         public static void NdsPortraitLayout(int frameWidth, int frameHeight, int gapPx, Rectangle area,
             out Rectangle leftRect, out Rectangle rightRect, out int scaledGap)
         {

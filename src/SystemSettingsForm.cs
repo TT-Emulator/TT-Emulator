@@ -50,6 +50,9 @@ namespace RetroTool
         private bool _ndsBottomChromeless;
         private bool _ndsBottomFullscreen;
         private bool _threeDsDual;
+        private bool _threeDsDualDirty;
+        private string _threeDsPortrait;
+        private ComboBox _tdsPortraitBox;
         private string _threedMode = "off";
         private int _threedFactor = 100;
         private bool _motion3d;
@@ -288,7 +291,17 @@ namespace RetroTool
         /// <summary>窗口解锁：自由拖动/缩放，不再自动调整。</summary>
         public bool ResultNdsBottomChromeless { get { return _ndsBottomChromeless; } }
         public bool ResultNdsBottomFullscreen { get { return _ndsBottomFullscreen; } }
-        public bool ResultThreeDsDual { get { return _threeDsDual; } }
+        public bool ResultThreeDsDual { get { return _tdsDualBox == null ? _threeDsDual : _tdsDualBox.Checked; } }
+        public bool ResultThreeDsDualDirty { get { return _threeDsDualDirty; } }
+        public string ResultThreeDsPortrait
+        {
+            get
+            {
+                if (_tdsPortraitBox == null) return _threeDsPortrait;
+                return _tdsPortraitBox.SelectedIndex == 0 ? "Off" :
+                    (_tdsPortraitBox.SelectedIndex == 1 ? "CW" : "CCW");
+            }
+        }
         public bool ResultThreeDsChromeless { get { return _ndsBottomChromeless; } }
         public bool ResultThreeDsFullscreen { get { return _ndsBottomFullscreen; } }
         public bool ResultThreeDsTopmost { get { return _ndsBottomTopmost; } }
@@ -402,7 +415,8 @@ namespace RetroTool
             string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false,
             bool pspFastMemory = true, bool pspFrameDup = true,
             Dictionary<string, string> coreSelections = null, string psMemoryCard = null,
-            int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true, string ndsPortrait = "Off")
+            int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true, string ndsPortrait = "Off",
+            string threeDsPortrait = "Off")
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -417,6 +431,8 @@ namespace RetroTool
             _ndsLayout = IsOneOf(ndsLayout, NdsLayoutValues) ? ndsLayout : "Top/Bottom";
             _ndsPortrait = string.Equals(ndsPortrait, "CW", StringComparison.OrdinalIgnoreCase) ? "CW" :
                 (string.Equals(ndsPortrait, "CCW", StringComparison.OrdinalIgnoreCase) ? "CCW" : "Off");
+            _threeDsPortrait = string.Equals(threeDsPortrait, "CW", StringComparison.OrdinalIgnoreCase) ? "CW" :
+                (string.Equals(threeDsPortrait, "CCW", StringComparison.OrdinalIgnoreCase) ? "CCW" : "Off");
             _ndsScreenGap = Math.Max(0, Math.Min(200, ndsScreenGap));
             _ndsTouchMode = IsOneOf(ndsTouchMode, NdsTouchValues) ? ndsTouchMode : "Touch";
             _ndsConsoleMode = IsOneOf(ndsConsoleMode, NdsConsoleValues) ? ndsConsoleMode : "DS";
@@ -1284,6 +1300,7 @@ namespace RetroTool
             _tdsDualBox = new CheckBox();
             _tdsDualBox.Text = "自由布局（双窗口：上屏在主窗口，下屏是独立窗口，可拖到触摸显示器）";
             _tdsDualBox.Checked = _threeDsDual;
+            _tdsDualBox.CheckedChanged += delegate { _threeDsDualDirty = true; };
             _tdsDualBox.SetBounds(104, 16, 620, 24);
             page.Controls.Add(_tdsDualBox);
 
@@ -1438,6 +1455,20 @@ namespace RetroTool
             };
             page.Controls.Add(lblMrVal);
             AddHelp(page, 636, 240, "按下速度：越大越快到达目标姿态（默认 2.8/秒）。\r\n回正速度：松开后回到中性的速度（默认 6.0/秒，通常比按下快）。");
+            Label lblPortrait = new Label();
+            lblPortrait.Text = "竖屏方向";
+            lblPortrait.SetBounds(12, 332, 80, 22);
+            page.Controls.Add(lblPortrait);
+
+            _tdsPortraitBox = new ComboBox();
+            _tdsPortraitBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _tdsPortraitBox.Items.Add("关闭（默认横屏）");
+            _tdsPortraitBox.Items.Add("竖屏（顺时针 90°）");
+            _tdsPortraitBox.Items.Add("竖屏（逆时针 90°）");
+            _tdsPortraitBox.SelectedIndex = _threeDsPortrait == "CW" ? 1 : (_threeDsPortrait == "CCW" ? 2 : 0);
+            _tdsPortraitBox.SetBounds(104, 330, 260, 24);
+            page.Controls.Add(_tdsPortraitBox);
+            AddHelp(page, 500, 330, "3DS 竖屏：上屏 400×240、下屏 320×240 真机尺寸不同；\r\n旋转后按真机比例左右排列，并按横中线对齐（不强行等高）。\r\n横竖屏不记忆，重启默认横屏。");
         }
 
         private void BuildPspTab(TabPage page, PlatformDef def)
