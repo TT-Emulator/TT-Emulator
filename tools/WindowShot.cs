@@ -27,16 +27,18 @@ namespace RetroTool
         private static void Main(string[] args)
         {
             int pid = 0;
+            long hwndValue = 0;
             string outPath = "window.png";
             for (int i = 0; i < args.Length - 1; i++)
             {
                 if (args[i] == "--pid") int.TryParse(args[i + 1], out pid);
+                else if (args[i] == "--hwnd") long.TryParse(args[i + 1], out hwndValue);
                 else if (args[i] == "--out") outPath = args[i + 1];
             }
             SetProcessDPIAware();
 
             Process p = Process.GetProcessById(pid);
-            IntPtr hwnd = p.MainWindowHandle;
+            IntPtr hwnd = hwndValue != 0 ? new IntPtr(hwndValue) : p.MainWindowHandle;
             if (hwnd == IntPtr.Zero) { Console.WriteLine("no main window"); return; }
 
             RECT r;

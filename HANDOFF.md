@@ -72,6 +72,10 @@
 > - **2026-11-28 第七轮修复**：NDS 苍月 H 键失效——`config\keys-nds.txt` 里 `y=H` 同时残留 `stickright=H`，
 >   `HandleStickKey` 在按键映射前把 H 吃掉；现在只有原生摇杆机种（3DS/PSP）才处理摇杆/6 轴键，
 >   H 正常触发 Y（`KeyFixTest` PASS）。PSP 按键设置改成真机标签 **○×△□**（不再显示 ABXY）。
+> - **2026-11-28 第八轮修复：NDS 单窗口左右黑边**——根因是 `CurrentAspect()` 写死 `32/51`（转轴间隙 24 时代），
+>   后来真机间隙改成 88，窗口比画面宽，`Fit` 就左右留黑边。现按实际画面算：
+>   NDS `256/(384+间隙)`、3DS 单窗口 `400/(480+56)`；截图 `_scratch\nds-bars-fix2\t006.png`（苍月满宽）、
+>   `_scratch\3ds-bars-fix\t006.png`（马车 7 上屏满宽、下屏按 4:3 居中）。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
 > - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →

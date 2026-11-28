@@ -718,7 +718,17 @@ internal sealed class MainForm : Form
 	{
 		if (_platform == RetroPlatform.NDS && _ndsSplitView)
 		{
-			return 32.0 / 51.0;
+			/* 单窗口上下双屏：画面 = 256×(384 + 转轴间隙)。以前这里写死 32/51（=间隙 24 时代），
+			   间隙改 88 后窗口比画面宽，左右就出现黑边。 */
+			int gap = _ndsScreenGap > 0 ? _ndsScreenGap : ScreenGeometry.NdsRealGapPx;
+			return 256.0 / (384.0 + gap);
+		}
+		if (_platform == RetroPlatform.ThreeDS && !_ndsDualScreen && !_ndsFreeLayout &&
+			_core != null && _core.HasGame &&
+			_core.AvInfo.geometry.base_height >= _core.AvInfo.geometry.base_width)
+		{
+			/* 3DS 单窗口也是上下双屏 + 56 转轴；用真实画面高，避免左右黑边。 */
+			return 400.0 / (480.0 + ScreenGeometry.ThreeDsRealGapPx);
 		}
 		if (_core != null && _core.HasGame && _core.AvInfo.geometry.base_height != 0)
 		{
