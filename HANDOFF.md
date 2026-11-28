@@ -1,11 +1,22 @@
-﻿# RetroTool 交接文档（索引）
+# RetroTool 交接文档（索引）
 
-> **项目状态：PSP 真实游戏已验收（2026-11-28 14:30）**
-> 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS/FC/SFC/MD 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
-> 新会话先读本文件顶部“2026-11-28 PSP 雏形” → `handover\0-项目总目标.md` → 自己负责的那一层；
+> **项目状态：2026-11-29 当前版本（3DS/NDS 竖屏完成）**
+> 当前 `RetroTool.exe`：**536,576 B**，SHA-256 `8D59072A6DD9E00B689FD4A204DD9B75E6E6CCFE241D93CEC75F748AD4FC9823`；
+> 构建时间 2026-11-29 00:16:41；Git 最近功能/清理提交 `f3605f2`（本交接文档的修订提交以 `git log -1` 为准），工作区干净。
+>
+> **本会话新增/修复摘要（详细见第二十三～三十七轮）**：
+> - **NDS 竖屏双方向**（CW/CCW），分离式/贴合/自由双窗口三种呈现都保留，切换即时生效；
+> - NDS 双窗口默认上下排列（主上/下下，4px），竖屏左右排列按**游戏画面顶边**对齐、不加 TopInset 黑边；
+> - NDS 横竖屏**不记忆**（默认横屏），呈现方式只在设置里手动改时记忆；关闭下屏不覆盖呈现偏好；
+> - NDS 竖屏主屏左右黑边修复：主窗口最小宽度阻挡时改为**补高**而不是硬压宽度；
+> - NDS 联机误点/关闭 2P 后，自动撤销联机分屏、恢复默认上下双窗口；
+> - **3DS 竖屏**：上屏 400×240、下屏 320×240 物理比例不同，旋转后按真机比例**横中线对齐**；
+>   支持单窗口/双窗口、CW/CCW；横竖屏不记忆，双窗口偏好 `threeddual` 独立记忆；
+> - 系统设置冷启动从 4.4s 降到约 0.3s（核心信息缓存）；
+> - 根目录隐藏 GUID 临时 exe 已按版本归档；验收根目录必须 `Get-ChildItem -Force`。
+>
+> 新会话先读本文件顶部摘要 → 第二十三～三十七轮 → `handover\0-项目总目标.md` → 对应层；
 > 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
-
-更新：2026-11-28 14:00（PSP 雏形：PPSSPP 核心 + 资源 + 前端接线；真实主窗口 480×272 / 59.9fps / 音频正常，详见 3.4-PSP）
 
 ## 开发环境：Git 代理（2026-11-28 配置）
 
@@ -218,19 +229,140 @@ git config --global --unset https.proxy
   左右双摇杆走 libretro ANALOG index 0/1，1P/2P 的 port0/port1 都支持；键盘右摇杆默认小键盘 8/5/4/6。
   键位页 PS 页现有 24 个键盘项、16 个手柄项；`PsControllerTest` 全项 PASS，截图 `screenshots\ps-controller-keys.png`。
 - **2026-11-28 第二十三轮：PS1 震动 / 双摇杆键位 / 1P-2P 手柄分配 / 倒带**：
+  - 手柄震动：`LibretroCore` 接 `SET_RUMBLE_INTERFACE`，XInput `SetVibration` 映射 1P/2P 所选手柄；
+    PCSX 选项 `pcsx_rearmed_vibration`，系统设置“手柄震动”开关；无实物手柄时用回调测试。
+  - 2P 键盘摇杆：1P/2P 各一套 Stick/Stick2 状态；2P 默认键位避开 1P；
+    键位设置里 1P/2P 切换后可分别设置，和另一玩家键位冲突会弹确认框。
+  - 手柄分配：系统设置总页新增 1P/2P 手柄下拉（XInput 0~3，显示已连接/未连接），可刷新；
+    1P/2P 不能选同一只；选择写 `pad1`/`pad2`，`PollGamepad` 用所选编号。
+  - PS1 倒带：恢复倒带，60 帧（1 秒）一个检查点、60 个检查点=60 秒窗口；
+    原始序列化约 2ms 留在渲染线程，Deflate 约 37ms 交给后台线程，30 秒实测 60fps/0 长帧；
+    `PsRewindTest` 3 秒产生 3 个快照并成功回退。
+  - 全局倒带窗口：其他机种仍是 300 检查点 × 12 帧 = 60 秒；PS1 也是 60 秒。
+
 - **2026-11-28 第二十四轮：NDS 竖屏（双方向）与即时画面切换**：
+  - NDS 设置新增“竖屏方向”：关闭 / 顺时针 90° / 逆时针 90°；工具菜单也可直接切换；
+  - 竖屏下三种呈现方式都保留：分离式（左右排列 + 竖向转轴）、贴合（左右无缝）、自由布局（上/下屏独立窗口各按 192×256）；
+  - 每块屏单独旋转 90°，上屏在左、下屏在右；CW/CCW 触摸逆变换不同；
+  - 画面呈现/间距/竖屏方向改为即时应用，不再弹“重载 ROM”；仍需要重载的只剩 NDS 控制台模式、开机直启、Slot-2 GBA；
+  - 截图：`screenshots\nds-portrait-split-cw.png`、`nds-portrait-split-ccw.png`、
+    `nds-portrait-combined-cw.png`、`nds-portrait-free-top.png`、`nds-portrait-free-bottom.png`。
+
 - **2026-11-28 第二十五轮：系统设置打开慢（5 秒）修复**：
+  - 根因：`SystemSettingsForm.BuildPlatformTabs` 每个机种页都调 `CoreRegistry.ScanCores`，
+    每次重新枚举 `cores\*.dll`，并对每个 DLL 做 `PeekSystemInfo + Identify`（后者又 LoadLibrary 一次）；
+    本机 11 个机种页 × 约 420ms = 4.2 秒，构造函数实测 4.4 秒；
+  - 处理：`CoreRegistry` 增加按 DLL 路径/大小/时间戳失效的 `retro_get_system_info` 缓存，
+    并新增 `ScanAllCores` 一次扫描所有 DLL、按机种分组；`ScanCores` 只读缓存；
+    `CoreSummary`/`Identify` 也复用同一缓存；
+  - 实测：冷启动构造函数 4427ms → **309ms**；11 个机种扫描合计 4231ms → **244ms**；
+    设置窗口 Show 约 82–90ms；`SettingsTabsTest` 67/67 PASS；
+  - 工具：`tools\SettingsTimingTest.exe` 可复测 `ctor_ms/show_ms`，加参数 `scan` 可看逐机种扫描耗时。
+
 - **2026-11-28 第二十六轮：NDS 横竖屏切换保持尺寸/位置**：
+  - 切换竖屏/呈现方式不再调 `ApplyDefaultWindowSize`（会跳到默认大窗口），改为 `ReflowNdsWindowAfterLayout`：
+    按旧窗口“每块屏幕的像素缩放”计算新布局的目标客户区，保持旧窗口中心；
+  - 目标外框按当前显示器工作区缩放/夹紧，窗口不会超出屏幕；
+  - 双窗口/自由布局的下屏窗口也对齐后夹进工作区；
+  - 实测 304×585 横屏分离式 → 554×325 竖屏分离式，面积基本一致；窗口移到屏幕右下角后再切回仍 `inside=True`；
+    自由布局主/下屏均 `inside=True`；同核心继续跑 44 帧/0.7 秒；
+  - 工具：`tools\NdsPortraitTest.exe <nds> <core>` 会打印 `old/new/inside/clamp_inside/free_*_inside`。
+
 - **2026-11-28 第二十七轮：NDS 双窗口默认上下对齐、取消跟随**：
+  - 双窗口默认位置改为：下屏外框顶 = 主窗口外框底 + 4px（旧实现用画面区底，标题栏会压住主窗口底边）；
+  - `AutoFollowBottom` 在移动/缩放主窗口时只更新菜单状态，不再调用 `AlignAndFitBottom`；
+  - 竖屏/布局切换仍显式重新对齐，但 `AlignBottomBelowMain` 只做水平夹紧，垂直方向交给 `AlignAndFitBottom` 缩小主窗口，
+    避免“下屏被向上夹进主窗口造成互相遮挡”；
+  - 实测：初始 `initial_stacked=True`、`follow_unchanged=True`；切竖屏后 `after_stacked=True`；
+    主窗口 304×... 内、下屏也 `inside=True`；同核心继续跑 43 帧/0.7 秒。
+
 - **2026-11-28 第二十八轮：NDS 双窗口竖屏左右平齐修正**：
+  - 双窗口（自由布局）竖屏时主窗口在左、下屏窗口在右，上边同高、中间 4px，不再上下堆叠；
+  - 不再为了塞下上下堆叠而缩小主窗口；只有整个左右组合超出工作区时才整体等比缩小；
+  - 双窗口横屏默认仍是上下对齐（下屏外框顶 = 主窗口外框底 + 4px）；拖动主窗口不带动下屏；
+  - `NdsPortraitTest`：初始 `initial_stacked=True`、`follow_unchanged=True`；
+    竖屏后 `after_side_by_side=True`，主窗口约 320×417、下屏约 286×392，均在屏内；
+  - 竖屏单窗口的分离式/贴合仍保持 §2.7.3 的左右双屏布局。
+
 - **2026-11-28 第二十九轮：双窗口重启后仍左右排列的根因修复**：
+  - 现象：手动启动、载入 NDS 后主窗口在左、下屏窗口在右；实测旧进程窗口
+    `main={205,24,393×624}`、`bottom={675,232,404×326}`，并非初始上下对齐；
+  - 根因：竖屏自动左右排列时程序把下屏位置写进 `settings.ndsbottom`，且 `_bottomAutoAligned` 被标记为 false；
+    下次启动把它当“用户手动位置”恢复，所以一左一右；
+  - 处理：新增并持久化 `settings.ndsbottomauto=On/Off`；自动对齐时保持 On，启动时 On 就忽略旧的
+    `ndsbottom`，按上下默认位置重排；只有用户手动拖动/缩放下屏才写 Off 并恢复手动位置；
+  - 自动左右/上下排列期间设置 `_bottomMovingProgrammatic`，避免自动移动被误判成手动；
+  - 实测新版本正常启动：`main={438,8,385×330}`、`bottom={438,342,385×312}`；
+    `initial_stacked=True`、`follow_unchanged=True`；竖屏 `after_side_by_side=True`。
+
 - **2026-11-28 第三十轮：双窗口竖屏菜单栏高度补偿**：
+  - 主窗口有 25px 菜单栏，下屏窗口没有；之前只对齐外框顶，导致游戏画面顶边差 25px；
+  - `NdsBottomForm.TopInset`：竖屏左右平齐时给下屏顶部补与主菜单栏等高的留白，窗口外框顶和画面顶边同时对齐；
+  - 实测 `main_screen_top=68`、`bottom_screen_top=68`；主窗口约 320×417、下屏约 286×421；
+  - 横屏上下对齐、拖动主窗口不跟随、`ndsbottomauto` 忽略旧坐标的行为保持不变。
+
 - **2026-11-28 第三十一轮：取消黑边、画面顶边对齐、横竖屏不记忆/呈现偏好记忆**：
+  - 取消 `TopInset` 顶部黑条；双窗口竖屏改为窗口不要求顶边对齐，只把下屏窗口竖向偏移，
+    使两边的**游戏画面顶边**同一水平线；
+  - 竖屏左右组合整体在工作区居中，不再顶到屏幕上方；工作区不够时才整体缩放；
+  - **横竖屏不记忆**：设置/菜单切换只影响本次运行，`SaveSettings` 固定写 `ndsportrait=Off`，启动默认横屏；
+  - **画面呈现方式记忆**：新增 `_ndsViewPreference`，只有用户在设置里手动改“屏幕呈现”才更新；
+  - **关闭下屏窗口**只临时变成单窗口无缝模式，不改变/不保存呈现偏好，下次启动仍恢复用户选的双窗口/分离/贴合；
+  - 实测：`initial_stacked=True`、`follow_unchanged=True`；竖屏
+    `after_main={335,127,320×417}`、`after_bottom={659,156,286×392}`，
+    `main_screen_top=195`、`bottom_screen_top=195`、`inset=0`、`after_side_by_side=True`；
+    把 `ndsportrait` 设为 CW 后启动仍 `loaded_portrait=False`。
+
 - **2026-11-28 第三十二轮：双窗口竖屏画面顶边实际对齐**：
+  - 上一版用“窗口外框 + 标题栏”估算画面顶边，但主/下屏的 Fit 缩放会在内容区里垂直居中，实际画面顶边仍有偏差；
+  - 新增 `MainNdsPortraitScreenTopOffset` / `BottomNdsPortraitScreenTopOffset`，按主/下屏真实的
+    `ScaleMode + 192×256 旋转源 + 客户区` 计算各自画面顶边偏移，再把下屏窗口定位到同一画面顶边；
+  - 不加 `TopInset` 黑边；窗口顶边允许不同，画面顶边严格相同；
+  - 实测：`main_screen_top=191`、`bottom_screen_top=191`、`inset=0`；
+    主窗口 `{335,127,320×417}`、下屏 `{659,152,286×392}`，左右排列且整体居中；
+  - `initial_stacked=True`、`follow_unchanged=True`；竖屏启动仍固定横屏，呈现偏好只在手动改设置时更新。
+
 - **2026-11-28 第三十三轮：竖屏切回横屏时窗口被缩小/位置错乱修复**：
+  - 复现（设置页路径）：竖屏 320×417 切回横屏后主窗口变成 320×240 外框、下屏 185×164，比例/位置都不对；
+  - 根因：`AlignAndFitBottom` 只会在下屏超出工作区时循环**缩小主窗口**，最多 4~5 次后主窗口缩到 169×150 client；
+    并且循环结束后没有按最终主窗口重新给下屏定尺寸，导致下屏沿用旧尺寸；
+  - 处理：`AlignAndFitBottom` 改为先整体上移主窗口；只有顶到工作区上边仍放不下才缩小主窗口；
+    循环结束后再次 `AlignBottomBelowMain` 按最终主窗口重新定下屏尺寸/位置；
+  - 实测设置页切回横屏：`settings_off_main={309,33,373×330}`、`settings_off_bottom={309,367,373×305}`，上下对应正确；
+  - 菜单路径、初始启动仍 `initial_stacked=True`；竖屏画面顶边 `main_screen_top=191`/`bottom_screen_top=191` 不变；
+  - 移除调试日志；黑边仍为 0。
+
 - **2026-11-28 第三十四轮：误点 NDS 联机后关闭 2P，双窗口变左右排列**：
+  - 复现：NDS 联机会另起一个 RetroTool 进程；`TryArrangeWindows` 把两个主窗口自动分屏，
+    1P 主窗口被移到左半屏 `{0,0,640×672}`，下屏窗口没有跟随，停在原位置，于是看起来一左一右；
+  - 关闭 2P 后旧版只在 2 秒后把玩家槽位清掉，没有撤销自动分屏，主窗口继续留在左半屏；
+  - 处理：新增 `_tiledByPeer` 标记；`ApplyTileLayout` 设置；`_playerWatch` 检测到没有其他主窗口时调用
+    `RestoreAfterPeersGone()`，双窗口按默认上下位置重新对齐并保存 `ndsbottomauto=On`；
+  - 实测双开 NDS：1P 被分屏到 `{0,0,640×672}`；关闭 2P 等待 2 秒后恢复
+    `main={438,8,385×330}`、`bottom={438,342,385×312}`，配置 `ndsbottomauto=On`；
+  - 不要求窗口被用户手动拖动；用户手动位置仍由 `ndsbottomauto=Off` 保护。
+
 - **2026-11-29 第三十五轮：竖屏双窗口主屏左右黑边**：
+  - 现象：主窗口 320×421、客户区 304×?，画面 192×256 按高度 Fit 后被居中，左右出现黑边；
+  - 根因：主窗口 `MinimumSize.Width=320`，`FitMainNdsPortraitContentAspect` 想把客户区宽度压到 270 时被最小宽度拦回，
+    内容区宽高比仍不是 0.75；
+  - 处理：宽度不能再窄时改为**增加高度**，让内容区宽高比精确到 192:256；高度仍在工作区内；
+  - 实测：主窗口 320×463、客户区 304×424（内容 296×395，比例 0.749），下屏 320×438；
+    `main_screen_top=168`、`bottom_screen_top=168`，主屏左右黑边消失；无 TopInset 黑边；
+  - 横屏默认上下对齐、竖屏不记忆、呈现偏好只手动设置记忆等行为不变。
+
 - **2026-11-29 第三十六轮：3DS 竖屏模式**：
+  - 查证：3DS 上屏 400×240（5:3）、下屏 320×240（4:3），原 3DS/New 3DS/XL 物理尺寸均不同；
+    因此竖屏不强行等高，旋转后按真机比例**横中线对齐**；
+  - 单窗口：上屏 240×400 在左、下屏 240×320 在右；双窗口：主窗口/下屏窗口左右排列；
+  - 内容区按真实比例调整，避免 NDS 那类左右黑边；切回横屏优先上移，必要时才缩主窗口；
+  - 3DS 横竖屏不记忆（默认横屏），3DS 双窗口偏好独立 `threeddual` 记忆；关闭下屏为临时单窗口；
+  - 实测 Mario Kart 7：双窗口竖屏主 320×561、下屏 320×437；切回横屏主 439×317、下屏 356×292；
+    单窗口竖屏 573×478，切回 434×617；均无崩溃；
+  - `SettingsTabsTest` 仍 69/69 PASS。
+  - 工具：`tools\ThreeDsPortraitTest.cs`，可复测 3DS 单/双窗口竖屏与切回横屏。
+  - 设置 UI：3DS 页新增“竖屏方向”；双窗口复选框改为 `ResultThreeDsDualDirty`，只在手动改时写 `threeddual`。
+
 - **2026-11-29 第三十七轮：根目录隐藏 GUID_RetroTool.exe 清理**：
   - 现象：根目录又出现 3 个隐藏的 `GUID_RetroTool.exe`，之前交接档写“根目录只保留 RetroTool.exe”但清理脚本/检查用了
     `Get-ChildItem` 未加 `-Force`，隐藏文件被漏掉；
@@ -243,123 +375,6 @@ git config --global --unset https.proxy
   - 现在根目录 exe 严格只有一个 `RetroTool.exe`（536,576 B @2026-11-29 00:16:41）；
   - **以后根目录清理/验收必须用 `Get-ChildItem -Force`，并检查 `Attributes` 含 Hidden 的文件；**
     历史版本 README 已补这条规则。
-  - 查证：3DS 上屏 400×240（5:3）、下屏 320×240（4:3），原 3DS/New 3DS/XL 物理尺寸均不同；
-    因此竖屏不强行等高，旋转后按真机比例**横中线对齐**；
-  - 单窗口：上屏 240×400 在左、下屏 240×320 在右；双窗口：主窗口/下屏窗口左右排列；
-  - 内容区按真实比例调整，避免 NDS 那类左右黑边；切回横屏优先上移，必要时才缩主窗口；
-  - 3DS 横竖屏不记忆（默认横屏），3DS 双窗口偏好独立 `threeddual` 记忆；关闭下屏为临时单窗口；
-  - 实测 Mario Kart 7：双窗口竖屏主 320×561、下屏 320×437；切回横屏主 439×317、下屏 356×292；
-    单窗口竖屏 573×478，切回 434×617；均无崩溃；
-  - `SettingsTabsTest` 仍 69/69 PASS。
-  - 现象：主窗口 320×421、客户区 304×?，画面 192×256 按高度 Fit 后被居中，左右出现黑边；
-  - 根因：主窗口 `MinimumSize.Width=320`，`FitMainNdsPortraitContentAspect` 想把客户区宽度压到 270 时被最小宽度拦回，
-    内容区宽高比仍不是 0.75；
-  - 处理：宽度不能再窄时改为**增加高度**，让内容区宽高比精确到 192:256；高度仍在工作区内；
-  - 实测：主窗口 320×463、客户区 304×424（内容 296×395，比例 0.749），下屏 320×438；
-    `main_screen_top=168`、`bottom_screen_top=168`，主屏左右黑边消失；无 TopInset 黑边；
-  - 横屏默认上下对齐、竖屏不记忆、呈现偏好只手动设置记忆等行为不变。
-  - 复现：NDS 联机会另起一个 RetroTool 进程；`TryArrangeWindows` 把两个主窗口自动分屏，
-    1P 主窗口被移到左半屏 `{0,0,640×672}`，下屏窗口没有跟随，停在原位置，于是看起来一左一右；
-  - 关闭 2P 后旧版只在 2 秒后把玩家槽位清掉，没有撤销自动分屏，主窗口继续留在左半屏；
-  - 处理：新增 `_tiledByPeer` 标记；`ApplyTileLayout` 设置；`_playerWatch` 检测到没有其他主窗口时调用
-    `RestoreAfterPeersGone()`，双窗口按默认上下位置重新对齐并保存 `ndsbottomauto=On`；
-  - 实测双开 NDS：1P 被分屏到 `{0,0,640×672}`；关闭 2P 等待 2 秒后恢复
-    `main={438,8,385×330}`、`bottom={438,342,385×312}`，配置 `ndsbottomauto=On`；
-  - 不要求窗口被用户手动拖动；用户手动位置仍由 `ndsbottomauto=Off` 保护。
-  - 复现（设置页路径）：竖屏 320×417 切回横屏后主窗口变成 320×240 外框、下屏 185×164，比例/位置都不对；
-  - 根因：`AlignAndFitBottom` 只会在下屏超出工作区时循环**缩小主窗口**，最多 4~5 次后主窗口缩到 169×150 client；
-    并且循环结束后没有按最终主窗口重新给下屏定尺寸，导致下屏沿用旧尺寸；
-  - 处理：`AlignAndFitBottom` 改为先整体上移主窗口；只有顶到工作区上边仍放不下才缩小主窗口；
-    循环结束后再次 `AlignBottomBelowMain` 按最终主窗口重新定下屏尺寸/位置；
-  - 实测设置页切回横屏：`settings_off_main={309,33,373×330}`、`settings_off_bottom={309,367,373×305}`，上下对应正确；
-  - 菜单路径、初始启动仍 `initial_stacked=True`；竖屏画面顶边 `main_screen_top=191`/`bottom_screen_top=191` 不变；
-  - 移除调试日志；黑边仍为 0。
-  - 上一版用“窗口外框 + 标题栏”估算画面顶边，但主/下屏的 Fit 缩放会在内容区里垂直居中，实际画面顶边仍有偏差；
-  - 新增 `MainNdsPortraitScreenTopOffset` / `BottomNdsPortraitScreenTopOffset`，按主/下屏真实的
-    `ScaleMode + 192×256 旋转源 + 客户区` 计算各自画面顶边偏移，再把下屏窗口定位到同一画面顶边；
-  - 不加 `TopInset` 黑边；窗口顶边允许不同，画面顶边严格相同；
-  - 实测：`main_screen_top=191`、`bottom_screen_top=191`、`inset=0`；
-    主窗口 `{335,127,320×417}`、下屏 `{659,152,286×392}`，左右排列且整体居中；
-  - `initial_stacked=True`、`follow_unchanged=True`；竖屏启动仍固定横屏，呈现偏好只在手动改设置时更新。
-  - 取消 `TopInset` 顶部黑条；双窗口竖屏改为窗口不要求顶边对齐，只把下屏窗口竖向偏移，
-    使两边的**游戏画面顶边**同一水平线；
-  - 竖屏左右组合整体在工作区居中，不再顶到屏幕上方；工作区不够时才整体缩放；
-  - **横竖屏不记忆**：设置/菜单切换只影响本次运行，`SaveSettings` 固定写 `ndsportrait=Off`，启动默认横屏；
-  - **画面呈现方式记忆**：新增 `_ndsViewPreference`，只有用户在设置里手动改“屏幕呈现”才更新；
-  - **关闭下屏窗口**只临时变成单窗口无缝模式，不改变/不保存呈现偏好，下次启动仍恢复用户选的双窗口/分离/贴合；
-  - 实测：`initial_stacked=True`、`follow_unchanged=True`；竖屏
-    `after_main={335,127,320×417}`、`after_bottom={659,156,286×392}`，
-    `main_screen_top=195`、`bottom_screen_top=195`、`inset=0`、`after_side_by_side=True`；
-    把 `ndsportrait` 设为 CW 后启动仍 `loaded_portrait=False`。
-  - 主窗口有 25px 菜单栏，下屏窗口没有；之前只对齐外框顶，导致游戏画面顶边差 25px；
-  - `NdsBottomForm.TopInset`：竖屏左右平齐时给下屏顶部补与主菜单栏等高的留白，窗口外框顶和画面顶边同时对齐；
-  - 实测 `main_screen_top=68`、`bottom_screen_top=68`；主窗口约 320×417、下屏约 286×421；
-  - 横屏上下对齐、拖动主窗口不跟随、`ndsbottomauto` 忽略旧坐标的行为保持不变。
-  - 现象：手动启动、载入 NDS 后主窗口在左、下屏窗口在右；实测旧进程窗口
-    `main={205,24,393×624}`、`bottom={675,232,404×326}`，并非初始上下对齐；
-  - 根因：竖屏自动左右排列时程序把下屏位置写进 `settings.ndsbottom`，且 `_bottomAutoAligned` 被标记为 false；
-    下次启动把它当“用户手动位置”恢复，所以一左一右；
-  - 处理：新增并持久化 `settings.ndsbottomauto=On/Off`；自动对齐时保持 On，启动时 On 就忽略旧的
-    `ndsbottom`，按上下默认位置重排；只有用户手动拖动/缩放下屏才写 Off 并恢复手动位置；
-  - 自动左右/上下排列期间设置 `_bottomMovingProgrammatic`，避免自动移动被误判成手动；
-  - 实测新版本正常启动：`main={438,8,385×330}`、`bottom={438,342,385×312}`；
-    `initial_stacked=True`、`follow_unchanged=True`；竖屏 `after_side_by_side=True`。
-  - 双窗口（自由布局）竖屏时主窗口在左、下屏窗口在右，上边同高、中间 4px，不再上下堆叠；
-  - 不再为了塞下上下堆叠而缩小主窗口；只有整个左右组合超出工作区时才整体等比缩小；
-  - 双窗口横屏默认仍是上下对齐（下屏外框顶 = 主窗口外框底 + 4px）；拖动主窗口不带动下屏；
-  - `NdsPortraitTest`：初始 `initial_stacked=True`、`follow_unchanged=True`；
-    竖屏后 `after_side_by_side=True`，主窗口约 320×417、下屏约 286×392，均在屏内；
-  - 竖屏单窗口的分离式/贴合仍保持 §2.7.3 的左右双屏布局。
-  - 双窗口默认位置改为：下屏外框顶 = 主窗口外框底 + 4px（旧实现用画面区底，标题栏会压住主窗口底边）；
-  - `AutoFollowBottom` 在移动/缩放主窗口时只更新菜单状态，不再调用 `AlignAndFitBottom`；
-  - 竖屏/布局切换仍显式重新对齐，但 `AlignBottomBelowMain` 只做水平夹紧，垂直方向交给 `AlignAndFitBottom` 缩小主窗口，
-    避免“下屏被向上夹进主窗口造成互相遮挡”；
-  - 实测：初始 `initial_stacked=True`、`follow_unchanged=True`；切竖屏后 `after_stacked=True`；
-    主窗口 304×... 内、下屏也 `inside=True`；同核心继续跑 43 帧/0.7 秒。
-  - 切换竖屏/呈现方式不再调 `ApplyDefaultWindowSize`（会跳到默认大窗口），改为 `ReflowNdsWindowAfterLayout`：
-    按旧窗口“每块屏幕的像素缩放”计算新布局的目标客户区，保持旧窗口中心；
-  - 目标外框按当前显示器工作区缩放/夹紧，窗口不会超出屏幕；
-  - 双窗口/自由布局的下屏窗口也对齐后夹进工作区；
-  - 实测 304×585 横屏分离式 → 554×325 竖屏分离式，面积基本一致；窗口移到屏幕右下角后再切回仍 `inside=True`；
-    自由布局主/下屏均 `inside=True`；同核心继续跑 44 帧/0.7 秒；
-  - 工具：`tools\NdsPortraitTest.exe <nds> <core>` 会打印 `old/new/inside/clamp_inside/free_*_inside`。
-  - 根因：`SystemSettingsForm.BuildPlatformTabs` 每个机种页都调 `CoreRegistry.ScanCores`，
-    每次重新枚举 `cores\*.dll`，并对每个 DLL 做 `PeekSystemInfo + Identify`（后者又 LoadLibrary 一次）；
-    本机 11 个机种页 × 约 420ms = 4.2 秒，构造函数实测 4.4 秒；
-  - 处理：`CoreRegistry` 增加按 DLL 路径/大小/时间戳失效的 `retro_get_system_info` 缓存，
-    并新增 `ScanAllCores` 一次扫描所有 DLL、按机种分组；`ScanCores` 只读缓存；
-    `CoreSummary`/`Identify` 也复用同一缓存；
-  - 实测：冷启动构造函数 4427ms → **309ms**；11 个机种扫描合计 4231ms → **244ms**；
-    设置窗口 Show 约 82–90ms；`SettingsTabsTest` 67/67 PASS；
-  - 工具：`tools\SettingsTimingTest.exe` 可复测 `ctor_ms/show_ms`，加参数 `scan` 可看逐机种扫描耗时。
-  - NDS 设置新增“竖屏方向”：关闭 / 顺时针 90° / 逆时针 90°；工具菜单也可直接切换；
-  - 竖屏下三种呈现方式都保留：分离式（左右排列 + 竖向转轴）、贴合（左右无缝）、自由布局（上/下屏独立窗口各按 192×256）；
-  - 每块屏单独旋转 90°，上屏在左、下屏在右；CW/CCW 触摸逆变换不同；
-  - 画面呈现/间距/竖屏方向改为即时应用，不再弹“重载 ROM”；仍需要重载的只剩 NDS 控制台模式、开机直启、Slot-2 GBA；
-  - 截图：`screenshots\nds-portrait-split-cw.png`、`nds-portrait-split-ccw.png`、
-    `nds-portrait-combined-cw.png`、`nds-portrait-free-top.png`、`nds-portrait-free-bottom.png`。
-  - 手柄震动：`LibretroCore` 接 `SET_RUMBLE_INTERFACE`，XInput `SetVibration` 映射 1P/2P 所选手柄；
-    PCSX 选项 `pcsx_rearmed_vibration`，系统设置“手柄震动”开关；无实物手柄时用回调测试。
-  - 2P 键盘摇杆：1P/2P 各一套 Stick/Stick2 状态；2P 默认键位避开 1P；
-    键位设置里 1P/2P 切换后可分别设置，和另一玩家键位冲突会弹确认框。
-  - 手柄分配：系统设置总页新增 1P/2P 手柄下拉（XInput 0~3，显示已连接/未连接），可刷新；
-    1P/2P 不能选同一只；选择写 `pad1`/`pad2`，`PollGamepad` 用所选编号。
-  - PS1 倒带：恢复倒带，60 帧（1 秒）一个检查点、60 个检查点=60 秒窗口；
-    原始序列化约 2ms 留在渲染线程，Deflate 约 37ms 交给后台线程，30 秒实测 60fps/0 长帧；
-    `PsRewindTest` 3 秒产生 3 个快照并成功回退。
-  - 全局倒带窗口：其他机种仍是 300 检查点 × 12 帧 = 60 秒；PS1 也是 60 秒。
->   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
->   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
-> - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
->   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
-> - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →
->   真手柄手感（本机无手柄）→ 摇杆死区 / `.cso`/`.chd`；
-> - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
->
-> **GitHub 仓库已同步**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），
-> 2026-11-28 的 PSP 雏形提交 **`cf8a64c`**、真实游戏验收 **`5a10b3c`**（+ 文档提交）已推送，远端 `master` = 本地 `TT-Emulator-Repo` HEAD
-> （同一次提交也把 11-28 凌晨的 NDS 联机改动补进了仓库）。
-> 上午曾出现 `git fetch/push` 被 `Connection was reset`，重试后恢复；`api.github.com` / `raw.githubusercontent.com` 一直正常。
 
 ## 2026-11-28 凌晨会话交接（NDS 联机，上一轮）
 
