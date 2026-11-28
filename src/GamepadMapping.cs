@@ -26,9 +26,15 @@ namespace RetroTool
         private readonly Dictionary<string, GamepadInput> _map =
             new Dictionary<string, GamepadInput>(StringComparer.Ordinal);
 
+        /// <summary>摇杆灵敏度倍率（0.5~2.0，1.0=原始）。左右分别设置。</summary>
+        public float SensitivityLeft = 1f;
+        public float SensitivityRight = 1f;
+
         public void Reset()
         {
             _map.Clear();
+            SensitivityLeft = 1f;
+            SensitivityRight = 1f;
             _map[Actions.A] = GamepadInput.A;
             _map[Actions.B] = GamepadInput.B;
             _map[Actions.X] = GamepadInput.X;
@@ -65,6 +71,8 @@ namespace RetroTool
         {
             GamepadMapping m = new GamepadMapping();
             foreach (KeyValuePair<string, GamepadInput> kv in _map) m._map[kv.Key] = kv.Value;
+            m.SensitivityLeft = SensitivityLeft;
+            m.SensitivityRight = SensitivityRight;
             return m;
         }
 
@@ -78,14 +86,33 @@ namespace RetroTool
                 if (line.Length == 0 || line.StartsWith("#")) continue;
                 int eq = line.IndexOf('=');
                 if (eq <= 0) continue;
+                string key = line.Substring(0, eq).Trim();
+                string val = line.Substring(eq + 1).Trim();
+                float f;
+                if (string.Equals(key, "sensleft", StringComparison.OrdinalIgnoreCase) && float.TryParse(val, out f))
+                {
+                    m.SensitivityLeft = ClampSensitivity(f);
+                    continue;
+                }
+                if (string.Equals(key, "sensright", StringComparison.OrdinalIgnoreCase) && float.TryParse(val, out f))
+                {
+                    m.SensitivityRight = ClampSensitivity(f);
+                    continue;
+                }
                 try
                 {
-                    m._map[line.Substring(0, eq).Trim()] =
-                        (GamepadInput)Enum.Parse(typeof(GamepadInput), line.Substring(eq + 1).Trim(), true);
+                    m._map[key] = (GamepadInput)Enum.Parse(typeof(GamepadInput), val, true);
                 }
                 catch { }
             }
             return m;
+        }
+
+        public static float ClampSensitivity(float v)
+        {
+            if (v < 0.5f) return 0.5f;
+            if (v > 2f) return 2f;
+            return v;
         }
 
         public void Save(string path)
@@ -97,6 +124,8 @@ namespace RetroTool
                 string id = Actions.GameActions[i];
                 sb.Append(id).Append('=').Append(Get(id).ToString()).Append('\n');
             }
+            sb.Append("sensleft=").Append(SensitivityLeft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("sensright=").Append(SensitivityRight.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
         }
 

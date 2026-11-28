@@ -4837,13 +4837,20 @@ private void PressButton(int id, bool down)
 		bool padLeft = GamepadMapping.IsDown(_padMap.Get(Actions.Left), st);
 		bool padRight = GamepadMapping.IsDown(_padMap.Get(Actions.Right), st);
 
+		/* 左右摇杆各自的灵敏度（0.5~2.0），只缩放模拟量，不影响按键。 */
+		float lx = ClampStick(st.LX * _padMap.SensitivityLeft);
+		float ly = ClampStick(st.LY * _padMap.SensitivityLeft);
+		float rx = ClampStick(st.RX * _padMap.SensitivityRight);
+		float ry = ClampStick(st.RY * _padMap.SensitivityRight);
+
 		if (Gamepad.HasNativeAnalog(_platform))
 		{
-			/* 3DS：圆盘摇杆走原生模拟量，不再用摇杆按十字键。 */
-			float mag = Math.Max(Math.Abs(st.LX), Math.Abs(st.LY));
-			if (mag > 0.12f)
+			/* 3DS/PSP：摇杆走原生模拟量，不再用摇杆按十字键。 */
+			float mag = Math.Max(Math.Abs(lx), Math.Abs(ly));
+			if (mag > 0.12f || Math.Max(Math.Abs(rx), Math.Abs(ry)) > 0.12f)
 			{
-				_core.SetAnalog((int)Math.Round(st.LX * 32767f), (int)Math.Round(-st.LY * 32767f), 0, 0);
+				_core.SetAnalog((int)Math.Round(lx * 32767f), (int)Math.Round(-ly * 32767f),
+					(int)Math.Round(rx * 32767f), (int)Math.Round(-ry * 32767f));
 			}
 			else if (_kbAnalogX != 0 || _kbAnalogY != 0)
 			{
@@ -4858,12 +4865,19 @@ private void PressButton(int id, bool down)
 		{
 			/* 没有原生摇杆的机种：摇杆只映射“明显占优”的单个方向。 */
 			bool up, down, left, right;
-			Gamepad.StickToDPad(st.LX, -st.LY, out up, out down, out left, out right);
+			Gamepad.StickToDPad(lx, -ly, out up, out down, out left, out right);
 			SetPadButton(4, padUp || up);
 			SetPadButton(5, padDown || down);
 			SetPadButton(6, padLeft || left);
 			SetPadButton(7, padRight || right);
 		}
+	}
+
+	private static float ClampStick(float v)
+	{
+		if (v < -1f) return -1f;
+		if (v > 1f) return 1f;
+		return v;
 	}
 
 	private void ReleaseAllButtons()

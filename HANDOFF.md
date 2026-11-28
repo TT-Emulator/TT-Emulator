@@ -87,6 +87,10 @@
 >   `PollGamepad` 单机时窗口失焦也继续轮询/保持按键，不再 `ReleasePadButtons`；键盘仍只在前台窗口有效。
 >   **例外**：NDS 本机双实例联机（`_ndsLinkRole != 0`）仍要求前台，避免两个实例同时吃同一个手柄。
 >   注意：总设置里“失焦自动暂停”若开启，手柄虽收到但游戏是暂停的；当前 `inactive=None`（不暂停）。
+> - **2026-11-28 第十二轮：摇杆检测 + 左右灵敏度**（3DS/PSP 按键设置页）：
+>   实时显示左/右摇杆 X/Y 与 **L3/R3（摇杆按下）**；左右各一条 **50%~200% 灵敏度**滑动条，
+>   存进 `gamepad-<机种>.txt` 的 `sensleft/sensright`，`MainForm.PollGamepad` 对模拟量按左右分别缩放并 clamp。
+>   截图 `_scratch\psp-stick-detect.png`；`StickDetectTest` PASS（含连接状态、L3/R3、灵敏度保存读回）。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
 >   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
 > - 下一步：战神继续玩到第一个存档点，验商业 SAVEDATA “存→关→再开→续关” → 再补 1 款真实游戏 →

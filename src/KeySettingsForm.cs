@@ -29,6 +29,7 @@ namespace RetroTool
         private GamepadMapping _capturePadMap;
         private TabPage _capturePadPage;
         private Timer _padTimer;
+        private Timer _stickTimer;
         private readonly HashSet<GamepadInput> _padStartDown = new HashSet<GamepadInput>();
 
         public KeyBindingConfig ResultSystem { get { return _system; } }
@@ -89,6 +90,12 @@ namespace RetroTool
             _padTimer.Interval = 50;
             _padTimer.Tick += PadTimerTick;
 
+            /* 摇杆检测：只要窗口开着就轮询，不要求 RetroTool 主窗口有焦点。 */
+            _stickTimer = new Timer();
+            _stickTimer.Interval = 50;
+            _stickTimer.Tick += StickTimerTick;
+            _stickTimer.Start();
+
             Button btnOk = new Button();
             btnOk.Text = "确定";
             btnOk.SetBounds(892, 620, 84, 32);
@@ -136,6 +143,7 @@ namespace RetroTool
         private void BuildPage(TabPage page, bool withPad)
         {
             int keyListHeight = withPad ? 280 : 430;
+            bool analog = withPad && IsAnalogPage((string)page.Tag);
 
             ListBox keys = new ListBox();
             keys.Name = "keyList";
@@ -188,6 +196,67 @@ namespace RetroTool
                 padCapture.SetBounds(456, 104, 214, 34);
                 padCapture.Click += delegate { BeginPadCapture(page); };
                 page.Controls.Add(padCapture);
+
+                if (analog)
+                {
+                    GamepadMapping map = PadMapFor(page);
+
+                    Label sensLeftLabel = new Label();
+                    sensLeftLabel.Name = "sensLeftLabel";
+                    sensLeftLabel.SetBounds(456, 258, 236, 20);
+                    sensLeftLabel.Text = "左摇杆灵敏度 " + Math.Round(map.SensitivityLeft * 100) + "%";
+                    page.Controls.Add(sensLeftLabel);
+
+                    TrackBar sensLeft = new TrackBar();
+                    sensLeft.Name = "sensLeft";
+                    sensLeft.Minimum = 50;
+                    sensLeft.Maximum = 200;
+                    sensLeft.TickFrequency = 25;
+                    sensLeft.SmallChange = 5;
+                    sensLeft.LargeChange = 10;
+                    sensLeft.Value = (int)Math.Round(map.SensitivityLeft * 100);
+                    sensLeft.SetBounds(456, 278, 220, 32);
+                    sensLeft.ValueChanged += delegate
+                    {
+                        sensLeftLabel.Text = "左摇杆灵敏度 " + sensLeft.Value + "%";
+                        PadMapFor(page).SensitivityLeft = GamepadMapping.ClampSensitivity(sensLeft.Value / 100f);
+                    };
+                    page.Controls.Add(sensLeft);
+
+                    Label sensRightLabel = new Label();
+                    sensRightLabel.Name = "sensRightLabel";
+                    sensRightLabel.SetBounds(456, 316, 236, 20);
+                    sensRightLabel.Text = "右摇杆灵敏度 " + Math.Round(map.SensitivityRight * 100) + "%";
+                    page.Controls.Add(sensRightLabel);
+
+                    TrackBar sensRight = new TrackBar();
+                    sensRight.Name = "sensRight";
+                    sensRight.Minimum = 50;
+                    sensRight.Maximum = 200;
+                    sensRight.TickFrequency = 25;
+                    sensRight.SmallChange = 5;
+                    sensRight.LargeChange = 10;
+                    sensRight.Value = (int)Math.Round(map.SensitivityRight * 100);
+                    sensRight.SetBounds(456, 336, 220, 32);
+                    sensRight.ValueChanged += delegate
+                    {
+                        sensRightLabel.Text = "右摇杆灵敏度 " + sensRight.Value + "%";
+                        PadMapFor(page).SensitivityRight = GamepadMapping.ClampSensitivity(sensRight.Value / 100f);
+                    };
+                    page.Controls.Add(sensRight);
+
+                    Label stickTitle = new Label();
+                    stickTitle.Text = "摇杆检测（L3/R3 = 左右摇杆按下）";
+                    stickTitle.SetBounds(456, 376, 236, 22);
+                    page.Controls.Add(stickTitle);
+
+                    Label detect = new Label();
+                    detect.Name = "padDetect";
+                    detect.SetBounds(456, 400, 236, 150);
+                    detect.Font = new Font("Consolas", 9.5f);
+                    detect.Text = "手柄：检测中…";
+                    page.Controls.Add(detect);
+                }
             }
 
             Button reset = new Button();
@@ -210,8 +279,10 @@ namespace RetroTool
             page.Controls.Add(reset);
 
             Label tip = new Label();
-            tip.Text = "说明：\r\n· 系统键位各机种共用；\r\n· 机种页的键盘键、手柄映射只影响本机种；\r\n· 游戏键不能带 Ctrl/Shift；\r\n· 同一页里后设置的生效；\r\n· Ctrl+F1~F12 / Shift+F1~F12\r\n  是固定存档组合，不在这里。";
-            tip.SetBounds(456, 150, 220, 300);
+            tip.Text = analog
+                ? "说明：\r\n· 键盘键/手柄映射只影响本机种；\r\n· 游戏键不能带 Ctrl/Shift；\r\n· 摇杆灵敏度只缩放模拟量（50%~200%）。"
+                : "说明：\r\n· 系统键位各机种共用；\r\n· 机种页的键盘键、手柄映射只影响本机种；\r\n· 游戏键不能带 Ctrl/Shift；\r\n· 同一页里后设置的生效；\r\n· Ctrl+F1~F12 / Shift+F1~F12\r\n  是固定存档组合，不在这里。";
+            tip.SetBounds(456, 150, 236, analog ? 96 : 300);
             page.Controls.Add(tip);
 
             RefreshPage(page);
@@ -380,6 +451,7 @@ namespace RetroTool
             }
             UpdateCurrent();
             UpdatePadCurrent(page);
+            UpdateSensitivityControls(page);
         }
 
         private void UpdateCurrent()
@@ -396,6 +468,40 @@ namespace RetroTool
             cur.Text = "当前键盘键：" + KeyBindingConfig.KeyName(KeyConfigFor(page).Get(actions[i]));
         }
 
+        private static Control FindControl(Control parent, string name)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c.Name == name) return c;
+                Control r = FindControl(c, name);
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        /// <summary>把灵敏度滑动条同步到当前机种的手柄映射（切页/恢复默认后调用）。</summary>
+        private void UpdateSensitivityControls(TabPage page)
+        {
+            if (page == null || !IsAnalogPage((string)page.Tag)) return;
+            GamepadMapping map = PadMapFor(page);
+            TrackBar left = FindControl(page, "sensLeft") as TrackBar;
+            TrackBar right = FindControl(page, "sensRight") as TrackBar;
+            Label leftLabel = FindControl(page, "sensLeftLabel") as Label;
+            Label rightLabel = FindControl(page, "sensRightLabel") as Label;
+            if (left != null)
+            {
+                int v = (int)Math.Round(map.SensitivityLeft * 100);
+                if (left.Value != v) left.Value = v;
+                if (leftLabel != null) leftLabel.Text = "左摇杆灵敏度 " + left.Value + "%";
+            }
+            if (right != null)
+            {
+                int v = (int)Math.Round(map.SensitivityRight * 100);
+                if (right.Value != v) right.Value = v;
+                if (rightLabel != null) rightLabel.Text = "右摇杆灵敏度 " + right.Value + "%";
+            }
+        }
+
         private void UpdatePadCurrent(TabPage page)
         {
             if (page == null) return;
@@ -410,6 +516,42 @@ namespace RetroTool
             string action = Actions.GameActions[pads.SelectedIndex];
             hint.Text = "当前手柄键：" + GamepadMapping.Label(PadMapFor(page).Get(action)) +
                 "\r\n选中一行 → 点“按手柄键” → 按下手柄按键。";
+        }
+
+        private static bool IsAnalogPage(string id)
+        {
+            return string.Equals(id, PlatformRegistry.ThreeDsId, StringComparison.Ordinal) ||
+                   string.Equals(id, PlatformRegistry.PspId, StringComparison.Ordinal);
+        }
+
+        private static string StickValue(float v)
+        {
+            return v.ToString("+0.00;-0.00;0.00");
+        }
+
+        /// <summary>摇杆检测：显示左右摇杆推动数值和 L3/R3（摇杆按下）状态。</summary>
+        private void StickTimerTick(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            TabPage page = CurrentPage;
+            if (page == null) return;
+            Label detect = LabelOf(page, "padDetect");
+            if (detect == null) return;
+            Gamepad.State st = Gamepad.Poll();
+            if (!st.Connected)
+            {
+                detect.Text = "手柄：未连接\r\n\r\n插上 Xbox 兼容手柄后\r\n这里会显示摇杆数值。";
+                return;
+            }
+            bool l3 = (st.Buttons & Gamepad.LeftThumb) != 0;
+            bool r3 = (st.Buttons & Gamepad.RightThumb) != 0;
+            detect.Text =
+                "手柄：已连接\r\n" +
+                "左 LS  X " + StickValue(st.LX) + "  Y " + StickValue(st.LY) + "\r\n" +
+                "        L3 " + (l3 ? "按下" : "—") + "\r\n" +
+                "右 RS  X " + StickValue(st.RX) + "  Y " + StickValue(st.RY) + "\r\n" +
+                "        R3 " + (r3 ? "按下" : "—") + "\r\n" +
+                "推 / 按 摇杆看变化";
         }
 
         // ---------------------------------------------------------------- 捕获
@@ -482,6 +624,13 @@ namespace RetroTool
             _capturingPad = null;
             _capturePadMap = null;
             if (_padTimer != null) _padTimer.Stop();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_stickTimer != null) _stickTimer.Stop();
+            if (_padTimer != null) _padTimer.Stop();
+            base.OnFormClosed(e);
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
