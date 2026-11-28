@@ -32,6 +32,10 @@ namespace RetroTool
         public const string Y = "y";
         public const string L = "l";
         public const string R = "r";
+        public const string L2 = "l2";
+        public const string R2 = "r2";
+        public const string L3 = "l3";
+        public const string R3 = "r3";
         public const string Start = "start";
         public const string Select = "select";
         public const string C = "c";
@@ -50,6 +54,10 @@ namespace RetroTool
         public const string StickDown = "stickdown";
         public const string StickLeft = "stickleft";
         public const string StickRight = "stickright";
+        public const string Stick2Up = "stick2up";
+        public const string Stick2Down = "stick2down";
+        public const string Stick2Left = "stick2left";
+        public const string Stick2Right = "stick2right";
         public const string MotionPitchUp = "mpitchup";
         public const string MotionPitchDown = "mpitchdown";
         public const string MotionYawLeft = "myawleft";
@@ -61,7 +69,7 @@ namespace RetroTool
         /// <summary>机型自己的游戏按键（每台掌机可以单独一套）。</summary>
         public static readonly string[] GameActions = new string[]
         {
-            Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select
+            Up, Down, Left, Right, A, B, X, Y, L, R, L2, R2, Start, Select
         };
 
         /// <summary>系统功能快捷键（各机种共用一套）。</summary>
@@ -74,7 +82,8 @@ namespace RetroTool
         /// <summary>3DS 这类有原生摇杆的机种：用键盘模拟摇杆方向（可两键组合成 45°）。</summary>
         public static readonly string[] StickActions = new string[]
         {
-            StickUp, StickDown, StickLeft, StickRight
+            StickUp, StickDown, StickLeft, StickRight,
+            Stick2Up, Stick2Down, Stick2Left, Stick2Right
         };
 
         /// <summary>3DS 6 轴模拟：俯仰 / 左右转动 / 左右滚动，用按键代替鼠标。</summary>
@@ -92,11 +101,12 @@ namespace RetroTool
 
         public static readonly string[] All = new string[]
         {
-            Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+            Up, Down, Left, Right, A, B, X, Y, L, R, L2, R2, L3, R3, Start, Select,
             C, MdX, MdY, MdZ, MdMode,
             FastForward, Pause, Fullscreen, MemorySearch,
             FrameStep, Rewind, RewindStep,
             StickUp, StickDown, StickLeft, StickRight,
+            Stick2Up, Stick2Down, Stick2Left, Stick2Right,
             MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
             MotionRollLeft, MotionRollRight
         };
@@ -115,6 +125,10 @@ namespace RetroTool
                 case Y: return "Y";
                 case L: return "L";
                 case R: return "R";
+                case L2: return "L2";
+                case R2: return "R2";
+                case L3: return "L3";
+                case R3: return "R3";
                 case Start: return "Start";
                 case Select: return "Select";
                 case C: return "C";
@@ -133,6 +147,10 @@ namespace RetroTool
                 case StickDown: return "摇杆 下（模拟）";
                 case StickLeft: return "摇杆 左（模拟）";
                 case StickRight: return "摇杆 右（模拟）";
+                case Stick2Up: return "右摇杆 上（模拟）";
+                case Stick2Down: return "右摇杆 下（模拟）";
+                case Stick2Left: return "右摇杆 左（模拟）";
+                case Stick2Right: return "右摇杆 右（模拟）";
                 case MotionPitchUp: return "仰";
                 case MotionPitchDown: return "俯";
                 case MotionYawLeft: return "左转动";
@@ -167,6 +185,10 @@ namespace RetroTool
                     case Y: return "□（Square）";
                     case L: return "L1";
                     case R: return "R1";
+                    case L2: return "L2";
+                    case R2: return "R2";
+                    case L3: return "L3（左摇杆按下）";
+                    case R3: return "R3（右摇杆按下）";
                 }
             }
             if (string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase))
@@ -206,8 +228,10 @@ namespace RetroTool
                     /* PCE：方向、I/II、Run、Select；2P 同布局。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
                 case "ps":
-                    /* PS1：方向 + △○×□（libretro X/A/B/Y）+ L1/R1 + Start/Select。 */
-                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
+                    /* PS1 DualShock：方向 + △○×□ + L1/R1/L2/R2/L3/R3 + 左右双摇杆 + Start/Select。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, L2, R2, L3, R3, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
                 case "gbc":
                     /* DMG/GBC：十字键 + A/B + Start/Select，没有 L/R、X/Y。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
@@ -304,6 +328,10 @@ namespace RetroTool
                 case X: return 9;
                 case L: return 10;
                 case R: return 11;
+                case L2: return 12;
+                case R2: return 13;
+                case L3: return 14;
+                case R3: return 15;
                 default: return -1;
             }
         }
@@ -333,6 +361,10 @@ namespace RetroTool
             _map[Actions.Y] = Keys.I;
             _map[Actions.L] = Keys.A;
             _map[Actions.R] = Keys.S;
+            _map[Actions.L2] = Keys.Q;
+            _map[Actions.R2] = Keys.E;
+            _map[Actions.L3] = Keys.OemOpenBrackets;
+            _map[Actions.R3] = Keys.OemCloseBrackets;
             _map[Actions.Start] = Keys.Enter;
             _map[Actions.Select] = Keys.RShiftKey;
             _map[Actions.C] = Keys.C;
@@ -344,6 +376,10 @@ namespace RetroTool
             _map[Actions.StickDown] = Keys.G;
             _map[Actions.StickLeft] = Keys.F;
             _map[Actions.StickRight] = Keys.H;
+            _map[Actions.Stick2Up] = Keys.NumPad8;
+            _map[Actions.Stick2Down] = Keys.NumPad5;
+            _map[Actions.Stick2Left] = Keys.NumPad4;
+            _map[Actions.Stick2Right] = Keys.NumPad6;
             _map[Actions.MotionPitchUp] = Keys.PageUp;
             _map[Actions.MotionPitchDown] = Keys.PageDown;
             _map[Actions.MotionYawLeft] = Keys.Home;
@@ -391,6 +427,7 @@ namespace RetroTool
             {
                 Actions.Up, Actions.Down, Actions.Left, Actions.Right,
                 Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
+                Actions.L2, Actions.R2, Actions.L3, Actions.R3,
                 Actions.Start, Actions.Select, Actions.C,
                 Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode
             };
@@ -400,10 +437,15 @@ namespace RetroTool
             }
             bool analog = platformId != null &&
                 (platformId.Equals("3ds", StringComparison.OrdinalIgnoreCase) ||
-                 platformId.Equals("psp", StringComparison.OrdinalIgnoreCase));
+                 platformId.Equals("psp", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("ps", StringComparison.OrdinalIgnoreCase));
+            bool rightAnalog = platformId != null &&
+                platformId.Equals("ps", StringComparison.OrdinalIgnoreCase);
             foreach (string id in Actions.StickActions)
             {
-                if (!analog) _map[id] = Keys.None;
+                bool rightStick = id == Actions.Stick2Up || id == Actions.Stick2Down ||
+                    id == Actions.Stick2Left || id == Actions.Stick2Right;
+                if (!analog || (rightStick && !rightAnalog)) _map[id] = Keys.None;
             }
             foreach (string id in Actions.MotionAllActions)
             {
@@ -424,6 +466,10 @@ namespace RetroTool
             _map[Actions.Y] = Keys.D9;
             _map[Actions.L] = Keys.Q;
             _map[Actions.R] = Keys.E;
+            _map[Actions.L2] = Keys.D7;
+            _map[Actions.R2] = Keys.D8;
+            _map[Actions.L3] = Keys.OemOpenBrackets;
+            _map[Actions.R3] = Keys.OemCloseBrackets;
             _map[Actions.Start] = Keys.D0;
             _map[Actions.Select] = Keys.Back;
             _map[Actions.C] = Keys.D3;

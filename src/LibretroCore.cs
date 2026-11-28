@@ -2150,26 +2150,19 @@ namespace RetroTool
                 if (port == 0) System.Threading.Interlocked.Increment(ref _inputHits[id]);
                 return 1;
             }
-            if (port != 0) return 0;
-            /* 触摸（NDS/DS 核心）：libretro 指针坐标是 -32767..32767，
-               id 0/1 = X/Y，2 = 按下。melonDS 会把指针映射到下屏。 */
-            if (device == DEVICE_POINTER)
-            {
-                if (id == 0) return _pointerX;
-                if (id == 1) return _pointerY;
-                if (id == 2) return _pointerDown ? (short)1 : (short)0;
-            }
             if (device == DEVICE_ANALOG)
             {
-                /* index 0 = 左摇杆（3DS 圆盘摇杆），index 1 = 右摇杆（C 摇杆）。
-                   没接真实摇杆时，用十字键的方向做满偏（MK7 这类游戏也能转向）。 */
-                short ax = _analogX, ay = _analogY, rx = _analogRX, ry = _analogRY;
+                /* index 0 = 左摇杆，index 1 = 右摇杆；PS1 双摇杆/2P 都走这里。 */
+                short ax = port == 1 ? _analogX2 : _analogX;
+                short ay = port == 1 ? _analogY2 : _analogY;
+                short rx = port == 1 ? _analogRX2 : _analogRX;
+                short ry = port == 1 ? _analogRY2 : _analogRY;
                 if (ax == 0 && ay == 0)
                 {
-                    if (_buttons[6]) ax = -32767;   // LEFT
-                    if (_buttons[7]) ax = 32767;    // RIGHT
-                    if (_buttons[4]) ay = -32767;   // UP（libretro 约定：Y 轴向上为负）
-                    if (_buttons[5]) ay = 32767;    // DOWN
+                    if (pad[6]) ax = -32767;   // LEFT
+                    if (pad[7]) ax = 32767;    // RIGHT
+                    if (pad[4]) ay = -32767;   // UP（libretro 约定：Y 轴向上为负）
+                    if (pad[5]) ay = 32767;    // DOWN
                 }
                 if (index == 0)
                 {
@@ -2182,6 +2175,15 @@ namespace RetroTool
                     if (id == 1) return ry;
                 }
                 return 0;
+            }
+            if (port != 0) return 0;
+            /* 触摸（NDS/DS 核心）：libretro 指针坐标是 -32767..32767，
+               id 0/1 = X/Y，2 = 按下。melonDS 会把指针映射到下屏。 */
+            if (device == DEVICE_POINTER)
+            {
+                if (id == 0) return _pointerX;
+                if (id == 1) return _pointerY;
+                if (id == 2) return _pointerDown ? (short)1 : (short)0;
             }
             return 0;
         }
@@ -2196,13 +2198,32 @@ namespace RetroTool
         private short _analogY;
         private short _analogRX;
         private short _analogRY;
+        private short _analogX2;
+        private short _analogY2;
+        private short _analogRX2;
+        private short _analogRY2;
 
         public void SetAnalog(int x, int y, int rx, int ry)
         {
-            _analogX = ClampShort(x);
-            _analogY = ClampShort(y);
-            _analogRX = ClampShort(rx);
-            _analogRY = ClampShort(ry);
+            SetAnalog(0, x, y, rx, ry);
+        }
+
+        public void SetAnalog(int port, int x, int y, int rx, int ry)
+        {
+            if (port == 1)
+            {
+                _analogX2 = ClampShort(x);
+                _analogY2 = ClampShort(y);
+                _analogRX2 = ClampShort(rx);
+                _analogRY2 = ClampShort(ry);
+            }
+            else
+            {
+                _analogX = ClampShort(x);
+                _analogY = ClampShort(y);
+                _analogRX = ClampShort(rx);
+                _analogRY = ClampShort(ry);
+            }
         }
 
         private static short ClampShort(int v)

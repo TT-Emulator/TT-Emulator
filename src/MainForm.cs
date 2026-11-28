@@ -241,11 +241,13 @@ internal sealed class MainForm : Form
 	private readonly Dictionary<string, GamepadMapping> _padMaps = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
 	private readonly Dictionary<string, GamepadMapping> _padMaps2 = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
 	private bool _kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight;
+	private bool _kbStick2Up, _kbStick2Down, _kbStick2Left, _kbStick2Right;
 	private bool _motPitchUp, _motPitchDown, _motYawLeft, _motYawRight, _motRollLeft, _motRollRight;
 	private bool _motionLocked;
 	private bool _motLockHeld;
 	private float _motPitchCur, _motYawCur, _motRollCur;
 	private int _kbAnalogX, _kbAnalogY;
+	private int _kbAnalogRX, _kbAnalogRY;
 
 	private readonly List<int> _frameCombo = new List<int>();
 
@@ -5000,6 +5002,10 @@ internal sealed class MainForm : Form
 		else if (key == _keys.Get(Actions.StickDown)) { _kbStickDown = down; changed = true; }
 		else if (key == _keys.Get(Actions.StickLeft)) { _kbStickLeft = down; changed = true; }
 		else if (key == _keys.Get(Actions.StickRight)) { _kbStickRight = down; changed = true; }
+		else if (key == _keys.Get(Actions.Stick2Up)) { _kbStick2Up = down; changed = true; }
+		else if (key == _keys.Get(Actions.Stick2Down)) { _kbStick2Down = down; changed = true; }
+		else if (key == _keys.Get(Actions.Stick2Left)) { _kbStick2Left = down; changed = true; }
+		else if (key == _keys.Get(Actions.Stick2Right)) { _kbStick2Right = down; changed = true; }
 		if (key == _keys.Get(Actions.MotionPitchUp)) { _motPitchUp = down; changed = true; }
 		else if (key == _keys.Get(Actions.MotionPitchDown)) { _motPitchDown = down; changed = true; }
 		else if (key == _keys.Get(Actions.MotionYawLeft)) { _motYawLeft = down; changed = true; }
@@ -5043,13 +5049,16 @@ internal sealed class MainForm : Form
 
 	private void ApplyKeyboardStick()
 	{
-		int x, y;
+		int x, y, rx, ry;
 		Actions.StickVector(_kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight, out x, out y);
+		Actions.StickVector(_kbStick2Up, _kbStick2Down, _kbStick2Left, _kbStick2Right, out rx, out ry);
 		_kbAnalogX = x;
 		_kbAnalogY = y;
-		if ((_platform == RetroPlatform.ThreeDS || _platform == RetroPlatform.PSP) && _core != null && _core.HasGame)
+		_kbAnalogRX = rx;
+		_kbAnalogRY = ry;
+		if (Gamepad.HasNativeAnalog(_platform) && _core != null && _core.HasGame)
 		{
-			_core.SetAnalog(x, y, 0, 0);
+			_core.SetAnalog(x, y, rx, ry);
 		}
 	}
 
@@ -5125,7 +5134,8 @@ private void PressButton(int id, bool down)
 			pad[i] = false;
 			ApplyButton(port, i);
 		}
-		if (port == 0 && _core != null && _core.HasGame) _core.SetAnalog(0, 0, 0, 0);
+		if (port == 0 && _core != null && _core.HasGame) _core.SetAnalog(0, 0, 0, 0, 0);
+		if (port == 1 && _core != null && _core.HasGame) _core.SetAnalog(1, 0, 0, 0, 0);
 	}
 
 	private bool OurWindowActive()
@@ -5198,9 +5208,9 @@ private void PressButton(int id, bool down)
 				_core.SetAnalog((int)Math.Round(lx * 32767f), (int)Math.Round(-ly * 32767f),
 					(int)Math.Round(rx * 32767f), (int)Math.Round(-ry * 32767f));
 			}
-			else if (_kbAnalogX != 0 || _kbAnalogY != 0)
+			else if (_kbAnalogX != 0 || _kbAnalogY != 0 || _kbAnalogRX != 0 || _kbAnalogRY != 0)
 			{
-				_core.SetAnalog(_kbAnalogX, _kbAnalogY, 0, 0);
+				_core.SetAnalog(_kbAnalogX, _kbAnalogY, _kbAnalogRX, _kbAnalogRY);
 			}
 			else
 			{
@@ -5252,12 +5262,22 @@ private void PressButton(int id, bool down)
 
 		float lx = ClampStick(st.LX * _padMap2.SensitivityLeft);
 		float ly = ClampStick(st.LY * _padMap2.SensitivityLeft);
-		bool up, down, left, right;
-		Gamepad.StickToDPad(lx, -ly, out up, out down, out left, out right);
-		SetPadButton(1, 4, padUp || up);
-		SetPadButton(1, 5, padDown || down);
-		SetPadButton(1, 6, padLeft || left);
-		SetPadButton(1, 7, padRight || right);
+		if (Gamepad.HasNativeAnalog(_platform))
+		{
+			float rx = ClampStick(st.RX * _padMap2.SensitivityRight);
+			float ry = ClampStick(st.RY * _padMap2.SensitivityRight);
+			_core.SetAnalog(1, (int)Math.Round(lx * 32767f), (int)Math.Round(-ly * 32767f),
+				(int)Math.Round(rx * 32767f), (int)Math.Round(-ry * 32767f));
+		}
+		else
+		{
+			bool up, down, left, right;
+			Gamepad.StickToDPad(lx, -ly, out up, out down, out left, out right);
+			SetPadButton(1, 4, padUp || up);
+			SetPadButton(1, 5, padDown || down);
+			SetPadButton(1, 6, padLeft || left);
+			SetPadButton(1, 7, padRight || right);
+		}
 	}
 
 	private long _padPostTick;
@@ -5352,7 +5372,8 @@ private void PressButton(int id, bool down)
 	private void ReleaseAllButtons()
 	{
 		_kbStickUp = _kbStickDown = _kbStickLeft = _kbStickRight = false;
-		_kbAnalogX = _kbAnalogY = 0;
+		_kbStick2Up = _kbStick2Down = _kbStick2Left = _kbStick2Right = false;
+		_kbAnalogX = _kbAnalogY = _kbAnalogRX = _kbAnalogRY = 0;
 		for (int i = 0; i < _liveButtons.Length; i++)
 		{
 			_liveButtons[i] = false;

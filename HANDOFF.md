@@ -1,4 +1,4 @@
-# RetroTool 交接文档（索引）
+﻿# RetroTool 交接文档（索引）
 
 > **项目状态：PSP 真实游戏已验收（2026-11-28 14:30）**
 > 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS/FC/SFC/MD 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
@@ -193,6 +193,10 @@ git config --global --unset https.proxy
   旧 `RetroTool`/崩溃副本 74 个按 `历史版本\v0.8-日期-时间` 归档，每个目录有 `版本信息.txt`；
   清单 `notes\organize-history-20261128.tsv`、`notes\organize-moved-files-20261128.tsv`；
   测试工具现在用 `.\tools\bin\PspSoakTest.exe` 这类路径，根目录只保留 `RetroTool.exe`、构建文件、文档和资产目录。
+- **2026-11-28 第二十二轮：PS1 L2/R2 + 双摇杆**：
+  PS1 动作新增 L2/R2/L3/R3；libretro 位 12/13/14/15；键盘默认 Q/E、`[`/`]`，手柄 LT/RT、L3/R3；
+  左右双摇杆走 libretro ANALOG index 0/1，1P/2P 的 port0/port1 都支持；键盘右摇杆默认小键盘 8/5/4/6。
+  键位页 PS 页现有 24 个键盘项、16 个手柄项；`PsControllerTest` 全项 PASS，截图 `screenshots\ps-controller-keys.png`。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

@@ -42,6 +42,8 @@ FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联�
   HuCard `.pce` 不需要。
 - PS1：把 `scph5501.bin`（美版）或 `scph5500.bin`（日版）/`scph5502.bin`（欧版）放到 `system\`，
   设置 → PS1 页有“添加 BIOS…”；记忆卡在 `saves\MemoryCards\PS\`，可在 PS1 页新建/导入/清空。
+  PS1 支持 **L2/R2、L3/R3、左右双摇杆**（DualShock）；键盘默认 L2=Q、R2=E，
+  左摇杆 T/G/F/H，右摇杆小键盘 8/5/4/6，L3/R3=`[`/`]`。
   每个机种页底部都有“核心”下拉菜单，可选已调试核心；未登记核心显示“暂不支持”。
 
 ## 使用

@@ -46,6 +46,10 @@ namespace RetroTool
             _map[Actions.MdMode] = GamepadInput.Back;
             _map[Actions.L] = GamepadInput.LeftShoulder;
             _map[Actions.R] = GamepadInput.RightShoulder;
+            _map[Actions.L2] = GamepadInput.LeftTrigger;
+            _map[Actions.R2] = GamepadInput.RightTrigger;
+            _map[Actions.L3] = GamepadInput.LeftStick;
+            _map[Actions.R3] = GamepadInput.RightStick;
             _map[Actions.Start] = GamepadInput.Start;
             _map[Actions.Select] = GamepadInput.Back;
             _map[Actions.Up] = GamepadInput.DPadUp;
@@ -130,6 +134,8 @@ namespace RetroTool
                 sb.Append(id).Append('=').Append(Get(id).ToString()).Append('\n');
             }
             sb.Append(Actions.C).Append('=').Append(Get(Actions.C).ToString()).Append('\n');
+            sb.Append(Actions.L3).Append('=').Append(Get(Actions.L3).ToString()).Append('\n');
+            sb.Append(Actions.R3).Append('=').Append(Get(Actions.R3).ToString()).Append('\n');
             sb.Append(Actions.MdX).Append('=').Append(Get(Actions.MdX).ToString()).Append('\n');
             sb.Append(Actions.MdY).Append('=').Append(Get(Actions.MdY).ToString()).Append('\n');
             sb.Append(Actions.MdZ).Append('=').Append(Get(Actions.MdZ).ToString()).Append('\n');
