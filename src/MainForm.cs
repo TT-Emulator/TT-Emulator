@@ -4622,6 +4622,7 @@ internal sealed class MainForm : Form
 				}
 				else
 				{
+					if (_bottomForm != null && !_bottomForm.IsDisposed) _bottomForm.TopInset = 0;
 					AlignAndFitBottom();
 					_bottomAutoAligned = true;
 				}
@@ -4844,6 +4845,7 @@ internal sealed class MainForm : Form
 							}
 							else
 							{
+								if (_bottomForm != null && !_bottomForm.IsDisposed) _bottomForm.TopInset = 0;
 								AlignAndFitBottom();
 								_bottomAutoAligned = true;
 							}
@@ -7291,6 +7293,18 @@ private void PressButton(int id, bool down)
 		/* 先按主窗口上屏的像素高度给下屏同样的竖屏尺寸；位置稍后改成左右平齐。 */
 		AlignBottomBelowMain();
 		_bottomMovingProgrammatic = true;
+		/* 主窗口顶部有菜单栏，下屏没有；给下屏补同高的顶部留白，
+		   让两个窗口外框同高、游戏画面顶边也对齐。 */
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int mainChrome = Math.Max(0, base.Height - base.ClientSize.Height);
+		int bottomChrome = Math.Max(0, _bottomForm.Height - _bottomForm.ClientSize.Height);
+		int topInset = Math.Max(0, mainChrome + menuH + _frameBorder - bottomChrome);
+		_bottomForm.TopInset = topInset;
+		if (topInset > 0)
+		{
+			_bottomForm.ClientSize = new Size(_bottomForm.ClientSize.Width,
+				_bottomForm.ClientSize.Height + topInset);
+		}
 
 		Screen screen = Screen.FromRectangle(base.Bounds) ?? Screen.PrimaryScreen;
 		Rectangle wa = screen.WorkingArea;

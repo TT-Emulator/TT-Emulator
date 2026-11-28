@@ -60,6 +60,22 @@ namespace RetroTool
             Console.WriteLine("after_main=" + form.Bounds + " after_bottom=" + (afterBottom == null ? "null" : afterBottom.Bounds.ToString()));
             Console.WriteLine("after_side_by_side=" + (afterBottom != null && afterBottom.Top <= form.Top + 2 &&
                 afterBottom.Left >= form.Right - 2));
+            if (afterBottom != null)
+            {
+                int menuH = ((MenuStrip)typeof(MainForm).GetField("_menu", Flags).GetValue(form)).Height;
+                int mainChrome = form.Height - form.ClientSize.Height;
+                int bottomChrome = afterBottom.Height - afterBottom.ClientSize.Height;
+                int bottomInset = (int)typeof(NdsBottomForm).GetProperty("TopInset").GetValue(afterBottom, null);
+                Console.WriteLine("align main_screen_top=" + (form.Top + mainChrome + menuH + 4) +
+                    " bottom_screen_top=" + (afterBottom.Top + bottomChrome + bottomInset) +
+                    " menu=" + menuH + " inset=" + bottomInset + " mainH=" + form.Height + " bottomH=" + afterBottom.Height);
+                using (Bitmap bmp = new Bitmap(afterBottom.Width, afterBottom.Height))
+                {
+                    afterBottom.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                    bmp.Save(Path.Combine("screenshots", "nds-portrait-dual-bottom.png"), ImageFormat.Png);
+                }
+                Shot(form, "nds-portrait-dual-main.png");
+            }
             form.Location = new Point(wa.Right - 30, wa.Bottom - 30);
             Call(form, "SetNdsPortrait", "Off");
             Wait(500);

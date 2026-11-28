@@ -28,6 +28,7 @@ namespace RetroTool
         private Point _moveOrigin;
         private bool _portrait;
         private bool _portraitCw = true;
+        private int _topInset;
 
         /// <summary>无边框：没有标题栏/边框，整块窗口都是触摸区（防误触到标题栏）。</summary>
         public bool Chromeless
@@ -107,6 +108,19 @@ namespace RetroTool
             {
                 if (_portraitCw == value) return;
                 _portraitCw = value;
+                Invalidate();
+            }
+        }
+
+        /// <summary>竖屏双窗口时，顶部留出与主窗口菜单栏等高的空白，使两边的画面顶边对齐。</summary>
+        public int TopInset
+        {
+            get { return _topInset; }
+            set
+            {
+                int v = Math.Max(0, value);
+                if (_topInset == v) return;
+                _topInset = v;
                 Invalidate();
             }
         }
@@ -228,12 +242,13 @@ namespace RetroTool
             if (src.Width < 2 || src.Height < 2) return;
             int b = Math.Max(0, inset);
             cw = Math.Max(1, cw - 2 * b);
-            ch = Math.Max(1, ch - b);      // 上边不画边框，不内缩
+            ch = Math.Max(1, ch - b - _topInset);
             Rectangle dest;
             if (_portrait)
             {
                 Rectangle rotatedSrc = new Rectangle(0, 0, src.Height, src.Width);
                 dest = ComputeDest(cw, ch, b, rotatedSrc);
+                dest.Y += _topInset;
                 _dest = dest;
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
                 g.PixelOffsetMode = PixelOffsetMode.Half;
@@ -241,6 +256,7 @@ namespace RetroTool
                 return;
             }
             dest = ComputeDest(cw, ch, b, src);
+            dest.Y += _topInset;
             _dest = dest;
 
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -345,8 +361,9 @@ namespace RetroTool
             if (src.Width < 2 || src.Height < 2) return;
             int b = _border;
             int cw = Math.Max(1, ClientSize.Width - 2 * b);
-            int ch = Math.Max(1, ClientSize.Height - b);
+            int ch = Math.Max(1, ClientSize.Height - b - _topInset);
             Rectangle dest = ComputeDest(cw, ch, b, src);
+            dest.Y += _topInset;
 
             int x = p.X - dest.X;
             int y = p.Y - dest.Y;
