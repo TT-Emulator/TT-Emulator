@@ -862,10 +862,16 @@ internal sealed class MainForm : Form
 		int chromeH = Math.Max(0, Height - ClientSize.Height);
 		int maxW = Math.Max(Dpi.S(200), wa.Width - chromeW);
 		int maxH = Math.Max(Dpi.S(150), wa.Height - chromeH);
-		double factor = Math.Min(1.0, Math.Min((double)maxW / Math.Max(1, clientW),
-			(double)maxH / Math.Max(1, clientH)));
-		clientW = Math.Max(1, (int)Math.Round(clientW * factor));
-		clientH = Math.Max(1, (int)Math.Round(clientH * factor));
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int frame = Math.Max(0, _frameBorder);
+		int contentW = Math.Max(1, clientW - frame * 2);
+		int contentH = Math.Max(1, clientH - menuH - frame);
+		int maxContentW = Math.Max(1, maxW - frame * 2);
+		int maxContentH = Math.Max(1, maxH - menuH - frame);
+		double factor = Math.Min(1.0, Math.Min((double)maxContentW / contentW,
+			(double)maxContentH / contentH));
+		clientW = Math.Max(1, (int)Math.Round(contentW * factor)) + frame * 2;
+		clientH = Math.Max(1, (int)Math.Round(contentH * factor)) + menuH + frame;
 		ClientSize = new Size(clientW, clientH);
 
 		int outerW = Width;
@@ -7328,6 +7334,40 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	private void FitMainNdsPortraitContentAspect()
+	{
+		int frame = Math.Max(0, _frameBorder);
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int cw = Math.Max(1, ClientSize.Width - frame * 2);
+		int ch = Math.Max(1, ClientSize.Height - menuH - frame);
+		const double target = 192.0 / 256.0;
+		int nw = cw, nh = ch;
+		if ((double)cw / ch > target)
+		{
+			int candidateW = Math.Max(1, (int)Math.Round(ch * target));
+			int chromeW = Math.Max(0, Width - ClientSize.Width);
+			int minClientW = Math.Max(1, MinimumSize.Width - chromeW);
+			if (candidateW + frame * 2 < minClientW)
+			{
+				/* 主窗口有最小宽度；宽度不能再窄时改为补高，避免两侧黑边。 */
+				nw = cw;
+				nh = Math.Max(1, (int)Math.Round(cw / target));
+			}
+			else
+			{
+				nw = candidateW;
+			}
+		}
+		else
+		{
+			nh = Math.Max(1, (int)Math.Round(cw / target));
+		}
+		int clientW = nw + frame * 2;
+		int clientH = nh + menuH + frame;
+		if (clientW == ClientSize.Width && clientH == ClientSize.Height) return;
+		SetClientSizeKeepingOnScreen(clientW, clientH, Bounds);
+	}
+
 	private int MainNdsPortraitScreenTopOffset()
 	{
 		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
@@ -7364,6 +7404,7 @@ private void PressButton(int id, bool down)
 			return;
 		}
 		/* 先按主窗口上屏的像素高度给下屏同样的竖屏尺寸。 */
+		FitMainNdsPortraitContentAspect();
 		AlignBottomBelowMain();
 		_bottomForm.TopInset = 0;
 		_bottomMovingProgrammatic = true;

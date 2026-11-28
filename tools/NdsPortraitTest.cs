@@ -58,6 +58,12 @@ namespace RetroTool
                 " inside=" + wa.Contains(form.Bounds));
             Form afterBottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
             Console.WriteLine("after_main=" + form.Bounds + " after_bottom=" + (afterBottom == null ? "null" : afterBottom.Bounds.ToString()));
+            Console.WriteLine("after_client=" + form.ClientSize + " menu=" +
+                ((MenuStrip)typeof(MainForm).GetField("_menu", Flags).GetValue(form)).Height +
+                " frame=" + typeof(MainForm).GetField("_frameBorder", Flags).GetValue(form));
+            MethodInfo fitAspect = typeof(MainForm).GetMethod("FitMainNdsPortraitContentAspect", Flags);
+            fitAspect.Invoke(form, null);
+            Console.WriteLine("after_fit_client=" + form.ClientSize + " bounds=" + form.Bounds);
             Console.WriteLine("after_side_by_side=" + (afterBottom != null &&
                 afterBottom.Left >= form.Right - 2));
             if (afterBottom != null)
