@@ -107,6 +107,22 @@ namespace RetroTool
                     System.IO.Directory.CreateDirectory("screenshots");
                     bmp.Save("screenshots\\ps-controller-keys.png", ImageFormat.Png);
                 }
+                ComboBox playerBox = null;
+                foreach (Control c in tabs.TabPages[psIndex].Controls) if (c.Name == "playerBox") playerBox = c as ComboBox;
+                if (playerBox != null)
+                {
+                    playerBox.SelectedIndex = 1;
+                    Application.DoEvents();
+                    ListBox keys2 = (ListBox)typeof(KeySettingsForm).GetMethod("KeyListOf", Flags).Invoke(f, new object[] { tabs.TabPages[psIndex] });
+                    bool rs2 = false;
+                    foreach (object o in keys2.Items) if (o.ToString().Contains("右摇杆")) rs2 = true;
+                    Check(rs2, "2P key list has right stick");
+                    using (Bitmap bmp = new Bitmap(f.Width, f.Height))
+                    {
+                        f.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                        bmp.Save("screenshots\\ps-controller-keys-2p.png", ImageFormat.Png);
+                    }
+                }
                 f.Close();
             }
             Console.WriteLine("fails=" + _fails);
