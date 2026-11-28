@@ -1,0 +1,82 @@
+name: Bug 报告
+description: 打不开 / 黑屏 / 卡顿 / 声音异常 / 按键或手柄不生效 / 存档丢失
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请先看 README 的「当前限制」，有些是已知边界。
+
+        **不要上传 ROM、BIOS、存档、3DS sysdata**（版权原因会被删除），也请不要贴网盘链接。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 菜单「帮助 → 关于」里的版本行，或 RetroTool.exe 的大小和修改时间
+      placeholder: RetroTool 0.8 / 509,952 B / 2026-11-28 21:50
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 机种
+      options:
+        - GBA
+        - GB
+        - GBC
+        - NDS
+        - 3DS
+        - PSP
+        - FC / FDS
+        - SFC
+        - MD
+        - PCE
+        - PCE CD
+        - PS1
+        - 多个机种 / 不确定
+    validations:
+      required: true
+  - type: input
+    id: core
+    attributes:
+      label: 核心
+      description: cores\ 下实际用的 dll 名；菜单「关于」里也能看到核心名
+      placeholder: cores\melonDS_libretro.dll
+    validations:
+      required: false
+  - type: input
+    id: game
+    attributes:
+      label: 游戏
+      description: 游戏名或编号即可，不要附 ROM
+      placeholder: 马里奥赛车DS（日版）
+    validations:
+      required: false
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象 + 复现步骤
+      description: 第几秒、点了哪个菜单、是否双窗口 / 联机模式；有截图可以直接拖进来
+      placeholder: |
+        1. 载入 xxx.nds
+        2. 菜单 工具 → NDS 联机（本机双开）
+        3. 约 30 秒后下屏黑掉
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 计数器
+      description: 诊断日志里的关键行（platform=、av=、fps=、clicks= 等），或 notes\ 下对应文件的内容
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: system
+    attributes:
+      label: 系统环境
+      description: Windows 版本、显卡、是否多显示器 / 高 DPI 缩放
+      placeholder: Windows 11 24H2 / RTX 4060 / 单屏 100%
+    validations:
+      required: false

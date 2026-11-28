@@ -423,6 +423,18 @@ note=金钱
 - 倒带窗口固定 60 秒，读档/换 ROM 后历史清零；RTC 游戏（宝可梦时钟等）重放可能和真实时间不一致
 - TAS 的“逐帧录制 / 输入表格 / 导出 BizHawk”还没做，目前只有变速、逐帧和倒带
 
+## 反馈与测试（2026-11-28）
+
+- **Bug / 打不开 / 黑屏 / 卡顿 / 声音异常 / 按键不生效** → 开 [Issue](https://github.com/TT-Emulator/TT-Emulator/issues/new/choose)（有表单，按项填）；
+  **配置、手感、兼容性心得、截图** → [Discussions](https://github.com/TT-Emulator/TT-Emulator/discussions)。
+- 有效反馈请带上（缺一项大概率无法复现）：
+  1. 版本：菜单「帮助 → 关于」里的版本行和核心名，或 `RetroTool.exe` 的大小/修改时间；
+  2. 机种 + 核心：例如 NDS + `melonDS DS 1.4.0-ttver1-20261128`；
+  3. 游戏名/编号（**不要附 ROM、BIOS、存档、3DS sysdata**，版权原因不能收）；
+  4. 现象 + 复现步骤：第几秒、点了哪个菜单、是否双窗口/联机模式；
+  5. 数据：`platform=...`、`av=宽x高`、`fps=`、`clicks=` 这类日志行（诊断开关见 HANDOFF.md）。
+- 「当前限制」里写明的边界不用再报；也**不要用“听起来有爆音”代替数据**，贴 `clicks/dropped` 快得多。
+
 ## 源码结构
 
 ```

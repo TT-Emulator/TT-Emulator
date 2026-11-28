@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用问题 / 配置 / 手感讨论
+    url: https://github.com/TT-Emulator/TT-Emulator/discussions
+    about: Issues 只收可以复现的 bug；怎么配、像不像实机、某游戏能不能跑，请到 Discussions。
+  - name: 先看 README 的「当前限制」
+    url: https://github.com/TT-Emulator/TT-Emulator#%E5%BD%93%E5%89%8D%E9%99%90%E5%88%B6
+    about: 已知边界（倒带、BIOS、3DS Mii、PCE CD 等）不用再报。
