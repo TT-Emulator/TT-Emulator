@@ -58,7 +58,8 @@ namespace RetroTool
                 " inside=" + wa.Contains(form.Bounds));
             Form afterBottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
             Console.WriteLine("after_main=" + form.Bounds + " after_bottom=" + (afterBottom == null ? "null" : afterBottom.Bounds.ToString()));
-            Console.WriteLine("after_stacked=" + (afterBottom != null && afterBottom.Bounds.Top >= form.Bounds.Bottom));
+            Console.WriteLine("after_side_by_side=" + (afterBottom != null && afterBottom.Top <= form.Top + 2 &&
+                afterBottom.Left >= form.Right - 2));
             form.Location = new Point(wa.Right - 30, wa.Bottom - 30);
             Call(form, "SetNdsPortrait", "Off");
             Wait(500);

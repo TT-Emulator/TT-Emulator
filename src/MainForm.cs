@@ -4615,7 +4615,14 @@ internal sealed class MainForm : Form
 			ReflowNdsWindowAfterLayout(oldDual, oldSplit, oldPortrait, oldGap);
 			if (_ndsDualScreen)
 			{
-				AlignAndFitBottom();
+				if (_ndsPortrait)
+				{
+					ArrangeNdsPortraitDual();
+				}
+				else
+				{
+					AlignAndFitBottom();
+				}
 			}
 			Invalidate();
 			ShowTitleInfo("NDS 竖屏方向：" + (string.Equals(mode, "Off", StringComparison.Ordinal) ? "关闭" :
@@ -4829,7 +4836,14 @@ internal sealed class MainForm : Form
 						ReflowNdsWindowAfterLayout(oldNdsDual, oldNdsSplit, oldNdsPortrait, oldNdsGap);
 						if (_ndsDualScreen)
 						{
-							AlignAndFitBottom();
+							if (_ndsPortrait)
+							{
+								ArrangeNdsPortraitDual();
+							}
+							else
+							{
+								AlignAndFitBottom();
+							}
 						}
 					}
 					else if (!_windowFree && HasGame)
@@ -7261,6 +7275,55 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	private void ArrangeNdsPortraitDual()
+	{
+		if (!_ndsDualScreen || !_ndsPortrait || _bottomForm == null || _bottomForm.IsDisposed || !HasGame)
+		{
+			return;
+		}
+		/* 先按主窗口上屏的像素高度给下屏同样的竖屏尺寸；位置稍后改成左右平齐。 */
+		AlignBottomBelowMain();
+
+		Screen screen = Screen.FromRectangle(base.Bounds) ?? Screen.PrimaryScreen;
+		Rectangle wa = screen.WorkingArea;
+		int gap = Dpi.S(4);
+		int groupW = base.Width + gap + _bottomForm.Width;
+		int groupH = Math.Max(base.Height, _bottomForm.Height);
+		int x = base.Left;
+		int y = base.Top;
+
+		/* 只做一个整体平移，尽量保持原来的主窗口位置；不因竖屏而把主窗口缩小。 */
+		if (x + groupW > wa.Right) x = wa.Right - groupW;
+		if (x < wa.Left) x = wa.Left;
+		if (y + groupH > wa.Bottom) y = wa.Bottom - groupH;
+		if (y < wa.Top) y = wa.Top;
+
+		/* 工作区实在放不下时才整体等比缩小，优先保证两个窗口都在屏内。 */
+		double factor = Math.Min(1.0, Math.Min((double)wa.Width / Math.Max(1, groupW),
+			(double)wa.Height / Math.Max(1, groupH)));
+		if (factor < 0.999)
+		{
+			int newMainW = Math.Max(1, (int)Math.Round(base.Width * factor));
+			int newMainH = Math.Max(1, (int)Math.Round(base.Height * factor));
+			int chromeW = Math.Max(0, base.Width - base.ClientSize.Width);
+			int chromeH = Math.Max(0, base.Height - base.ClientSize.Height);
+			base.ClientSize = new Size(Math.Max(1, newMainW - chromeW), Math.Max(1, newMainH - chromeH));
+			int chromeBW = Math.Max(0, _bottomForm.Width - _bottomForm.ClientSize.Width);
+			int chromeBH = Math.Max(0, _bottomForm.Height - _bottomForm.ClientSize.Height);
+			_bottomForm.ClientSize = new Size(
+				Math.Max(1, (int)Math.Round(_bottomForm.Width * factor) - chromeBW),
+				Math.Max(1, (int)Math.Round(_bottomForm.Height * factor) - chromeBH));
+			groupW = base.Width + gap + _bottomForm.Width;
+			groupH = Math.Max(base.Height, _bottomForm.Height);
+			x = Math.Max(wa.Left, Math.Min(x, wa.Right - groupW));
+			y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - groupH));
+		}
+
+		base.Location = new Point(x, y);
+		_bottomForm.Location = new Point(base.Right + gap, y);
+		_ndsBottomBounds = _bottomForm.Bounds;
+	}
+
 	private void AutoFollowBottom()
 	{
 		/* 双窗口默认仍按上下对齐初始化，但用户拖动/缩放主窗口时不再自动带走下屏。
@@ -7348,8 +7411,11 @@ private void PressButton(int id, bool down)
 		if (!flag)
 		{
 			_bottomAutoAligned = true;
-			FitMainForDualStack();
-			AlignAndFitBottom();
+			if (!(_ndsDualScreen && _ndsPortrait))
+			{
+				FitMainForDualStack();
+				AlignAndFitBottom();
+			}
 		}
 		if (_ndsBottomFullscreen && IsBottomOnOtherScreen())
 		{
