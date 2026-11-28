@@ -77,9 +77,11 @@ namespace RetroTool
         private string _pspResolution = "480x272";
         private string _pspCpuCore = "JIT";
         private bool _pspAutoFrameSkip;
+        private bool _pspFastMemory = true;
         private ComboBox _pspResBox;
         private ComboBox _pspCpuBox;
         private CheckBox _pspAutoSkipBox;
+        private CheckBox _pspFastMemBox;
 
         private CheckBox _ndsBottomTopBox;
         private ComboBox _ndsLayoutBox;
@@ -281,6 +283,11 @@ namespace RetroTool
             get { return _pspAutoSkipBox != null ? _pspAutoSkipBox.Checked : _pspAutoFrameSkip; }
         }
 
+        public bool ResultPspFastMemory
+        {
+            get { return _pspFastMemBox != null ? _pspFastMemBox.Checked : _pspFastMemory; }
+        }
+
         /// <summary>选/清除背景图时立即触发（不用等“确定”）。</summary>
         public event EventHandler BackgroundChanged;
 
@@ -345,7 +352,8 @@ namespace RetroTool
             bool ndsBottomChromeless, bool ndsBottomFullscreen, bool threeDsDual,
             string threed, int threedFactor, bool motion3d, string micSource, string camImage, bool fullscreen, string backgroundImage,
             float motionSpeed, float motionReturn,
-            string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false)
+            string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false,
+            bool pspFastMemory = true)
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -382,6 +390,7 @@ namespace RetroTool
             _pspResolution = IsOneOf(pspResolution, PspResolutionValues) ? pspResolution : "480x272";
             _pspCpuCore = IsOneOf(pspCpuCore, PspCpuValues) ? pspCpuCore : "JIT";
             _pspAutoFrameSkip = pspAutoFrameSkip;
+            _pspFastMemory = pspFastMemory;
 
             Text = "系统设置";
             ClientSize = new Size(1160, 700);
@@ -1352,6 +1361,12 @@ namespace RetroTool
             _pspAutoSkipBox.SetBounds(12, 96, 650, 24);
             page.Controls.Add(_pspAutoSkipBox);
 
+            _pspFastMemBox = new CheckBox();
+            _pspFastMemBox.Text = "Fast Memory（默认开；战神/斯巴达之魂等游戏崩溃时关掉——已知兼容性问题）";
+            _pspFastMemBox.Checked = _pspFastMemory;
+            _pspFastMemBox.SetBounds(12, 126, 650, 24);
+            page.Controls.Add(_pspFastMemBox);
+
             Label lblNote = new Label();
             lblNote.Text =
                 "PSP 用 PPSSPP 核心（cores\\ppsspp_libretro.dll，需要显卡 OpenGL）。\r\n" +
@@ -1359,7 +1374,7 @@ namespace RetroTool
                 "改完请重载 ROM（文件 → 重载 ROM）生效。\r\n" +
                 "存档由核心写进 saves\\Native\\PSP\\<游戏>\\（memstick 结构），不是前端 .sav；\r\n" +
                 "即时存档每次约 40~80 MB，倒带已按机种能力禁用。";
-            lblNote.SetBounds(12, 140, 650, 110);
+            lblNote.SetBounds(12, 170, 650, 110);
             page.Controls.Add(lblNote);
 
             AddHelp(page, 420, 17,
@@ -1368,6 +1383,10 @@ namespace RetroTool
             AddHelp(page, 420, 57,
                 "CPU 核心：Dynarec（JIT）最快，默认；IR 解释器 / 解释器用于 JIT 出问题时排查，会明显变慢。\r\n" +
                 "改完重载 ROM 生效。");
+            AddHelp(page, 420, 127,
+                "Fast Memory：PPSSPP 的快速内存访问优化，默认开。\r\n" +
+                "已知《战神：斯巴达之魂》等游戏在开启时会崩溃/卡死，遇到就把这里关掉，再重载 ROM。\r\n" +
+                "关掉后模拟会略慢，但兼容性更好。");
         }
 
         private void BuildPlannedTab(TabPage page, PlatformDef def)

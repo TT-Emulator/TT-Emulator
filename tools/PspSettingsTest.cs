@@ -55,11 +55,12 @@ namespace RetroTool
                 SystemSettingsForm form = new SystemSettingsForm(ScaleMode.Fit, InactiveMode.None, 100, "", true,
                     "Auto", "Grayscale", true, true, "psp", "Top/Bottom", 0, "Touch", "DS", true, "Split", "",
                     true, "Cubic", false, false, false, false, false, false, "off", 100, true, "none", "", false, "",
-                    2.8f, 6.0f, "960x544", "IR JIT", true);
+                    2.8f, 6.0f, "960x544", "IR JIT", true, false);
                 form.CreateControl();
                 Check(form.ResultPspResolution == "960x544", "ResultPspResolution 回读 960x544（实际 " + form.ResultPspResolution + "）");
                 Check(form.ResultPspCpuCore == "IR JIT", "ResultPspCpuCore 回读 IR JIT（实际 " + form.ResultPspCpuCore + "）");
                 Check(form.ResultPspAutoFrameSkip, "ResultPspAutoFrameSkip 回读 true");
+                Check(!form.ResultPspFastMemory, "ResultPspFastMemory 回读 false（战神兼容开关）");
 
                 TabPage psp = null;
                 foreach (TabPage p in form.Tabs.TabPages)
@@ -104,6 +105,7 @@ namespace RetroTool
                 Check(def.ResultPspResolution == "480x272", "默认分辨率 480x272");
                 Check(def.ResultPspCpuCore == "JIT", "默认 CPU JIT");
                 Check(!def.ResultPspAutoFrameSkip, "默认不自动跳帧");
+                Check(def.ResultPspFastMemory, "默认 Fast Memory 开");
                 def.Dispose();
 
                 // 3) settings.txt 写入/读回
@@ -112,11 +114,13 @@ namespace RetroTool
                 SetField(mf, "_pspResolution", "1440x816");
                 SetField(mf, "_pspCpuCore", "Interpreter");
                 SetField(mf, "_pspAutoFrameSkip", true);
+                SetField(mf, "_pspFastMemory", false);
                 Call(mf, "SaveSettings", tmp);
                 string text = File.ReadAllText(tmp, Encoding.UTF8);
                 Check(text.Contains("pspres=1440x816"), "SaveSettings 写 pspres=1440x816");
                 Check(text.Contains("pspcpu=Interpreter"), "SaveSettings 写 pspcpu=Interpreter");
                 Check(text.Contains("pspfs=On"), "SaveSettings 写 pspfs=On");
+                Check(text.Contains("pspfastmem=Off"), "SaveSettings 写 pspfastmem=Off");
                 mf.Dispose();
 
                 MainForm mf2 = new MainForm(null, null, true, null, null, 0, true);
@@ -124,6 +128,7 @@ namespace RetroTool
                 Check((string)Field(mf2, "_pspResolution") == "1440x816", "LoadSettings 读回 pspres");
                 Check((string)Field(mf2, "_pspCpuCore") == "Interpreter", "LoadSettings 读回 pspcpu");
                 Check((bool)Field(mf2, "_pspAutoFrameSkip"), "LoadSettings 读回 pspfs");
+                Check(!(bool)Field(mf2, "_pspFastMemory"), "LoadSettings 读回 pspfastmem=Off");
                 mf2.Dispose();
                 try { File.Delete(tmp); } catch { }
             }

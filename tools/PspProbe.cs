@@ -37,6 +37,7 @@ namespace RetroTool
             bool pressSelect = false;
             bool pressStart = false;
             bool pressA = false;
+            bool fastMemOff = false;
             string saveState = null;
             for (int i = 2; i < args.Length; i++)
             {
@@ -48,6 +49,7 @@ namespace RetroTool
                 else if (args[i] == "--press-select") pressSelect = true;
                 else if (args[i] == "--press-start") pressStart = true;
                 else if (args[i] == "--press-a") pressA = true;
+                else if (args[i] == "--fastmem-off") fastMemOff = true;
                 else int.TryParse(args[i], out frames);
             }
 
@@ -67,6 +69,7 @@ namespace RetroTool
                 core.SetCoreOption("ppsspp_cropto16x9", "disabled");
                 core.SetCoreOption("ppsspp_frameskip", "disabled");
                 core.SetCoreOption("ppsspp_auto_frameskip", "disabled");
+                core.SetCoreOption("ppsspp_fast_memory", fastMemOff ? "disabled" : "enabled");
                 core.Init();
                 W("core=" + core.CoreName + " version=" + core.CoreVersion);
 

@@ -141,6 +141,7 @@ internal sealed class MainForm : Form
 	private string _pspResolution = "480x272";
 	private string _pspCpuCore = "JIT";
 	private bool _pspAutoFrameSkip;
+	private bool _pspFastMemory = true;
 
 	private ToolStripMenuItem _mi3dOff;
 
@@ -1528,6 +1529,8 @@ internal sealed class MainForm : Form
 			_core.SetCoreOption("ppsspp_cropto16x9", "disabled");
 			_core.SetCoreOption("ppsspp_frameskip", "disabled");
 			_core.SetCoreOption("ppsspp_auto_frameskip", _pspAutoFrameSkip ? "enabled" : "disabled");
+			/* 战神：斯巴达之魂等游戏在 Fast Memory 开启时会崩溃；给 PSP 页一个开关。 */
+			_core.SetCoreOption("ppsspp_fast_memory", _pspFastMemory ? "enabled" : "disabled");
 			_core.SetCoreOption("ppsspp_frame_duplication", "disabled");
 			_core.SetCoreOption("ppsspp_software_rendering", "disabled");
 			return;
@@ -2321,6 +2324,7 @@ internal sealed class MainForm : Form
 				stringBuilder.Append("pspres=").Append(_pspResolution).Append('\n');
 				stringBuilder.Append("pspcpu=").Append(_pspCpuCore).Append('\n');
 				stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
+				stringBuilder.Append("pspfastmem=").Append(_pspFastMemory ? "On" : "Off").Append('\n');
 				stringBuilder.Append("sgbborders=").Append(_sgbBorders ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
 				stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
@@ -4070,7 +4074,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip);
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory);
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -4157,12 +4161,15 @@ internal sealed class MainForm : Form
 				string resultPspRes = systemSettingsForm.ResultPspResolution;
 				string resultPspCpu = systemSettingsForm.ResultPspCpuCore;
 				bool resultPspAutoSkip = systemSettingsForm.ResultPspAutoFrameSkip;
+				bool resultPspFastMem = systemSettingsForm.ResultPspFastMemory;
 				pspChanged = !string.Equals(_pspResolution, resultPspRes, StringComparison.Ordinal)
 					|| !string.Equals(_pspCpuCore, resultPspCpu, StringComparison.Ordinal)
-					|| _pspAutoFrameSkip != resultPspAutoSkip;
+					|| _pspAutoFrameSkip != resultPspAutoSkip
+					|| _pspFastMemory != resultPspFastMem;
 				_pspResolution = resultPspRes;
 				_pspCpuCore = resultPspCpu;
 				_pspAutoFrameSkip = resultPspAutoSkip;
+				_pspFastMemory = resultPspFastMem;
 				if (_core != null)
 				{
 					if (_platform == RetroPlatform.ThreeDS)
@@ -5632,6 +5639,7 @@ private void PressButton(int id, bool down)
 		_pspResolution = "480x272";
 		_pspCpuCore = "JIT";
 		_pspAutoFrameSkip = false;
+		_pspFastMemory = true;
 		_micSource = "none";
 		_camImage = "";
 		_bottomAutoAligned = true;
@@ -5898,6 +5906,10 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "pspfs", StringComparison.OrdinalIgnoreCase))
 			{
 				_pspAutoFrameSkip = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "pspfastmem", StringComparison.OrdinalIgnoreCase))
+			{
+				_pspFastMemory = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
 			}
 		}
 	}
@@ -6301,6 +6313,7 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("pspres=").Append(string.IsNullOrEmpty(_pspResolution) ? "480x272" : _pspResolution).Append('\n');
 		stringBuilder.Append("pspcpu=").Append(string.IsNullOrEmpty(_pspCpuCore) ? "JIT" : _pspCpuCore).Append('\n');
 		stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
+		stringBuilder.Append("pspfastmem=").Append(_pspFastMemory ? "On" : "Off").Append('\n');
 		stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
 		stringBuilder.Append("lastRomDir=").Append((_lastRomDir == null) ? "" : _lastRomDir).Append('\n');
 		File.WriteAllText(path, stringBuilder.ToString(), Encoding.UTF8);
