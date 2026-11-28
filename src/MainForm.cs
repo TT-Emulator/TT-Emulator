@@ -790,6 +790,89 @@ internal sealed class MainForm : Form
 		return Platforms.IsGbFamily(_platform) ? 1.1111111111111112 : 1.5;
 	}
 
+	private static void NdsBaseSize(bool portrait, bool split, int gapPx, out int w, out int h)
+	{
+		int gap = gapPx > 0 ? gapPx : ScreenGeometry.NdsRealGapPx;
+		if (portrait)
+		{
+			w = split ? 384 + gap : 384;
+			h = 256;
+		}
+		else
+		{
+			w = 256;
+			h = split ? 384 + gap : 384;
+		}
+	}
+
+	/// <summary>
+	/// 切换 NDS 呈现方式（尤其横竖屏）时，按“每块屏幕的像素缩放保持一致”重排窗口：
+	/// 不跳到默认大窗口，保持旧窗口中心尽量不变，并把外框夹进当前显示器工作区。
+	/// </summary>
+	private void ReflowNdsWindowAfterLayout(bool oldDual, bool oldSplit, bool oldPortrait, int oldGap)
+	{
+		if (_platform != RetroPlatform.NDS || !HasGame || _fullscreen ||
+			base.WindowState == FormWindowState.Maximized || _windowFree)
+		{
+			return;
+		}
+		Rectangle oldBounds = Bounds;
+		int frame = Math.Max(0, _frameBorder);
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int oldContentW = Math.Max(1, ClientSize.Width - frame * 2);
+		int oldContentH = Math.Max(1, ClientSize.Height - menuH - frame);
+		int oldBaseW, oldBaseH, newBaseW, newBaseH;
+		if (oldDual)
+		{
+			oldBaseW = oldPortrait ? 192 : 256;
+			oldBaseH = oldPortrait ? 256 : 192;
+		}
+		else
+		{
+			NdsBaseSize(oldPortrait, oldSplit, oldGap, out oldBaseW, out oldBaseH);
+		}
+		if (_ndsDualScreen)
+		{
+			newBaseW = _ndsPortrait ? 192 : 256;
+			newBaseH = _ndsPortrait ? 256 : 192;
+		}
+		else
+		{
+			NdsBaseSize(_ndsPortrait, _ndsSplitView, _ndsScreenGap, out newBaseW, out newBaseH);
+		}
+		double scale = Math.Min((double)oldContentW / Math.Max(1, oldBaseW),
+			(double)oldContentH / Math.Max(1, oldBaseH));
+		if (scale <= 0.01 || double.IsNaN(scale) || double.IsInfinity(scale)) return;
+		int targetW = Math.Max(Dpi.S(160), (int)Math.Round(newBaseW * scale)) + frame * 2;
+		int targetH = Math.Max(Dpi.S(120), (int)Math.Round(newBaseH * scale)) + menuH + frame;
+		SetClientSizeKeepingOnScreen(targetW, targetH, oldBounds);
+	}
+
+	/// <summary>设置客户区，保持旧窗口中心，缩放/移动后都不超出所在显示器工作区。</summary>
+	private void SetClientSizeKeepingOnScreen(int clientW, int clientH, Rectangle anchor)
+	{
+		Screen screen = Screen.FromRectangle(anchor);
+		if (screen == null) screen = Screen.PrimaryScreen;
+		Rectangle wa = screen.WorkingArea;
+		int chromeW = Math.Max(0, Width - ClientSize.Width);
+		int chromeH = Math.Max(0, Height - ClientSize.Height);
+		int maxW = Math.Max(Dpi.S(200), wa.Width - chromeW);
+		int maxH = Math.Max(Dpi.S(150), wa.Height - chromeH);
+		double factor = Math.Min(1.0, Math.Min((double)maxW / Math.Max(1, clientW),
+			(double)maxH / Math.Max(1, clientH)));
+		clientW = Math.Max(1, (int)Math.Round(clientW * factor));
+		clientH = Math.Max(1, (int)Math.Round(clientH * factor));
+		ClientSize = new Size(clientW, clientH);
+
+		int outerW = Width;
+		int outerH = Height;
+		int x = anchor.Left + (anchor.Width - outerW) / 2;
+		int y = anchor.Top + (anchor.Height - outerH) / 2;
+		x = Math.Max(wa.Left, Math.Min(x, wa.Right - outerW));
+		y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - outerH));
+		Location = new Point(x, y);
+	}
+
 	private void ApplyDefaultWindowSize()
 	{
 		if (!_ndsFreeLayout)
@@ -4514,6 +4597,10 @@ internal sealed class MainForm : Form
 
 	private void SetNdsPortrait(string mode)
 	{
+		bool oldPortrait = _ndsPortrait;
+		bool oldSplit = _ndsSplitView;
+		bool oldDual = _ndsDualScreen;
+		int oldGap = _ndsScreenGap;
 		_ndsPortrait = !string.Equals(mode, "Off", StringComparison.Ordinal);
 		_ndsPortraitCw = !string.Equals(mode, "CCW", StringComparison.Ordinal);
 		UpdateNdsPortraitMenu();
@@ -4525,14 +4612,10 @@ internal sealed class MainForm : Form
 				_bottomForm.Portrait = _ndsPortrait;
 				_bottomForm.PortraitClockwise = _ndsPortraitCw;
 			}
+			ReflowNdsWindowAfterLayout(oldDual, oldSplit, oldPortrait, oldGap);
 			if (_ndsDualScreen)
 			{
-				FitMainForDualStack();
 				AlignAndFitBottom();
-			}
-			else if (!_windowFree)
-			{
-				ApplyDefaultWindowSize();
 			}
 			Invalidate();
 			ShowTitleInfo("NDS 竖屏方向：" + (string.Equals(mode, "Off", StringComparison.Ordinal) ? "关闭" :
@@ -4560,6 +4643,10 @@ internal sealed class MainForm : Form
 		bool flag2 = false;
 		bool flag3 = false;
 		bool ndsRenderChanged = false;
+		bool oldNdsPortrait = _ndsPortrait;
+		bool oldNdsSplit = _ndsSplitView;
+		bool oldNdsDual = _ndsDualScreen;
+		int oldNdsGap = _ndsScreenGap;
 		bool flag4 = false;
 		bool pspChanged = false;
 		bool coreChanged = false;
@@ -4737,18 +4824,21 @@ internal sealed class MainForm : Form
 				}
 				if (ndsRenderChanged)
 				{
-					if (!_windowFree && HasGame && !_ndsDualScreen)
+					if (_platform == RetroPlatform.NDS && HasGame)
+					{
+						ReflowNdsWindowAfterLayout(oldNdsDual, oldNdsSplit, oldNdsPortrait, oldNdsGap);
+						if (_ndsDualScreen)
+						{
+							AlignAndFitBottom();
+						}
+					}
+					else if (!_windowFree && HasGame)
 					{
 						ApplyDefaultWindowSize();
 					}
-					else if (_ndsDualScreen)
-					{
-						FitMainForDualStack();
-						AlignAndFitBottom();
-					}
 					Invalidate();
 				}
-				if (!flag7 && !_windowFree && HasGame)
+				if (!flag7 && !_windowFree && HasGame && !ndsRenderChanged)
 				{
 					ApplyDefaultWindowSize();
 				}
@@ -7092,6 +7182,14 @@ private void PressButton(int id, bool down)
 				}
 				_bottomForm.Location = new Point(_bottomForm.Left + num6, _bottomForm.Top + num7);
 			}
+			/* 自动对齐时下屏也不能超出主窗口所在显示器的工作区。 */
+			Rectangle wa = Screen.FromRectangle(rectangle).WorkingArea;
+			int dx = 0, dy = 0;
+			if (_bottomForm.Right > wa.Right) dx = wa.Right - _bottomForm.Right;
+			if (_bottomForm.Left + dx < wa.Left) dx = wa.Left - _bottomForm.Left;
+			if (_bottomForm.Bottom > wa.Bottom) dy = wa.Bottom - _bottomForm.Bottom;
+			if (_bottomForm.Top + dy < wa.Top) dy = wa.Top - _bottomForm.Top;
+			if (dx != 0 || dy != 0) _bottomForm.Location = new Point(_bottomForm.Left + dx, _bottomForm.Top + dy);
 		}
 		finally
 		{

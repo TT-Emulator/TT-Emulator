@@ -30,11 +30,20 @@ namespace RetroTool
             Shot(form, "nds-portrait-before.png");
             LibretroCore liveCore = (LibretroCore)typeof(MainForm).GetField("_core", Flags).GetValue(form);
             long framesBefore = liveCore.FrameCount;
+            Size oldClient = form.ClientSize;
+            Rectangle oldBounds = form.Bounds;
             Call(form, "SetNdsPortrait", "CW");
             Wait(700);
+            Rectangle wa = Screen.FromRectangle(form.Bounds).WorkingArea;
             Console.WriteLine("menu_portrait=" + Get<bool>(form, "_ndsPortrait") + " cw=" + Get<bool>(form, "_ndsPortraitCw") +
                 " frames_delta=" + (liveCore.FrameCount - framesBefore) + " same_core=" +
-                ReferenceEquals(liveCore, typeof(MainForm).GetField("_core", Flags).GetValue(form)));
+                ReferenceEquals(liveCore, typeof(MainForm).GetField("_core", Flags).GetValue(form)) +
+                " old=" + oldClient.Width + "x" + oldClient.Height + " new=" + form.ClientSize.Width + "x" + form.ClientSize.Height +
+                " inside=" + wa.Contains(form.Bounds));
+            form.Location = new Point(wa.Right - 30, wa.Bottom - 30);
+            Call(form, "SetNdsPortrait", "Off");
+            Wait(500);
+            Console.WriteLine("clamp_inside=" + wa.Contains(form.Bounds) + " bounds=" + form.Bounds);
 
             try
             {
@@ -76,6 +85,9 @@ namespace RetroTool
             Form bottom = (Form)typeof(MainForm).GetField("_bottomForm", Flags).GetValue(form);
             if (bottom != null && !bottom.IsDisposed)
             {
+                Rectangle bwa = Screen.FromRectangle(bottom.Bounds).WorkingArea;
+                Console.WriteLine("free_main_inside=" + Screen.FromRectangle(form.Bounds).WorkingArea.Contains(form.Bounds) +
+                    " free_bottom_inside=" + bwa.Contains(bottom.Bounds));
                 using (Bitmap bmp = new Bitmap(bottom.ClientSize.Width, bottom.ClientSize.Height))
                 {
                     bottom.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));

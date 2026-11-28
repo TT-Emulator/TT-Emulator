@@ -200,6 +200,14 @@ git config --global --unset https.proxy
 - **2026-11-28 第二十三轮：PS1 震动 / 双摇杆键位 / 1P-2P 手柄分配 / 倒带**：
 - **2026-11-28 第二十四轮：NDS 竖屏（双方向）与即时画面切换**：
 - **2026-11-28 第二十五轮：系统设置打开慢（5 秒）修复**：
+- **2026-11-28 第二十六轮：NDS 横竖屏切换保持尺寸/位置**：
+  - 切换竖屏/呈现方式不再调 `ApplyDefaultWindowSize`（会跳到默认大窗口），改为 `ReflowNdsWindowAfterLayout`：
+    按旧窗口“每块屏幕的像素缩放”计算新布局的目标客户区，保持旧窗口中心；
+  - 目标外框按当前显示器工作区缩放/夹紧，窗口不会超出屏幕；
+  - 双窗口/自由布局的下屏窗口也对齐后夹进工作区；
+  - 实测 304×585 横屏分离式 → 554×325 竖屏分离式，面积基本一致；窗口移到屏幕右下角后再切回仍 `inside=True`；
+    自由布局主/下屏均 `inside=True`；同核心继续跑 44 帧/0.7 秒；
+  - 工具：`tools\NdsPortraitTest.exe <nds> <core>` 会打印 `old/new/inside/clamp_inside/free_*_inside`。
   - 根因：`SystemSettingsForm.BuildPlatformTabs` 每个机种页都调 `CoreRegistry.ScanCores`，
     每次重新枚举 `cores\*.dll`，并对每个 DLL 做 `PeekSystemInfo + Identify`（后者又 LoadLibrary 一次）；
     本机 11 个机种页 × 约 420ms = 4.2 秒，构造函数实测 4.4 秒；
