@@ -22,7 +22,8 @@ FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联�
   `cores\ppsspp_libretro.dll`（PSP，需要 `system\PPSSPP\` 资源；缺了会提示 Core system files missing）、
   `cores\mesen_libretro.dll`（FC/NES 主核心，FDS 也用它；备用 `fceumm_libretro.dll`）、
   `cores\snes9x_libretro.dll`（SFC/SNES）、`cores\genesis_plus_gx_libretro.dll`（MD/Genesis）、
-  `cores\mednafen_pce_libretro.dll`（PCE HuCard + CD-ROM²）、`cores\pcsx_rearmed_libretro.dll`（PS1）
+  `cores\mednafen_pce_libretro.dll`（PCE HuCard + CD-ROM²）、`cores\pcsx_rearmed_libretro.dll`（PS1 主核心）、
+  `cores\swanstation_libretro.dll` / `cores\mednafen_psx_libretro.dll`（PS1 备用）
 - FDS 磁碟机：把 BIOS 放到 `system\disksys.rom`（8 KB），设置 → FC/NES 页有“添加 BIOS…”；
   普通 `.nes` 不需要。
 - PCE CD：把 `syscard3.pce`（256 KB）放到 `system\`，设置 → PCE/CD 页有“添加 BIOS…”；
@@ -210,6 +211,7 @@ FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联�
 - 逐帧模式每一帧是一份**独立输入**：按 F4 执行后组合清空。要让角色连续移动，请用普通速度游玩，或在每一帧重新写入同一个键；逐帧模式不会自动把上一帧的按键延续到下一帧。
 - 逐帧模式下，按住方向再按 `F4` 会只让这一帧带上该键；按 F4 前点一下再松开，这一下也会写入本帧。
 - `Shift+Backspace` 后退一帧；`Backspace` 按住连续倒带，最多 60 秒，逐帧精确。
+- **PS1 暂不支持倒带**：PS1 状态约数 MB，每 2 秒序列化一次会掉到 40~50fps；为保证 60fps 先关闭。
 - 倒带是“最近检查点 + 输入重放”，所以能精确回到之前某一帧；手动读档或换 ROM 后历史清零。
 - 倒带和逐帧都静音；`Tab` 快进仍然是“按住临时加速”，松手回到当前常驻速度。
 - `系统设置 → 变速时声音` 默认“静音”；改成“变调跟随速度”后，慢放会降调、快放会升调。

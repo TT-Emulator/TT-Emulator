@@ -88,6 +88,28 @@
       "license": "GPL-2.0",
       "sha256": "8A444BB3BF4168C747AD1B1AADE1C92C47233DF610B3EEA3D6C4C10CB47D2CA7",
       "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx_rearmed_libretro.dll.zip"
+    },
+    {
+      "id": "swanstation",
+      "name": "SwanStation",
+      "file": "swanstation_libretro.dll",
+      "platforms": ["ps"],
+      "priority": 20,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-3.0",
+      "sha256": "4901259FA5989214E93E553E53548AE79875FB370D4EAFEB4AE9EFCC298B533C",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/swanstation_libretro.dll.zip"
+    },
+    {
+      "id": "mednafen_psx",
+      "name": "Beetle PSX",
+      "file": "mednafen_psx_libretro.dll",
+      "platforms": ["ps"],
+      "priority": 30,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "E7AF6624CB4DD57CC8A7CD15E03F0C862501B6C49D792D1E316A6C6398969FD1",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_psx_libretro.dll.zip"
     }
   ]
 }

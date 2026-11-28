@@ -374,6 +374,8 @@ namespace RetroTool
 
         public bool UseAudio = true;
         public volatile bool MuteAudio;
+        /// <summary>PS1 核心只走软件渲染；拒绝 SET_HW_RENDER，避免 SwanStation 建 GL 后黑屏。</summary>
+        public bool AllowHwRender = true;
 
         private Bitmap _frame;
         private byte[] _tmp;
@@ -1518,7 +1520,7 @@ namespace RetroTool
                     BindDiskControl(Marshal.PtrToStructure<DiskControlCallback>(data));
                     return true;
                 case 14: // SET_HW_RENDER：核心要硬件渲染（Citra/Azahar/Panda3DS/PPSSPP）
-                    if (data == IntPtr.Zero) return false;
+                    if (data == IntPtr.Zero || !AllowHwRender) return false;
                     _hwRequested = true;
                     _hwContextType = Marshal.ReadInt32(data, 0);
                     /* 约定：context_reset 由“核心”填（前端在上下文就绪后调用）；

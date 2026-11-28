@@ -133,11 +133,14 @@
 >   MDX 是 Daemon Tools 容器，本机这份是 **Saturn**《月下夜想曲》，不是 PS1；
 >   MDX 实测剥离 64B 头 + ISO PVD 截断，输出 421,955,584 B，SHA-256 与手工剥离版一致；
 >   PS1 仍缺一份真正的 PS1 镜像（Beetle PSX 核心/BIOS 已准备）。
-> - **2026-11-28 第十八轮：PS1 接入（第一版）**：
->   平台判定 `.cue/.ccd/.img/.iso` 按数据轨 `PLAYSTATION` 标识识别；PCSX-ReARMed 主核心；
+> - **2026-11-28 第十八轮：PS1 接入（第一版，已修性能）**：
+>   平台判定 `.cue/.ccd/.img/.iso` 按数据轨 `PLAYSTATION` 标识识别；PCSX-ReARMed 主核心，
+>   Beetle PSX / HW / SwanStation 均作为可接核心；
 >   `scph5500/5501/5502` BIOS / 设置页 / 1P-2P（○×△□/L1/R1）已接；
 >   `TestRoms\PS\Castlevania-SOTN-CHS.cue` 已过 BIOS→SCEI→中文标题，2P 输入 PASS；
->   **性能仍只有 40~50fps、音频 underrun**，还没达到验收；详见 [3.7-PS.md](handover/3.7-PS.md)。
+>   **根因是 PS1 每 12 帧做一次倒带快照（~100ms），不是核心慢**；PS1 关闭倒带后
+>   PCSX/Beetle/HW/Swan 四核心均 **59.8~60.0fps、0 长帧**。Swan 必须强制软件渲染，
+>   否则 D3D11 初始化失败会黑屏。详见 [3.7-PS.md](handover/3.7-PS.md)。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

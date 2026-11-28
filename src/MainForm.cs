@@ -1567,6 +1567,19 @@ internal sealed class MainForm : Form
 		if (_platform == RetroPlatform.PS)
 		{
 			/* PCSX-ReARMed 用核心默认；强行开 frameskip/线程渲染反而会掉到 40fps。 */
+			if (_activeCorePath != null &&
+				Path.GetFileName(_activeCorePath).IndexOf("swanstation", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				/* SwanStation 的 BIOS 选项是文件名；GPU 必须软件渲染，否则 D3D11 黑屏。 */
+				_core.SetCoreOption("swanstation_BIOS_PathNTSCJ", "scph5500.bin");
+				_core.SetCoreOption("swanstation_BIOS_PathNTSCU", "scph5501.bin");
+				_core.SetCoreOption("swanstation_BIOS_PathPAL", "scph5502.bin");
+				_core.SetCoreOption("swanstation_GPU_Renderer", "Software");
+				_core.SetCoreOption("swanstation_GPU_UseThread", "Disabled");
+				_core.SetCoreOption("swanstation_BIOS_PatchFastBoot", "Enabled");
+				_core.SetCoreOption("swanstation_Console_Region", "NTSC-J");
+				_core.SetCoreOption("swanstation_CDROM_RegionCheck", "Disabled");
+			}
 			return;
 		}
 		if (_platform == RetroPlatform.FC)
@@ -2143,8 +2156,21 @@ internal sealed class MainForm : Form
 			}
 			else if (platform == RetroPlatform.PS)
 			{
-				/* Beetle PSX 的 scph5500/5501/5502.bin 从 system\\ 根目录找。 */
-				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
+				/* Beetle PSX / SwanStation 的 BIOS 从 system\\ 根目录找。 */
+				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system") + Path.DirectorySeparatorChar;
+				libretroCore.AllowHwRender = false;
+			}
+			if (platform == RetroPlatform.PS && text.IndexOf("swanstation", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				/* SwanStation 的 BIOS/GPU 选项在 Init 时读取；软件渲染避免 D3D11 黑屏。 */
+				libretroCore.SetCoreOption("swanstation_BIOS_PathNTSCJ", "scph5500.bin");
+				libretroCore.SetCoreOption("swanstation_BIOS_PathNTSCU", "scph5501.bin");
+				libretroCore.SetCoreOption("swanstation_BIOS_PathPAL", "scph5502.bin");
+				libretroCore.SetCoreOption("swanstation_GPU_Renderer", "Software");
+				libretroCore.SetCoreOption("swanstation_GPU_UseThread", "Disabled");
+				libretroCore.SetCoreOption("swanstation_BIOS_PatchFastBoot", "Enabled");
+				libretroCore.SetCoreOption("swanstation_Console_Region", "NTSC-J");
+				libretroCore.SetCoreOption("swanstation_CDROM_RegionCheck", "Disabled");
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;

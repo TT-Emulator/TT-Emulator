@@ -106,8 +106,8 @@ namespace RetroTool
             });
             Add(new CoreEntry
             {
-                PlatformId = "ps", DisplayName = "PCSX-ReARMed", Integrated = true,
-                CoreFiles = new[] { "pcsx_rearmed_libretro", "mednafen_psx_libretro", "mednafen_psx_hw_libretro" },
+                PlatformId = "ps", DisplayName = "PCSX-ReARMed / Beetle / SwanStation", Integrated = true,
+                CoreFiles = new[] { "pcsx_rearmed_libretro", "mednafen_psx_libretro", "mednafen_psx_hw_libretro", "swanstation_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "scph5500", FileName = "scph5500.bin", Label = "PS1 BIOS（日版）", Size = 524288, Kind = 1 },
@@ -199,7 +199,7 @@ namespace RetroTool
             else if (key.Contains("mednafen") && key.Contains("pce")) id = "pce";
             else if (key.Contains("mednafen") && (key.Contains("wswan") || key.Contains("wonderswan"))) id = "ws";
             else if (key.Contains("yabause") || key.Contains("kronos")) id = "ss";
-            else if (key.Contains("pcsx") || key.Contains("beetle psx") || key.Contains("duckstation")) id = "ps";
+            else if (key.Contains("pcsx") || key.Contains("beetle psx") || key.Contains("duckstation") || key.Contains("swanstation")) id = "ps";
             else if (key.Contains("ppsspp")) id = "psp";
             else if (key.Contains("vita")) id = "psv";
             else if (key.Contains("neocd") || key.Contains("neogeo")) id = "neogeo";
