@@ -40,6 +40,26 @@ git config --global --unset https.proxy
 
 - 2026-11-28 验证：`git fetch` 成功（拉到 `ttver1-20261128`、`v0.1-test` 标签），`git push` 返回 `Everything up-to-date`，本地/远端均为 `5c6a655`。
 
+## GitHub 仓库约定（2026-11-28 建立，2026-11-29 补记）
+
+- 仓库：`https://github.com/TT-Emulator/TT-Emulator`（公开，默认 `master`）；**发布副本** `C:\Users\wxj85\Desktop\TT-Emulator-Repo`。
+  工作目录 `RetroTool` 本身不是 git 仓库 —— 改完要拷进副本再提交（`.gitignore` 排掉 `cores/ system/ saves/ config/ notes/`
+  `*.exe *.dll` 和 `TestRoms/*`，只留 `TestRoms/README.md` 与 `manifest.tsv`）。
+- **反馈入口已就位，同步 README 时不要删「## 反馈与测试」这一节**：
+  - `README.md` 的「## 反馈与测试」段写明有效反馈必需的 5 项（版本/机种+核心/游戏名/现象+复现/日志行）；
+  - `.github/ISSUE_TEMPLATE/bug_report.yml`：Bug 表单（版本、机种下拉、核心、游戏、现象+复现、日志、系统环境），
+    开头写明**不要上传 ROM/BIOS/存档/3DS sysdata**；
+  - `.github/ISSUE_TEMPLATE/config.yml`：把非 bug 引导到 Discussions 和 README「当前限制」；
+  - 仓库已开 Discussions（默认 6 个分类：Announcements/General/Ideas/Polls/Q&A/Show and tell）；
+  - 两个 Release（`v0.1-test`、`ttver1-20261128`）正文末尾各有「## 反馈」块（PATCH 正文不影响资产下载计数）。
+- 建立提交 `8407517`（2026-11-28 23:5x，只加不删）；截至 2026-11-29 00:1x 远端 `master` = `4a18f72`。
+- **判读坑**：GraphQL 的 `repository.issueTemplates` **只列 `.md` 模板**，YAML 表单在这里返回空数组是正常的
+  （`flutter/flutter`、`home-assistant/core` 同样为空），不要据此认为模板无效；验证要用 REST 取文件 + 按 Issue Forms 规则检查。
+- **看下载/访客数据**：Release 资产的 `download_count` 公开可查；clone/view 只有 owner 能查 `/traffic/*`
+  （窗口仅 14 天，clone 计数**含 `git fetch`**、按 IP 去重 —— 走 Clash 代理时自己的操作也会抬高“唯一数”，
+  不能当外部用户数）。本机 token 存在 Windows 凭据管理器（`cmdkey /list` 里 `git:https://github.com`，用户 `TT-Emulator`），
+  可用 `git credential fill` 取 `gho_…` 调 API；`gh` CLI **未安装**、`%APPDATA%\GitHub CLI\hosts.yml` 无 token。
+
 ## 真游戏测试 ROM 库（2026-11-28 建立）
 
 - 路径：项目根目录 **`TestRoms\`**；按平台分子目录：`FC\ SFC\ MD\ NDS\ 3DS\ PSP\ PSP\Homebrew\ GBA\`。
