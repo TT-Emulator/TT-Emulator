@@ -7,6 +7,18 @@
 已用《山脊赛车 2》进比赛、《战神：斯巴达之魂》进开场战斗，均实机跑出 59.9fps）。
 FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 GBA 可用。
 
+## 项目目录（2026-11-28 整理）
+
+- `RetroTool.exe`：当前版本；源码在 `src\`
+- `tools\bin\`：所有测试工具 `.exe`；`tools\launchers\`：联机启动 `.bat`
+- `screenshots\`：截图；`screenshots\legacy\` 是整理前根目录截图，`screenshots\_scratch\` 是原 `_scratch`
+- `assets\icons\`：程序图标和各机种图标；`assets\sounds\`：提示音素材
+- `notes\reports\`：测试报告/日志
+- `历史版本\`：旧 `RetroTool` 按 `v0.8-日期-时间` 归档，每个目录有 `版本信息.txt`
+- `TestRoms\`、`cores\`、`system\`、`saves\`、`config\` 保持原位
+- 根目录 `_scratch` 是指向 `screenshots\_scratch` 的 junction，旧文档里的 `_scratch\...` 仍可用
+- 整理清单：`notes\organize-history-20261128.tsv`、`notes\organize-moved-files-20261128.tsv`
+
 ## 运行要求
 
 - Windows 10 / 11 64 位
@@ -362,7 +374,7 @@ note=金钱
 
 ## 延迟探针（内录）
 
-`LatencyProbe.exe` 用 WASAPI 内录默认输出设备：播放一声“咔”，录下系统混音，画出波形并标出播放时刻和检测到的起点。
+`tools\bin\LatencyProbe.exe` 用 WASAPI 内录默认输出设备：播放一声“咔”，录下系统混音，画出波形并标出播放时刻和检测到的起点。
 
 - 需要同目录的 `NAudio.dll`。
 - 它测的是**软件链路**（应用缓冲 + Windows 音频引擎），**不包含**电视/音箱的处理。
@@ -377,7 +389,7 @@ note=金钱
 
 ## 音频延迟测试
 
-运行 `LatencyTest.exe`：
+运行 `tools\bin\LatencyTest.exe`：
 
 - 按 `空格`：画面闪白 + 播放 1kHz 短音。
 - 听“声音”比“闪光”晚多少，就是这套音频路径（含 66ms 缓冲）的延迟。

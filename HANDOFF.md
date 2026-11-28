@@ -1,4 +1,4 @@
-# RetroTool 交接文档（索引）
+﻿# RetroTool 交接文档（索引）
 
 > **项目状态：PSP 真实游戏已验收（2026-11-28 14:30）**
 > 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS/FC/SFC/MD 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
@@ -75,7 +75,7 @@
 >   一键验收 `tools\PspAcceptance.ps1` → **20/20 PASS**（含山脊赛车 2 与战神），报告 `_scratch\psp-acceptance-last.txt`；
 > - **2026-11-28 第五轮（等《战神：斯巴达之魂》下载时的准备）**：
 >   设置 → PSP 新增 **Fast Memory 兼容开关**（`pspfastmem=On/Off`，默认开；战神在该项开启时会崩溃，需关掉并重载）；
->   `PspSettingsTest` 升到 **24/24 PASS**；新增 `tools\PspSoakTest.exe`（`--secs`/`--keys`/`--qte`/`--shot-dir` 逐秒 fps/长帧/截图）；
+>   `PspSettingsTest` 升到 **24/24 PASS**；新增 `tools\bin\PspSoakTest.exe`（`--secs`/`--keys`/`--qte`/`--shot-dir` 逐秒 fps/长帧/截图）；
 >   记录战神已知问题：Fast Memory 崩溃、QTE 后阴影黑块（PPSSPP #19501）、D3D11 渲染器黑方块（#20110，我们用 OpenGL）、
 >   逻辑 30fps/输出 60Hz、核心带 ffmpeg+atrac3（过场解码可用）。拿到 ISO 后先关 Fast Memory 跑 `PspSoakTest`。
 > - **2026-11-28 第六轮：战神：斯巴达之魂实机验收（`nrp-gowgosa.iso`，1,709,441,024 B）**：
@@ -153,6 +153,13 @@
 >   选择写入 `settings.txt` 的 `core.<机种>=...`，`ResolveCorePath` 优先用它；左侧栏“添加核心”已移除。
 >   PS 页增加 128KB 记忆卡管理（新建/导入/清空），默认 `saves\MemoryCards\PS\ps-card1.mcd`；
 >   Beetle/Swan 直接读写，PCSX 在每游戏 `.sav` 与这张卡之间启动前/关闭后同步（实测 SHA 一致）。
+- **2026-11-28 第二十一轮：项目目录整理**：
+  测试工具全部移到 `tools\bin\`（`tools\bin` 内用 junction 指回 `cores`/`system`/`saves`/`config`/`assets`/`TestRoms`/`notes`，保证 BaseDirectory 仍能工作）；
+  根目录截图移到 `screenshots\legacy\`，原 `_scratch` 移到 `screenshots\_scratch` 并在根目录留 junction；
+  图标移到 `assets\icons\`（`app.ico` + 机种图的目录），提示音移到 `assets\sounds\`，报告移到 `notes\reports\`；
+  旧 `RetroTool`/崩溃副本 74 个按 `历史版本\v0.8-日期-时间` 归档，每个目录有 `版本信息.txt`；
+  清单 `notes\organize-history-20261128.tsv`、`notes\organize-moved-files-20261128.tsv`；
+  测试工具现在用 `.\tools\bin\PspSoakTest.exe` 这类路径，根目录只保留 `RetroTool.exe`、构建文件、文档和资产目录。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
@@ -230,7 +237,7 @@
 >     `fps≥59.5、maxFrame≤20ms、slow+=0` 才算“不卡”；
 > - **GitHub 发布**：https://github.com/TT-Emulator/TT-Emulator/releases/tag/ttver1-20261128
 > - 一键验收：`tools\NdsAcceptance.ps1`（互斥等待 + 180s 双探针 + P1/P2 分位 + 比赛截图，输出 PASS/FAIL）
-> - 探针：`tools\NdsLinkProbe.exe`（两进程、脚本化按键/触摸、逐秒 netpacket 收发统计）；
+> - 探针：`tools\Ndstools\bin\LinkProbe.exe`（两进程、脚本化按键/触摸、逐秒 netpacket 收发统计）；
 >   证据截图 `_scratch\nds-link-evidence-20261128\`（probe-lobby/p1p2、probe-race/p1p2、ui-lobby/p1p2、ui-race/p1p2、ui-run.log）；
 >   RetroTool 真实双窗口：ui3 大厅 2/8（P1 发 14,214 包 / 854 KB、`drop=0 err=0`）；
 >   **ui4 进比赛（Desert Hills，0:29 计时）**；脚本 `_scratch\nds-link-ui-test-v3.ps1`；
@@ -320,21 +327,21 @@
 | 爆音（通用） | ✅ | 设备常开 + 信号触发淡入 + 5ms 阶跃平滑；打开后 300ms 峰值 0 |
 | BIOS 校验/安装工具 | ✅ | `tools\check-bios.ps1` |
 | **GB 机型 / DMG 调色板** | ✅ | 设置→系统设置→“GB/C”选项卡；54 预设 + SGB 边框；`settings.txt` 的 `gbmodel/gbpal/sgbborders`；证据 [3.2 §3.2](handover/3.2-其他机种.md) |
-| **设置改版：总设置 + 机种选项卡** | ✅ | 18 个页签（总设置 + 17 机种）；运行 ROM 只放开当前机种，未载入全可调；`SettingsTabsTest.exe` 38 项全过；见 [1-前端 §4.4](handover/1-前端与框架.md) |
+| **设置改版：总设置 + 机种选项卡** | ✅ | 18 个页签（总设置 + 17 机种）；运行 ROM 只放开当前机种，未载入全可调；`tools\bin\SettingsTabsTest.exe` 38 项全过；见 [1-前端 §4.4](handover/1-前端与框架.md) |
 | **长测（存档/倒带/MBC）** | ✅ | GB/GBC/GBA 各 113/113；MBC 10 种矩阵；宝可梦银 RTC 三轮 +10s/轮；[3.2 §3.3](handover/3.2-其他机种.md) |
 | **NDS 接入（melonDS）** | ✅ | `.nds` 识别、双屏 256×384、默认直接进游戏、触摸（点画面进过场）、即时存档 6,526,677 B；倒带禁用；[3.3-NDS](handover/3.3-NDS.md) |
 | **NDS 分离式窗口 + 窗口解锁** | ✅ | 双屏按真机间距分开画 + 转轴（24/256）；`windowfree=On` 后拖画面移动、自由缩放、不再自动调整；`WM_NCHITTEST` 实测 Off→1 / On→2 |
 | **NDS Slot-2 GBA 联动** | ✅ | 苍月+晓月：核心日志 `GBA game code: A2CJ`、`GBA ROM CRC32: BF6AB339`、`.srm` 在 NDS 存档目录；游戏内奖励待玩到商店确认 |
 | **NDS 电池存档修复** | ✅ | 根因：`StringToHGlobalAnsi` 把中文存档路径按 GBK 传给 melonDS，fopen 静默失败；改 UTF-8 后中文目录实测写出 `.sav` 8192 B（修复前 0 B）；关窗时补跑 3.2 秒帧，急关也不丢最后一次写入；见 [NDS存档与Slot2](handover/NDS存档与Slot2-20261126-handoff.md) |
-| **3DS 双屏 + 3D 显示** | ✅（已用马车7汉化版验收） | 自由布局=双窗口对 3DS 同样生效（上屏 400×240 / 下屏 320×240 居中，共用 `ScreenGeometry`）；视图菜单新增 **3D 显示（3DS）**：关/红蓝/左右并排/交错/反向交错 + 强度 100%/60%，写 `threed`/`threedfactor` → 核心 `citra_render_3d`/`citra_factor_3d`（重载生效）；`ScreenGeometryTest.exe` 18 项全过 |
-| **NDS 自由布局 = 双窗口** | ✅ | 设置 → NDS → 屏幕呈现 → **自由布局**（不再是单独复选框）：上屏主窗口、下屏独立顶层窗口，**按画面区同尺寸/水平对齐/贴上屏正下方**（上屏 4:3 无黑边）；视图菜单**下屏无边框**（`ndsbottomchromeless`，Ctrl+拖动移动）/ **下屏全屏**（仅副屏）；鼠标点下屏=触摸；`NdsDualTest.exe` 32 项全过、`NdsInputTest.exe` 13 项全过（变形触摸/焦点按键/失焦音量）；截图 `_scratch\\nds-dual-main.png`、`nds-dual-bottom.png` |
+| **3DS 双屏 + 3D 显示** | ✅（已用马车7汉化版验收） | 自由布局=双窗口对 3DS 同样生效（上屏 400×240 / 下屏 320×240 居中，共用 `ScreenGeometry`）；视图菜单新增 **3D 显示（3DS）**：关/红蓝/左右并排/交错/反向交错 + 强度 100%/60%，写 `threed`/`threedfactor` → 核心 `citra_render_3d`/`citra_factor_3d`（重载生效）；`tools\bin\ScreenGeometryTest.exe` 18 项全过 |
+| **NDS 自由布局 = 双窗口** | ✅ | 设置 → NDS → 屏幕呈现 → **自由布局**（不再是单独复选框）：上屏主窗口、下屏独立顶层窗口，**按画面区同尺寸/水平对齐/贴上屏正下方**（上屏 4:3 无黑边）；视图菜单**下屏无边框**（`ndsbottomchromeless`，Ctrl+拖动移动）/ **下屏全屏**（仅副屏）；鼠标点下屏=触摸；`tools\bin\NdsDualTest.exe` 32 项全过、`tools\bin\NdsInputTest.exe` 13 项全过（变形触摸/焦点按键/失焦音量）；截图 `_scratch\\nds-dual-main.png`、`nds-dual-bottom.png` |
 | **NDS 画面自由布局** | ✅ | 设置 → NDS → 屏幕呈现 → 自由布局：两屏各自拖动/拖右下角缩放（解锁比例）、点一下下屏仍是触摸、拖动结束写 `ndsview=Free` + `ndsfreetop/ndsfreebottom`；`NdsLayoutTest.exe` 8 项全过；截图 `_scratch\\nds-free-layout.png` |
 | **NDS 排帧/卡顿修复** | ✅ | 核心 59.8 fps 没变，但修前窗口只重绘 47 帧/秒、每秒 8~14 次 31ms 帧间隔；改成 `FrameDone` 每帧 `PostMessage` 重绘 + `FrameClock` 高精度定时器排帧后：重绘 59.8 fps、最长间隔 17.3ms、0 次 >25ms；GBA/GB 同样受益；证据 `_scratch\\nds-pacing-20261126.txt` |
 | **音频启动欠载 + NDS 插值** | ✅/待听感 | 排帧让启动补零 40→80ms（GBA 964 / NDS 2612）；预填盖满缓冲链后 GBA=0、NDS 只剩静音段 1962（`clicks=0`）；98.5 秒核心 PCM（含片头 19–75s）回放层 `clicks/dropped=0`，有声段仅 1 处正常切换断流；默认 `Cubic`+`16-bit`，设置里可改 None/Cosine/Cubic；**是否压住“毛”要用户耳朵定**，见 [handoff](handover/NDS音频毛爆-20261126-handoff.md) |
-| **NDS 载入时问 Slot-2** | ✅ | 弹窗 [选择…/不插卡/插卡并启动/以后不再询问/取消]；`settings.ndsgbaask` 默认 On，可在 NDS 页改回；`Slot2PromptProbe.exe` 实测 PROMPT=ok / CLICKED=插卡并启动 |
+| **NDS 载入时问 Slot-2** | ✅ | 弹窗 [选择…/不插卡/插卡并启动/以后不再询问/取消]；`settings.ndsgbaask` 默认 On，可在 NDS 页改回；`tools\bin\Slot2PromptProbe.exe` 实测 PROMPT=ok / CLICKED=插卡并启动 |
 | **即时存档的 Slot-2 校验** | ✅ | 状态格式升 v4，每槽位记当时的 GBA 卡；配置不一致拒绝读档并给出改回来的步骤（原来直接崩） |
 | **GB 5 分钟浸泡** | ✅ | 工作集 53~66 MB 稳定、句柄 425~433、干净退出、`.sav` 8192 B；`_scratch\gb-soak\gb5min.csv` |
-| **修“空窗口打开 ROM 直接消失”** | ✅ | 根因：没载入游戏时 `SaveSram → GetSaveRamSize → retro_get_memory_size` 在 mGBA 里空指针（0xC0000005，WER 报 mgba_libretro.dll）；已加 `_loaded` / `HasGame` 守卫；5 条加载路径全过（`CrossCoreTest.exe`） |
+| **修“空窗口打开 ROM 直接消失”** | ✅ | 根因：没载入游戏时 `SaveSram → GetSaveRamSize → retro_get_memory_size` 在 mGBA 里空指针（0xC0000005，WER 报 mgba_libretro.dll）；已加 `_loaded` / `HasGame` 守卫；5 条加载路径全过（`tools\bin\CrossCoreTest.exe`） |
 | **修 GBA/GB 爆音** | ✅ | ① GB 的 5ms 平滑被套到 GBA（2.5s 227 次 ramp）→ 按平台门控 + 原生采样率 32768；② GB 自己整局都在平滑（20s 1232 次 ramp/36 次淡入）→ 收紧到“开局 4 秒 + 真静音≥20ms”；修后 GBA `ramps=0`、GB `ramps=1`（Pokemon Silver 4）、录音单样本尖峰 0；[1-前端 §4.0.1](handover/1-前端与框架.md) |
 | 联机 | ⏸ 暂停 | §3.14：`XFER_X2=0` 后街霸能到 “Please wait”，1613 拍仍断 |
 
@@ -350,7 +357,7 @@
 | 前端备份 | `C:\dev\_backup-nds-pacing-20261126_2152\`（**排帧修复后**：exe + `src\*.cs`）、`C:\dev\_backup-nds-save-20261126_2123\`（**存档修复前**：旧 exe + `src\*.cs` + 测试源）、`C:\dev\_backup-nds-20261126_2005\`（NDS 接入后）、`_backup-menutabs-20261126_1946\`（设置改版前）、`_backup-gbpal-20261126_1923\`（调色板前）；NDS 之前的 exe 在 `_scratch\\RetroTool_before_nds.exe` |
 | 配置 | `linkmode=Off`、`bootanim=On`、`gbmodel=Auto`、`gbpal=Grayscale`、`sgbborders=On`、`ndslayout=Top/Bottom`、`ndstouch=Touch`、`ndsboot=On`、`ndsview=Split`（可选 Free）、`ndsfreetop/ndsfreebottom`（自由布局矩形）、`ndsdual=Off`（可选 On，下屏独立窗口）、`ndsbottom=`（下屏窗口位置）、`ndsgba=`（上次用的 GBA 卡）、`ndsgbaask=On`（载入 NDS 时问要不要插卡）、`ndsinterp=Cubic`（NDS 音频插值）、`windowfree=Off` |
 | 文档 | [3.3-NDS](handover/3.3-NDS.md)（新）、[3.2](handover/3.2-其他机种.md)（§3.2/§3.3）、[1-前端 §4.4/§4.5](handover/1-前端与框架.md)、[BIOS放置说明](handover/BIOS放置说明.md) |
-| 测试脚本 | `NdsSpeedTest.exe`（真实 MainForm 的帧率/排帧/音频实测，`--secs N`）、`NdsSaveFlowTest.exe`（真实 MainForm 里跑 NDS 存档落盘，`--name/--nostate/--wait`）、`Slot2PromptProbe.exe`（起真 exe 验证 Slot-2 询问框）、`_scratch\nds-save-verify.ps1`（中文/英文目录 + 急关窗三组对照）、`CrossCoreTest.exe`（启动路径/菜单路径/跨核心加载矩阵，5 条）、`_scratch\gbpal-test.ps1`（调色板/机型）、`_scratch\gb-ui-click.ps1`（驱动设置对话框）、`_scratch\gb-mbc-smoke.ps1`（MBC 矩阵）、`_scratch\gb-long.ps1`（长测）、`_scratch\gb-soak.ps1`（浸泡）、`_scratch\nds-touch-test.ps1`（NDS 触摸）、`SettingsTabsTest.exe`、`StateFileTest.exe` |
+| 测试脚本 | `tools\bin\NdsSpeedTest.exe`（真实 MainForm 的帧率/排帧/音频实测，`--secs N`）、`tools\bin\NdsSaveFlowTest.exe`（真实 MainForm 里跑 NDS 存档落盘，`--name/--nostate/--wait`）、`tools\bin\Slot2PromptProbe.exe`（起真 exe 验证 Slot-2 询问框）、`_scratch\nds-save-verify.ps1`（中文/英文目录 + 急关窗三组对照）、`tools\bin\CrossCoreTest.exe`（启动路径/菜单路径/跨核心加载矩阵，5 条）、`_scratch\gbpal-test.ps1`（调色板/机型）、`_scratch\gb-ui-click.ps1`（驱动设置对话框）、`_scratch\gb-mbc-smoke.ps1`（MBC 矩阵）、`_scratch\gb-long.ps1`（长测）、`_scratch\gb-soak.ps1`（浸泡）、`_scratch\nds-touch-test.ps1`（NDS 触摸）、`tools\bin\SettingsTabsTest.exe`、`tools\bin\StateFileTest.exe` |
 
 ### 3. 已知限制（诚实清单）
 
@@ -416,7 +423,7 @@ otes\audio-stats.txt）。
 etro_get_memory_size(SAVE_RAM) 在 mGBA 没 
 etro_load_game 时是空指针，
   会 0xC0000005；用户看到的就是“打开 exe → 菜单载入 ROM → 窗口消失”。修法：LibretroCore.GetMemoryData/GetMemorySize
-  在 !_loaded 时直接返回空/0，SaveSram 再按 HasGame 早期返回。复现/回归用 CrossCoreTest.exe - <rom>。
+  在 !_loaded 时直接返回空/0，SaveSram 再按 HasGame 早期返回。复现/回归用 tools\bin\CrossCoreTest.exe - <rom>。
 - **melonDS 的 Slot-2 子系统 type 是 1，不是数组下标**：源码 `SLOT_1_2_BOOT = 1`，传 0 会“返回成功但不插卡”；
   确认方法：核心 stdout 里要有 `GBA game code` / `GBA ROM CRC32` / `GBA save file`。
 - **窗口解锁的拖动靠 `WM_NCHITTEST` 返回 `HTCAPTION`**：菜单区和边缘缩放热区要排除；
