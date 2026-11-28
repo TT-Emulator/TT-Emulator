@@ -9,7 +9,8 @@ namespace RetroTool
         GB,
         GBC,
         NDS,
-        ThreeDS
+        ThreeDS,
+        PSP
     }
 
     /// <summary>
@@ -23,6 +24,7 @@ namespace RetroTool
         public const string GbcName = "GBC";
         public const string NdsName = "NDS";
         public const string ThreeDsName = "3DS";
+        public const string PspName = "PSP";
 
         public static string Name(RetroPlatform platform)
         {
@@ -32,6 +34,7 @@ namespace RetroTool
                 case RetroPlatform.GBC: return GbcName;
                 case RetroPlatform.NDS: return NdsName;
                 case RetroPlatform.ThreeDS: return ThreeDsName;
+                case RetroPlatform.PSP: return PspName;
                 default: return GbaName;
             }
         }
@@ -49,24 +52,26 @@ namespace RetroTool
         }
 
         /// <summary>
-        /// 倒带靠核心 serialize 做检查点。NDS 的状态一次约 6.5 MB，
-        /// 60 秒窗口要存近 1 GB，先不支持（菜单/按键会给出提示）。
+        /// 倒带靠核心 serialize 做检查点。NDS 的状态一次约 6.5 MB，PPSSPP 约 80 MB，
+        /// 60 秒窗口要存近 1 GB / 十几 GB，先不支持（菜单/按键会给出提示）。
         /// </summary>
         public static bool SupportsRewind(RetroPlatform platform)
         {
-            /* NDS 状态 6.5 MB/次；3DS（Citra/Azahar）更大，倒带窗口直接爆炸。 */
-            return platform != RetroPlatform.NDS && platform != RetroPlatform.ThreeDS;
+            /* NDS 状态 6.5 MB/次；3DS（Citra/Azahar）与 PSP（PPSSPP 80 MB/次）更大。 */
+            return platform != RetroPlatform.NDS && platform != RetroPlatform.ThreeDS
+                && platform != RetroPlatform.PSP;
         }
 
         public static string RomFilter
         {
             get
             {
-                return "GBA / GB / NDS / 3DS ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app|" +
+                return "GBA / GB / NDS / 3DS / PSP ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
                        "3DS ROM|*.3ds;*.cci;*.cxi;*.cia;*.3dsx;*.app|" +
+                       "PSP 游戏|*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd|" +
                        "所有文件|*.*";
             }
         }
@@ -76,7 +81,8 @@ namespace RetroTool
             string ext = Extension(path);
             return ext == ".gba" || ext == ".agb" || ext == ".gb" || ext == ".gbc" || ext == ".sgb"
                 || ext == ".nds" || ext == ".ids" || ext == ".dsi"
-                || ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app";
+                || ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app"
+                || ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -98,6 +104,10 @@ namespace RetroTool
             if (ext == ".3ds" || ext == ".cci" || ext == ".cxi" || ext == ".cia" || ext == ".3dsx" || ext == ".app")
             {
                 return RetroPlatform.ThreeDS;
+            }
+            if (ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd")
+            {
+                return RetroPlatform.PSP;
             }
             if (ext == ".gba" || ext == ".agb")
             {
@@ -245,6 +255,17 @@ namespace RetroTool
                     case 0x05000000: return "PALETTE";
                     case 0x06000000: return "VRAM";
                     case 0x07000000: return "OAM";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.PSP)
+            {
+                switch (addr)
+                {
+                    case 0x00010000: return "Scratchpad";
+                    case 0x04000000: return "VRAM";
+                    case 0x08800000: return "MainRAM";
                     default: return string.Format("0x{0:X8}", addr);
                 }
             }

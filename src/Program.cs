@@ -100,6 +100,10 @@ namespace RetroTool
             string linkMode = null;
             string linkAddress = null;
             int linkPort = 0;
+            int ndsLinkRole = 0;
+            int ndsLinkPort = 0;
+            uint ndsLinkToken = 0;
+            string ndsLinkPeer = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -134,6 +138,26 @@ namespace RetroTool
                     }
                     i++;
                 }
+                else if (args[i] == "--nds-link" && i + 1 < args.Length)
+                {
+                    int.TryParse(args[i + 1], out ndsLinkRole);
+                    i++;
+                }
+                else if (args[i] == "--nds-link-port" && i + 1 < args.Length)
+                {
+                    int.TryParse(args[i + 1], out ndsLinkPort);
+                    i++;
+                }
+                else if (args[i] == "--nds-link-peer" && i + 1 < args.Length)
+                {
+                    ndsLinkPeer = args[i + 1];
+                    i++;
+                }
+                else if (args[i] == "--nds-link-token" && i + 1 < args.Length)
+                {
+                    uint.TryParse(args[i + 1], System.Globalization.NumberStyles.HexNumber, null, out ndsLinkToken);
+                    i++;
+                }
                 else if (romPath == null && !args[i].StartsWith("--"))
                 {
                     romPath = args[i];
@@ -144,7 +168,7 @@ namespace RetroTool
             WriteDiagnostics();
             try
             {
-                Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort));
+                Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort, false, ndsLinkRole, ndsLinkPort, ndsLinkToken, ndsLinkPeer));
             }
             catch (Exception ex)
             {

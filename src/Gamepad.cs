@@ -119,10 +119,10 @@ namespace RetroTool
             return false;
         }
 
-        /// <summary>该机种是否有原生摇杆（3DS 圆盘摇杆）。</summary>
+        /// <summary>该机种是否有原生摇杆（3DS 圆盘摇杆 / PSP 滑杆）。</summary>
         public static bool HasNativeAnalog(RetroPlatform platform)
         {
-            return platform == RetroPlatform.ThreeDS;
+            return platform == RetroPlatform.ThreeDS || platform == RetroPlatform.PSP;
         }
     }
 }

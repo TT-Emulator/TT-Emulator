@@ -153,6 +153,11 @@ namespace RetroTool
                         StickUp, StickDown, StickLeft, StickRight,
                         MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
                         MotionRollLeft, MotionRollRight, MotionLock };
+                case "psp":
+                    /* PSP：十字键 + △○×□（libretro A/B/X/Y）+ L/R + Start/Select；
+                       滑杆用 4 个键盘方向键模拟（可组合成 45°）。没有 6 轴。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight };
                 default:
                     return GameActions;
             }
@@ -279,7 +284,9 @@ namespace RetroTool
             {
                 if (Array.IndexOf(allowed, id) < 0) _map[id] = Keys.None;
             }
-            bool analog = platformId != null && platformId.Equals("3ds", StringComparison.OrdinalIgnoreCase);
+            bool analog = platformId != null &&
+                (platformId.Equals("3ds", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("psp", StringComparison.OrdinalIgnoreCase));
             foreach (string id in Actions.StickActions)
             {
                 if (!analog) _map[id] = Keys.None;

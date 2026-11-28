@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -70,6 +70,11 @@ namespace RetroTool
             {
                 PlatformId = "3ds", DisplayName = "Azahar", Integrated = true,
                 CoreFiles = new[] { "azahar_libretro", "citra_libretro", "citra" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "psp", DisplayName = "PPSSPP", Integrated = true,
+                CoreFiles = new[] { "ppsspp_libretro", "ppsspp" },
             });
         }
 

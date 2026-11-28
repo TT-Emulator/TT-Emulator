@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -137,6 +137,11 @@ internal sealed class MainForm : Form
 
 	private string _camImage = "";
 
+	// PSP（PPSSPP）：渲染分辨率 / CPU 核心 / 自动跳帧；载入 ROM 时下发
+	private string _pspResolution = "480x272";
+	private string _pspCpuCore = "JIT";
+	private bool _pspAutoFrameSkip;
+
 	private ToolStripMenuItem _mi3dOff;
 
 	private ToolStripMenuItem _mi3dAnaglyph;
@@ -196,6 +201,14 @@ internal sealed class MainForm : Form
 	private LibretroCore _core;
 
 	private readonly object _emuLock = new object();
+
+	/* 硬件渲染核心（3DS/PSP）的 serialize 会碰 GL；GL 上下文只在渲染线程 current，
+	   在 UI 线程直接 serialize 会 0xC0000005（实测 PPSSPP）。所以状态操作必须投递到
+	   渲染线程，在 _emuLock 内、retro_run 的间隙执行。 */
+	private readonly object _emuReqLock = new object();
+	private Action _emuReq;
+	private Exception _emuReqError;
+	private readonly ManualResetEventSlim _emuReqDone = new ManualResetEventSlim(false);
 
 	private Thread _thread;
 
@@ -378,6 +391,26 @@ internal sealed class MainForm : Form
 
 	private int _linkPort = 12345;
 
+	// NDS 本机双实例联机（melonDS DS 的 netpacket 走 UDP 回环）
+	private int _ndsLinkRole;
+	private string _ndsLinkPeer;
+	internal static bool NdsLinkLogEnabled;
+	private int _ndsLinkPort = 47600;
+	private uint _ndsLinkToken;
+	private NdsLinkTransport _ndsLinkTransport;
+	private NdsFrameSync _ndsFrameSync;
+	private int _ndsSyncMisses;
+	private long _ndsLinkLastAutoSave;
+	private DateTime _ndsPerfAt = DateTime.MinValue;
+	private long _ndsPerfFrames;
+	private long _ndsPerfPaints;
+	private long _ndsPerfSlow;
+	private long _ndsPerfLongPaints;
+	private long _ndsPerfUnderrun;
+	private long _ndsPerfClicks;
+	private long _ndsPerfDropped;
+	private ToolStripMenuItem _miNdsLink;
+
 	private ToolStripMenuItem _miLink;
 
 	private string _linkMessage = "";
@@ -463,14 +496,35 @@ internal sealed class MainForm : Form
 
 	[DllImport("user32.dll")]
 	private static extern IntPtr GetForegroundWindow();
+	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+	[DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+	[DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hWnd);
 
-	public MainForm(string romPath, string corePath, bool smoke, string linkMode = null, string linkAddress = null, int linkPort = 0, bool skipSlot2Prompt = false)
+
+	public MainForm(string romPath, string corePath, bool smoke, string linkMode = null, string linkAddress = null, int linkPort = 0, bool skipSlot2Prompt = false, int ndsLinkRole = 0, int ndsLinkPort = 0, uint ndsLinkToken = 0, string ndsLinkPeer = null)
 	{
 		_slot = 1;
 		_paused = false;
 		_fastForward = false;
 		_smoke = smoke;
 		_skipSlot2Prompt = skipSlot2Prompt;
+		if (ndsLinkRole == 1 || ndsLinkRole == 2)
+		{
+			_ndsLinkRole = ndsLinkRole;
+		}
+		if (ndsLinkPort > 0 && ndsLinkPort <= 65535)
+		{
+			_ndsLinkPort = ndsLinkPort;
+		}
+		_ndsLinkToken = ndsLinkToken;
+		_ndsLinkPeer = ndsLinkPeer;
+		if ((ndsLinkRole == 1 || ndsLinkRole == 2) && _ndsLinkToken == 0)
+		{
+			_ndsLinkToken = 0x52544E44u ^ (uint)(_ndsLinkPort * 2654435761u);
+			if (_ndsLinkToken == 0) _ndsLinkToken = 0x52544E44;
+		}
 		Text = "RetroTool";
 		MinimumSize = new Size(Dpi.S(320), Dpi.S(240));
 		LoadAppIcon();
@@ -513,7 +567,7 @@ internal sealed class MainForm : Form
 		BuildMenu();
 		ApplyDefaultWindowSize();
 		Shown += delegate
-		{
+		{			StartWindowDiag();
 			if (!HasGame) ApplyBackgroundWindowSize();
 		};
 		base.Move += delegate
@@ -966,6 +1020,12 @@ internal sealed class MainForm : Form
 			OpenLinkSettings();
 		};
 		toolStripMenuItem10.DropDownItems.Add(_miLink);
+		_miNdsLink = new ToolStripMenuItem("NDS 联机（本机双开：1P + 2P）");
+		_miNdsLink.Click += delegate
+		{
+			ToggleNdsDualLink();
+		};
+		toolStripMenuItem10.DropDownItems.Add(_miNdsLink);
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		ToolStripMenuItem toolStripMenuItem11 = new ToolStripMenuItem("3DS：CIA 转 CCI…");
 		toolStripMenuItem11.Click += delegate
@@ -1210,6 +1270,10 @@ internal sealed class MainForm : Form
 		}
 		else
 		{
+			if (_ndsLinkRole > 0)
+			{
+				StopNdsLink();
+			}
 			LoadRom(_romPath);
 		}
 	}
@@ -1399,6 +1463,24 @@ internal sealed class MainForm : Form
 		_core.SetCoreOption("mgba_skip_bios", _bootAnimation ? "OFF" : "ON");
 		if (_platform == RetroPlatform.NDS)
 		{
+			// 新核心 melonDS DS 的选项键与老 melonDS 不同（screen_layout1/8、boot_mode…）。
+			// 联机模式下只设联机必需的几项，其余用核心默认值，避免两套键互相干扰。
+			if (_core.NetpacketSupported && _ndsLinkRole > 0)
+			{
+				_core.SetCoreOption("melonds_number_of_screen_layouts", "2");
+				_core.SetCoreOption("melonds_screen_layout1", "top-bottom");
+				_core.SetCoreOption("melonds_screen_layout2", "top-bottom");
+				_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
+				// 两台模拟 DS 必须是不同的 MAC（否则无线握手会把对方当成自己）
+				_core.SetCoreOption("melonds_mac_address_mode", "from-username");
+				_core.SetCoreOption("melonds_firmware_username", "guess_username");
+				_core.SetCoreOption("melonds_boot_mode", _ndsBootDirectly ? "direct" : "native");
+				_core.SetCoreOption("melonds_audio_interpolation", "cubic");
+				// DS 真机没有光标：新核心默认 "Until Timeout" 会在下屏留一个白点（点完屏幕的“痕迹”），
+				// 关掉（触摸本身不受影响）。
+				_core.SetCoreOption("melonds_show_cursor", "disabled");
+				return;
+			}
 			_core.SetCoreOption("melonds_screen_layout", string.IsNullOrEmpty(_ndsLayout) ? "Top/Bottom" : _ndsLayout);
 			_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
 			_core.SetCoreOption("melonds_touch_mode", string.IsNullOrEmpty(_ndsTouchMode) ? "Touch" : _ndsTouchMode);
@@ -1435,6 +1517,21 @@ internal sealed class MainForm : Form
 			_core.CameraImagePath = _camImage;
 			_core.SetCoreOption("citra_swap_screen", "false");
 		}
+		if (_platform == RetroPlatform.PSP)
+		{
+			/* PPSSPP 的选项不能省：核心拿不到 ppsspp_internal_resolution 时内部值是 0，
+			   AV 变成 0x0，GPU 按 0 尺寸建，启动直接卡在 Booting。
+			   其余几项把核心默认的“为兼容性牺牲手感/画面”关掉，保持真机 480×272。 */
+			_core.SetCoreOption("ppsspp_cpu_core", string.IsNullOrEmpty(_pspCpuCore) ? "JIT" : _pspCpuCore);
+			_core.SetCoreOption("ppsspp_internal_resolution", string.IsNullOrEmpty(_pspResolution) ? "480x272" : _pspResolution);
+			_core.SetCoreOption("ppsspp_backend", "opengl");
+			_core.SetCoreOption("ppsspp_cropto16x9", "disabled");
+			_core.SetCoreOption("ppsspp_frameskip", "disabled");
+			_core.SetCoreOption("ppsspp_auto_frameskip", _pspAutoFrameSkip ? "enabled" : "disabled");
+			_core.SetCoreOption("ppsspp_frame_duplication", "disabled");
+			_core.SetCoreOption("ppsspp_software_rendering", "disabled");
+			return;
+		}
 		if (Platforms.IsGbFamily(_platform))
 		{
 			_core.SetCoreOption("mgba_gb_model", GbDisplay.ResolveModel(_gbModelChoice, _platform));
@@ -1454,6 +1551,205 @@ internal sealed class MainForm : Form
 		_sramPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
 		_rtcPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".rtc");
 		LoadSram();
+		StartNdsLinkIfNeeded();
+	}
+
+	/// <summary>
+	/// NDS 本机双实例联机：只对 melonDS DS（支持 netpacket）生效。
+	/// 端口约定：1P 绑 base、2P 绑 base+1，互相发；token 用来区分不同会话。
+	/// </summary>
+	private static void ApplyLanDefaults()
+	{
+		// 实测 1ms 模拟 LAN 下 base4/max12 比 base6 的 p99 低约 12ms（团队 5×120s 5/5 PASS，我们 180s 复验 p99 38ms）。
+		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MS")))
+			Environment.SetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MS", "4");
+		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MAX_MS")))
+			Environment.SetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MAX_MS", "12");
+	}
+
+	private void StartNdsLinkIfNeeded()
+	{
+		if (_ndsLinkRole == 0 || _platform != RetroPlatform.NDS || _core == null || !_core.HasGame)
+		{
+			return;
+		}
+		ApplyLanDefaults();
+		if (!_core.NetpacketSupported)
+		{
+			_titleInfo = "NDS 联机需要 melondsds_libretro.dll（当前核心不支持）";
+			return;
+		}
+		// NDS 联机只对“我们自编译的 TT 核心”开放：它含 MP 收包等待可调（本机 8ms）
+		// 和 ttver 版本标记；用户自己导入的原版核心不开放联机（可用单机）。
+		if (_core.CoreVersion.IndexOf("ttver", StringComparison.OrdinalIgnoreCase) < 0)
+		{
+			_titleInfo = "NDS 联机只支持 RetroTool 自带核心（ttver）";
+			NdsLinkLog("refused: core=" + _core.CoreVersion);
+			if (!_smoke)
+			{
+				MessageBox.Show("NDS 联机只支持 RetroTool 随附的核心（版本号里带 ttver）。\r\n\r\n当前核心：" +
+					_core.CoreName + " " + _core.CoreVersion +
+					"\r\n\r\n请使用软件目录 cores\\melondsds_libretro.dll（随软件提供）；" +
+					"自己导入的原版核心仍可用于单机 NDS，但不开放联机。", "NDS 联机",
+					MessageBoxButtons.OK, MessageBoxIcon.Information);
+			}
+			return;
+		}
+		if (_ndsLinkTransport == null)
+		{
+			_ndsLinkTransport = new NdsLinkTransport();
+			string bindAddress = string.IsNullOrEmpty(_ndsLinkPeer) ? null : "0.0.0.0";
+			if (!_ndsLinkTransport.Start(_ndsLinkRole - 1, _ndsLinkPort, _ndsLinkToken, bindAddress, _ndsLinkPeer))
+			{
+				string reason = _ndsLinkTransport.LastError;
+				_ndsLinkTransport.Dispose();
+				_ndsLinkTransport = null;
+				_titleInfo = "NDS 联机端口绑定失败：" + reason;
+				if (!_smoke)
+				{
+					MessageBox.Show("NDS 联机端口绑定失败：" + reason + "\r\n\r\n端口：" + (_ndsLinkPort + _ndsLinkRole - 1) +
+						"\r\n可能是同一台机器上已有另一个联机会话在用这个端口。", "NDS 联机",
+						MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				}
+				return;
+			}
+		}
+		_core.NdsLink = _ndsLinkTransport;
+		if (_core.StartNetpacket(_ndsLinkRole - 1))
+		{
+			// 帧同步暂时关闭：单边启动/对端掉线时会黑屏等待（实测见 3.3 §2.15.6），弊大于利。
+			// 卡顿改由“缩短核心 MP 等待（8ms）+ 音频缓冲 70ms”来缓解。
+			_ndsFrameSync = null;
+			_titleInfo = "NDS 联机：P" + _ndsLinkRole + " · 端口 " + _ndsLinkPort;
+			NdsLinkLogEnabled = true;
+			NdsLinkLog("start role=P" + _ndsLinkRole + " port=" + _ndsLinkPort + " token=" + _ndsLinkToken.ToString("X8") +
+				" core=" + _core.CoreName + " " + _core.CoreVersion + " framesync=" + (_ndsFrameSync != null));
+		}
+		else
+		{
+			_titleInfo = "NDS 联机启动失败";
+			NdsLinkLog("start failed (netpacket=" + _core.NetpacketSupported + ")");
+		}
+	}
+
+	/// <summary>NDS 联机的诊断日志（RETROTOOL_NDSLINK_LOG=1 时写 notes\nds-link.log）。</summary>
+	private static long ParseAudioStat(string stats, string key)
+	{
+		if (string.IsNullOrEmpty(stats)) return 0;
+		int i = stats.IndexOf(key + "=", StringComparison.OrdinalIgnoreCase);
+		if (i < 0) return 0;
+		i += key.Length + 1;
+		int j = i;
+		while (j < stats.Length && char.IsDigit(stats[j])) j++;
+		long v;
+		return long.TryParse(stats.Substring(i, j - i), out v) ? v : 0;
+	}
+	private static void NdsLinkLog(string line)
+	{
+		if (!NdsLinkLogEnabled && Environment.GetEnvironmentVariable("RETROTOOL_NDSLINK_LOG") != "1")
+		{
+			return;
+		}
+		try
+		{
+			string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "nds-link.log");
+			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + "\r\n", Encoding.UTF8);
+		}
+		catch
+		{
+		}
+	}
+
+	private void StopNdsLink()
+	{
+		try
+		{
+			if (_ndsFrameSync != null)
+			{
+				_ndsFrameSync.Leave();
+				_ndsFrameSync.Dispose();
+				_ndsFrameSync = null;
+			}
+		}
+		catch
+		{
+		}
+		try
+		{
+			if (_core != null)
+			{
+				_core.StopNetpacket();
+				_core.NdsLink = null;
+			}
+		}
+		catch
+		{
+		}
+		if (_ndsLinkTransport != null)
+		{
+			_ndsLinkTransport.Dispose();
+			_ndsLinkTransport = null;
+		}
+	}
+
+	/// <summary>
+	/// 菜单入口：NDS 联机（本机双开）。第一次点 = 本窗口当 1P、另起一个 RetroTool 当 2P；
+	/// 再点一次 = 关掉联机并重载 ROM。
+	/// </summary>
+	private void ToggleNdsDualLink()
+	{
+		if (_ndsLinkRole > 0)
+		{
+			StopNdsLink();
+			_ndsLinkRole = 0;
+			_titleInfo = "NDS 联机已关闭";
+			if (_romPath != null && _platform == RetroPlatform.NDS)
+			{
+				ReloadRom();
+			}
+			return;
+		}
+		if (_romPath == null || _platform != RetroPlatform.NDS)
+		{
+			MessageBox.Show("先打开一个 NDS ROM（.nds），再用这个功能。", "NDS 联机",
+				MessageBoxButtons.OK, MessageBoxIcon.Information);
+			return;
+		}
+		if (!File.Exists(Path.Combine(_coresDir, "melondsds_libretro.dll")))
+		{
+			MessageBox.Show("NDS 联机需要新核心 cores\\melondsds_libretro.dll（旧 melonDS 核心不支持本地无线）。\r\n\r\n" +
+				"把 melondsds_libretro.dll 放进 cores 文件夹后再试。", "NDS 联机",
+				MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			return;
+		}
+
+		int port = 47600 + new Random().Next(0, 300) * 2;
+		uint token = (uint)(Environment.TickCount * 2654435761u) ^ (uint)port;
+		if (token == 0) token = 0x52544E44;
+		_ndsLinkRole = 1;
+		_ndsLinkPort = port;
+		_ndsLinkToken = token;
+		_titleInfo = "NDS 联机：正在启动 2P…";
+		try
+		{
+			string args = "\"" + _romPath + "\" --nds-link 2 --nds-link-port " + port +
+				" --nds-link-token " + token.ToString("X8");
+			Process.Start(new ProcessStartInfo
+			{
+				FileName = Application.ExecutablePath,
+				Arguments = args,
+				WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
+				UseShellExecute = false
+			});
+		}
+		catch (Exception ex)
+		{
+			_ndsLinkRole = 0;
+			MessageBox.Show("启动 2P 实例失败：" + ex.Message, "NDS 联机", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+			return;
+		}
+		ReloadRom();
 	}
 
 	private void StartThread()
@@ -1604,6 +1900,7 @@ internal sealed class MainForm : Form
 		{
 			RetroPlatform.NDS => "melonDS_libretro.dll", 
 			RetroPlatform.ThreeDS => "azahar_libretro.dll", 
+			RetroPlatform.PSP => "ppsspp_libretro.dll", 
 			_ => "mgba_libretro.dll", 
 		};
 	}
@@ -1613,6 +1910,15 @@ internal sealed class MainForm : Form
 		if (!string.IsNullOrEmpty(_cliCorePath))
 		{
 			return _cliCorePath;
+		}
+		// NDS 联机必须用 melonDS DS（只有它实现 libretro netpacket 本地无线）
+		if (platform == RetroPlatform.NDS && _ndsLinkRole > 0 && Directory.Exists(_coresDir))
+		{
+			string linkCore = Path.Combine(_coresDir, "melondsds_libretro.dll");
+			if (File.Exists(linkCore))
+			{
+				return linkCore;
+			}
 		}
 		string text = CoreFileNameFor(platform);
 		if (Directory.Exists(_coresDir))
@@ -1644,7 +1950,7 @@ internal sealed class MainForm : Form
 				}
 			}
 		}
-		return (platform == RetroPlatform.NDS) ? null : FindCore();
+		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP) ? null : FindCore();
 	}
 
 	private string SaveDirFor(RetroPlatform platform, string gameName)
@@ -1653,12 +1959,20 @@ internal sealed class MainForm : Form
 		{
 			return null;
 		}
-		return platform switch
+		string dir = platform switch
 		{
 			RetroPlatform.NDS => Path.Combine(_saveRoot, "Native", "NDS", SaveManager.Sanitize(gameName)), 
 			RetroPlatform.ThreeDS => Path.Combine(_saveRoot, "Native", "3DS", SaveManager.Sanitize(gameName)), 
+			RetroPlatform.PSP => Path.Combine(_saveRoot, "Native", "PSP", SaveManager.Sanitize(gameName)), 
 			_ => null, 
 		};
+		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，
+		// 共用一个目录会互相覆盖。
+		if (dir != null && platform == RetroPlatform.NDS && _ndsLinkRole == 2)
+		{
+			dir = Path.Combine(dir, "P2");
+		}
+		return dir;
 	}
 
 	private bool EnsureCore(RetroPlatform platform)
@@ -1671,7 +1985,7 @@ internal sealed class MainForm : Form
 		string text = ResolveCorePath(platform);
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
 		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
@@ -1695,6 +2009,12 @@ internal sealed class MainForm : Form
 		{
 			LibretroCore libretroCore = new LibretroCore();
 			libretroCore.Load(text);
+			if (platform == RetroPlatform.NDS && _ndsLinkRole > 0)
+			{
+				// netpacket 的 MAC 由前端用户名派生（mac_address_mode=from-username），
+				// 两个实例必须不同，否则模拟出来的 DS 会是同一台机器。
+				libretroCore.Username = "P" + _ndsLinkRole;
+			}
 			if (!string.IsNullOrEmpty(saveDir))
 			{
 				libretroCore.SaveDirectory = saveDir;
@@ -1768,6 +2088,22 @@ internal sealed class MainForm : Form
 			}
 		}
 		double num2 = 1000.0 / num;
+		// NDS 联机时核心会偶发 50ms 级的等包停顿（melonDS DS 的 MP 等待，见 3.3 §2.15.6）。
+		// 把音频目标队列垫高，停顿期间用缓冲顶上，音乐不会断；代价是约 70ms 的声音延迟。
+		double audioBaseMs = (_ndsLinkRole > 0) ? 70.0 : 32.0;
+		// 入会（2P join）头几秒是包突发；临时把音频缓冲垫高，减少音乐断点（只影响声音延迟）。
+		double audioJoinMs = 0.0;
+		int audioJoinSec = 0;
+		if (_ndsLinkRole > 0)
+		{
+			int joinMs, joinSec;
+			if (!int.TryParse(Environment.GetEnvironmentVariable("RETROTOOL_NDS_JOIN_AUDIO_MS") ?? "90", out joinMs)) joinMs = 90;
+			if (!int.TryParse(Environment.GetEnvironmentVariable("RETROTOOL_NDS_JOIN_AUDIO_SEC") ?? "3", out joinSec)) joinSec = 3;
+			if (joinMs > 0 && joinSec > 0) { audioJoinMs = joinMs; audioJoinSec = joinSec; }
+		}
+		bool joinBoostSeen = false;
+		long joinBoostUntil = 0;
+		double audioGuardMs = (_ndsLinkRole > 0) ? 180.0 : 60.0;
 		Stopwatch stopwatch = Stopwatch.StartNew();
 		double num3 = 0.0;
 		_perfAt = Environment.TickCount;
@@ -1775,6 +2111,18 @@ internal sealed class MainForm : Form
 		{
 			if (_paused)
 			{
+				if (_ndsFrameSync != null && _ndsFrameSync.Active)
+				{
+					_ndsFrameSync.Publish(_frameIndex, 1);
+				}
+				Thread.Sleep(10);
+				num3 = stopwatch.Elapsed.TotalMilliseconds;
+				continue;
+			}
+			// 对端暂停时这里也停住（不推进帧），否则单边跑飞、恢复后时间戳对不上
+			if (_ndsFrameSync != null && _ndsFrameSync.Active && _ndsFrameSync.PeerReady() && _ndsFrameSync.PeerFlags() == 1)
+			{
+				_ndsFrameSync.Publish(_frameIndex, 0);
 				Thread.Sleep(10);
 				num3 = stopwatch.Elapsed.TotalMilliseconds;
 				continue;
@@ -1782,6 +2130,7 @@ internal sealed class MainForm : Form
 			long ticks = stopwatch.Elapsed.Ticks;
 			lock (_emuLock)
 			{
+				ProcessEmuRequest();
 				double num4 = (double)(stopwatch.Elapsed.Ticks - ticks) * 1000.0 / 10000.0;
 				if (num4 > MaxLockWaitMs)
 				{
@@ -1831,7 +2180,7 @@ internal sealed class MainForm : Form
 			else if (flag)
 			{
 				int num8 = 0;
-				while (_running && !_paused && !_fastForward && _core.AudioQueuedMs > 60.0 && num8 < 200)
+				while (_running && !_paused && !_fastForward && _core.AudioQueuedMs > audioGuardMs && num8 < 200)
 				{
 					int num7 = _core.PumpLink(1);
 					if (num7 < 1)
@@ -1842,7 +2191,18 @@ internal sealed class MainForm : Form
 					GuardHits++;
 				}
 				double totalMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
-				double num9 = (_core.AudioQueuedMs - 32.0) * 0.02;
+				double audioTargetMs = audioBaseMs;
+				if (audioJoinMs > 0.0)
+				{
+					if (!joinBoostSeen && _core.NetpacketReceived > 0)
+					{
+						joinBoostSeen = true;
+						joinBoostUntil = Stopwatch.GetTimestamp() + (long)(audioJoinSec * Stopwatch.Frequency);
+					}
+					if (joinBoostSeen && Stopwatch.GetTimestamp() < joinBoostUntil)
+						audioTargetMs = Math.Max(audioBaseMs, audioJoinMs);
+				}
+				double num9 = (_core.AudioQueuedMs - audioTargetMs) * 0.02;
 				if (num9 > 0.6)
 				{
 					num9 = 0.6;
@@ -1958,6 +2318,9 @@ internal sealed class MainForm : Form
 				stringBuilder.Append("bootanim=").Append(_bootAnimation ? "On" : "Off").Append('\n');
 				stringBuilder.Append("gbmodel=").Append(_gbModelChoice).Append('\n');
 				stringBuilder.Append("gbpal=").Append(_gbPalette).Append('\n');
+				stringBuilder.Append("pspres=").Append(_pspResolution).Append('\n');
+				stringBuilder.Append("pspcpu=").Append(_pspCpuCore).Append('\n');
+				stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
 				stringBuilder.Append("sgbborders=").Append(_sgbBorders ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
 				stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
@@ -2007,8 +2370,8 @@ internal sealed class MainForm : Form
 			}
 			if (base.WindowState != FormWindowState.Minimized)
 			{
+				// 只异步失效；4K 最大化时每帧同步 Update 会把 UI 线程占满，导致点击/关闭无响应。
 				Invalidate();
-				Update();
 			}
 			if (_bottomForm != null && !_bottomForm.IsDisposed)
 			{
@@ -3104,6 +3467,45 @@ internal sealed class MainForm : Form
 		Invalidate();
 	}
 
+	private System.Windows.Forms.Timer _winDiagTimer;
+
+	private static string WinText(IntPtr h)
+	{
+		if (h == IntPtr.Zero) return "-";
+		var sb = new System.Text.StringBuilder(256);
+		GetWindowText(h, sb, 256);
+		var cn = new System.Text.StringBuilder(256);
+		GetClassName(h, cn, 256);
+		return h.ToString() + "|" + cn.ToString() + "|" + sb.ToString();
+	}
+
+	private void StartWindowDiag()
+	{
+		if (Environment.GetEnvironmentVariable("RETROTOOL_WINDOW_DEBUG") != "1") return;
+		try
+		{
+			_winDiagTimer = new System.Windows.Forms.Timer { Interval = 700 };
+			_winDiagTimer.Tick += delegate
+			{
+				try
+				{
+					string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "window.log");
+					Directory.CreateDirectory(Path.GetDirectoryName(path));
+					IntPtr fg = GetForegroundWindow();
+					IntPtr prev = GetWindow(Handle, 3);
+					IntPtr next = GetWindow(Handle, 2);
+					File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") +
+						" self=" + WinText(Handle) + " vis=" + IsWindowVisible(Handle) + " en=" + IsWindowEnabled(Handle) +
+						" state=" + WindowState + " canFocus=" + CanFocus + " containsFocus=" + ContainsFocus +
+						" fg=" + WinText(fg) + " prev=" + WinText(prev) + " next=" + WinText(next) +
+						" bottomForm=" + ((_bottomForm == null || _bottomForm.IsDisposed) ? "-" : WinText(_bottomForm.Handle)) + "\r\n", Encoding.UTF8);
+				}
+				catch { }
+			};
+			_winDiagTimer.Start();
+		}
+		catch { }
+	}
 	private void UpdateTouchPointer(Point p, bool down)
 	{
 		if (!IsTwoScreenPlatform || _core == null || !_core.HasGame || _ndsDualScreen)
@@ -3216,6 +3618,16 @@ internal sealed class MainForm : Form
 			num5 = (int)Math.Round((double)num8 / (double)rectangle.Height * 65534.0 - 32767.0);
 		}
 		_core.SetPointer(num4, num5, down);
+		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_DEBUG") == "1")
+		{
+			try
+			{
+				string touchLog = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "touch.log");
+				Directory.CreateDirectory(Path.GetDirectoryName(touchLog));
+				File.AppendAllText(touchLog, DateTime.Now.ToString("HH:mm:ss.fff") + " client=" + base.ClientSize.Width + "x" + base.ClientSize.Height + " content=" + contentArea + " top=" + top + " dest=" + rectangle + " bottom=" + bottomRect + " p=" + p.X + "," + p.Y + " ds=" + num4 + "," + num5 + " split=" + _ndsSplitView + " dual=" + _ndsDualScreen + " free=" + _ndsFreeLayout + " full=" + _fullscreen + " border=" + _frameBorder + " menuH=" + ((_menu != null && _menu.Visible) ? _menu.Height : -1) + "\r\n", Encoding.UTF8);
+			}
+			catch { }
+		}
 		_touchDown = down;
 		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_DEBUG") == "1")
 		{
@@ -3654,10 +4066,11 @@ internal sealed class MainForm : Form
 		bool flag3 = false;
 		bool flag4 = false;
 		bool flag5 = false;
+		bool pspChanged = false;
 		try
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn);
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip);
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -3741,6 +4154,15 @@ internal sealed class MainForm : Form
 				}
 				_micSource = systemSettingsForm.ResultMicSource;
 				_camImage = systemSettingsForm.ResultCamImage;
+				string resultPspRes = systemSettingsForm.ResultPspResolution;
+				string resultPspCpu = systemSettingsForm.ResultPspCpuCore;
+				bool resultPspAutoSkip = systemSettingsForm.ResultPspAutoFrameSkip;
+				pspChanged = !string.Equals(_pspResolution, resultPspRes, StringComparison.Ordinal)
+					|| !string.Equals(_pspCpuCore, resultPspCpu, StringComparison.Ordinal)
+					|| _pspAutoFrameSkip != resultPspAutoSkip;
+				_pspResolution = resultPspRes;
+				_pspCpuCore = resultPspCpu;
+				_pspAutoFrameSkip = resultPspAutoSkip;
 				if (_core != null)
 				{
 					if (_platform == RetroPlatform.ThreeDS)
@@ -3804,15 +4226,15 @@ internal sealed class MainForm : Form
 			OpenSystemSettings();
 			return;
 		}
-		if ((flag || flag2 || flag3) && HasGame)
+		if ((flag || flag2 || flag3 || pspChanged) && HasGame)
 		{
-			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 画面选项只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 画面选项 / PSP 分辨率与 CPU 核心只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 		}
 		if (flag4 && _romPath != null)
 		{
 			LoadRom(_romPath);
 		}
-		else if (flag || flag2 || flag3)
+		else if (flag || flag2 || flag3 || pspChanged)
 		{
 			ShowTitleInfo("设置已保存，重新打开 ROM 后生效");
 		}
@@ -4252,7 +4674,7 @@ internal sealed class MainForm : Form
 		Actions.StickVector(_kbStickUp, _kbStickDown, _kbStickLeft, _kbStickRight, out x, out y);
 		_kbAnalogX = x;
 		_kbAnalogY = y;
-		if (_platform == RetroPlatform.ThreeDS && _core != null && _core.HasGame)
+		if ((_platform == RetroPlatform.ThreeDS || _platform == RetroPlatform.PSP) && _core != null && _core.HasGame)
 		{
 			_core.SetAnalog(x, y, 0, 0);
 		}
@@ -4399,10 +4821,103 @@ private void PressButton(int id, bool down)
 
 	private void RunOneFrame()
 	{
+		// NDS 联机：每帧把对端发来的无线帧排进核心（核心自己的等包路径也会回调我们）
+		if (_core.NetpacketActive)
+		{
+			_core.PumpNetpacket();
+		}
+		// 帧同步：等对端也走完上一帧再开跑，让“对端上一帧的无线包”先到 socket 队列，
+		// 核心里的 25ms 等包就会被大幅缩短（这就是卡顿的来源）。
+		if (_ndsFrameSync != null && _ndsFrameSync.Active)
+		{
+			bool synced = _ndsFrameSync.Barrier(_frameIndex, _frameIndex <= 1 ? 15000 : 250, false);
+			if (!synced)
+			{
+				_ndsSyncMisses++;
+				if (_ndsSyncMisses > 120)
+				{
+					_ndsFrameSync.Stop();
+					NdsLinkLog("frame sync off (peer timeout)");
+				}
+			}
+			else
+			{
+				_ndsSyncMisses = 0;
+			}
+			if (_core.NetpacketActive)
+			{
+				_core.PumpNetpacket();
+			}
+		}
 		ushort num = (_lastFrameInput = (_frameMode ? ComboMask() : BuildInputMask()));
 		ApplyMask(num);
 		_core.Run();
 		_frameIndex++;
+		// melonDS DS 把电池存档交给前端（retro_get_memory），这里每 5 秒落一次盘；
+		// 关窗时 SaveSram 也会再写一次。
+		if (_core.NetpacketSupported && _core.HasGame && Environment.TickCount - _ndsLinkLastAutoSave >= 5000)
+		{
+			_ndsLinkLastAutoSave = Environment.TickCount;
+			try
+			{
+				SaveSram();
+			}
+			catch
+			{
+			}
+			if (_ndsLinkRole > 0)
+			{
+				NdsLinkLog("run role=P" + _ndsLinkRole + " out=" + _core.NetpacketSent + " in=" + _core.NetpacketReceived +
+					" link[" + ((_ndsLinkTransport == null) ? "-" : _ndsLinkTransport.Stats()) + "]");
+			}
+		}
+		// 联机时的每秒性能采样：卡顿是“核心单帧被网络等待拖长”还是“前端重绘丢帧”，看这两个数
+		if (_ndsLinkRole > 0 && _core != null && _core.NetpacketActive && Environment.GetEnvironmentVariable("RETROTOOL_NDSLINK_LOG") == "1")
+		{
+			DateTime now = DateTime.UtcNow;
+			if (_ndsPerfAt == DateTime.MinValue)
+			{
+				_ndsPerfAt = now;
+				_ndsPerfFrames = _core.FrameCount;
+				_ndsPerfPaints = PaintCount;
+				_ndsPerfSlow = _core.SlowFrames;
+				_ndsPerfLongPaints = LongPaintGaps;
+			}
+			else if ((now - _ndsPerfAt).TotalSeconds >= 1.0)
+			{
+				double dt = (now - _ndsPerfAt).TotalSeconds;
+				long frames = _core.FrameCount - _ndsPerfFrames;
+				long paints = PaintCount - _ndsPerfPaints;
+				long slow = _core.SlowFrames - _ndsPerfSlow;
+				long longPaints = LongPaintGaps - _ndsPerfLongPaints;
+				double maxFrame = _core.MaxFrameMs;
+				double maxPaintGap = MaxPaintGapMs;
+				_core.MaxFrameMs = 0.0;
+				MaxPaintGapMs = 0.0;
+				string audioStats = _core.AudioStats();
+				long underrun = ParseAudioStat(audioStats, "underrun");
+				long clicks = ParseAudioStat(audioStats, "clicks");
+				long dropped = ParseAudioStat(audioStats, "dropped");
+				long dUnderrun = underrun - _ndsPerfUnderrun;
+				long dClicks = clicks - _ndsPerfClicks;
+				long dDropped = dropped - _ndsPerfDropped;
+				_ndsPerfUnderrun = underrun;
+				_ndsPerfClicks = clicks;
+				_ndsPerfDropped = dropped;
+				NdsLinkLog(string.Format(
+					"perf role=P{0} fps={1:0.0} paint={2:0.0} maxFrame={3:0.0}ms slow+={4} paintGapMax={5:0.0}ms longPaints={6} audio_underrun+={7} clicks+={8} dropped+={9}",
+					_ndsLinkRole, frames / dt, paints / dt, maxFrame, slow, maxPaintGap, longPaints,
+					dUnderrun, dClicks, dDropped));
+				NdsLinkLog(string.Format("link role=P{0} np_out={1} np_in={2} [{3}]",
+					_ndsLinkRole, _core.NetpacketSent, _core.NetpacketReceived,
+					(_ndsLinkTransport == null) ? "n/a" : _ndsLinkTransport.Stats()));
+				_ndsPerfAt = now;
+				_ndsPerfFrames = _core.FrameCount;
+				_ndsPerfPaints = PaintCount;
+				_ndsPerfSlow = _core.SlowFrames;
+				_ndsPerfLongPaints = LongPaintGaps;
+			}
+		}
 		if (_frameMode)
 		{
 			_frameCombo.Clear();
@@ -4720,6 +5235,103 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	private void RunOnEmuThread(Action action)
+	{
+		if (_core == null)
+		{
+			action();
+			return;
+		}
+		if (!_core.HwRenderRequested)
+		{
+			lock (_emuLock)
+			{
+				action();
+			}
+			return;
+		}
+		lock (_emuReqLock)
+		{
+			_emuReq = action;
+			_emuReqError = null;
+			_emuReqDone.Reset();
+		}
+		if (!_emuReqDone.Wait(10000))
+		{
+			lock (_emuReqLock)
+			{
+				_emuReq = null;
+			}
+			throw new TimeoutException("模拟线程 10 秒没有响应（即时存档/读档已取消）");
+		}
+		Exception ex;
+		lock (_emuReqLock)
+		{
+			ex = _emuReqError;
+			_emuReqError = null;
+			_emuReq = null;
+		}
+		if (ex != null)
+		{
+			throw ex;
+		}
+	}
+
+	/// <summary>渲染线程每帧在 _emuLock 内调用；执行 UI 线程投递的状态操作。</summary>
+	private void ProcessEmuRequest()
+	{
+		Action request;
+		lock (_emuReqLock)
+		{
+			request = _emuReq;
+		}
+		if (request == null)
+		{
+			return;
+		}
+		try
+		{
+			request();
+		}
+		catch (Exception ex)
+		{
+			lock (_emuReqLock)
+			{
+				_emuReqError = ex;
+			}
+		}
+		finally
+		{
+			lock (_emuReqLock)
+			{
+				_emuReq = null;
+			}
+			_emuReqDone.Set();
+		}
+	}
+
+	private byte[] SerializeForState()
+	{
+		byte[] data = null;
+		RunOnEmuThread(delegate { data = _core.Serialize(); });
+		return data;
+	}
+
+	private bool UnserializeForState(byte[] data)
+	{
+		bool ok = false;
+		RunOnEmuThread(delegate { ok = _core.Unserialize(data); });
+		return ok;
+	}
+
+	/// <summary>PSP 的 retro_serialize_size 也会碰 GPU/GL，必须和 serialize 一样在渲染线程问。</summary>
+	private long SerializeSizeForState()
+	{
+		long n = 0;
+		RunOnEmuThread(delegate { n = _core.SerializeSize; });
+		return n;
+	}
+
 	private void SaveState(int slot)
 	{
 		if (!HasGame || _stateFile == null)
@@ -4735,11 +5347,8 @@ private void PressButton(int id, bool down)
 			}
 			byte[] array;
 			byte[] thumbnailPng;
-			lock (_emuLock)
-			{
-				array = _core.Serialize();
-				thumbnailPng = CaptureSnapshot();
-			}
+			array = SerializeForState();
+			thumbnailPng = CaptureSnapshot();
 			if (array == null)
 			{
 				MessageBox.Show("当前核心不支持即时存档。", "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
@@ -4783,27 +5392,14 @@ private void PressButton(int id, bool down)
 			}
 			byte[] slotData = _stateFile.GetSlotData(slot);
 			DateTime slotTime = _stateFile.GetSlotTime(slot);
-			long serializeSize = _core.SerializeSize;
+			long serializeSize = SerializeSizeForState();
 			if (serializeSize > 0 && slotData.Length != serializeSize)
 			{
 				MessageBox.Show(this, "这个存档的大小和当前核心不一致（" + slotData.Length + " B，核心需要 " + serializeSize + " B），可能来自别的核心版本，已拒绝读取。\r\n\r\n槽位：" + slot, "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return;
 			}
-			bool lockTaken = false;
-			object emuLock = default(object);
-			byte[] currentState;
-			try
-			{
-				Monitor.Enter(emuLock = _emuLock, ref lockTaken);
-				currentState = _core.Serialize();
-			}
-			finally
-			{
-				if (lockTaken)
-				{
-					Monitor.Exit(emuLock);
-				}
-			}
+			byte[] currentState = (serializeSize > 0 && serializeSize <= 32L * 1024 * 1024)
+				? SerializeForState() : null;
 			string slot2 = _stateFile.GetSlot2(slot);
 			string text = ((_platform != RetroPlatform.NDS) ? "" : ((_ndsGbaPath == null) ? "" : _ndsGbaPath));
 			if (_platform == RetroPlatform.NDS && slot2 != null && !string.Equals(slot2, text, StringComparison.OrdinalIgnoreCase))
@@ -4820,20 +5416,7 @@ private void PressButton(int id, bool down)
 				return;
 			}
 			PrepareUndo(2, slot, currentState);
-			bool lockTaken2 = false;
-			bool flag;
-			try
-			{
-				Monitor.Enter(emuLock = _emuLock, ref lockTaken2);
-				flag = _core.Unserialize(slotData);
-			}
-			finally
-			{
-				if (lockTaken2)
-				{
-					Monitor.Exit(emuLock);
-				}
-			}
+			bool flag = UnserializeForState(slotData);
 			if (!flag)
 			{
 				_stateFile.ClearUndoState();
@@ -4858,6 +5441,20 @@ private void PressButton(int id, bool down)
 	{
 		if (currentState == null || _stateFile == null)
 		{
+			return;
+		}
+		/* PSP 一次状态 40~80 MB；再存一份撤销就翻倍（实测 .rhs 160 MB）。
+		   状态特别大的机种不做撤销，文件只保留槽位本身。 */
+		if (currentState.Length > 32L * 1024 * 1024)
+		{
+			_stateFile.ClearUndoState();
+			try
+			{
+				_stateFile.Save();
+			}
+			catch
+			{
+			}
 			return;
 		}
 		UndoRecord undoRecord = new UndoRecord();
@@ -4907,10 +5504,7 @@ private void PressButton(int id, bool down)
 				return false;
 			}
 			bool flag;
-			lock (_emuLock)
-			{
-				flag = _core.Unserialize(undoRecord.State);
-			}
+			flag = UnserializeForState(undoRecord.State);
 			if (!flag)
 			{
 				MessageBox.Show("撤销失败：核心拒绝了撤销状态。", "撤销存读", MessageBoxButtons.OK, MessageBoxIcon.Hand);
@@ -5035,6 +5629,9 @@ private void PressButton(int id, bool down)
 		_motion3d = true;
 		_motionSpeed = 2.8f;
 		_motionReturn = 6.0f;
+		_pspResolution = "480x272";
+		_pspCpuCore = "JIT";
+		_pspAutoFrameSkip = false;
 		_micSource = "none";
 		_camImage = "";
 		_bottomAutoAligned = true;
@@ -5283,6 +5880,24 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "windowfree", StringComparison.OrdinalIgnoreCase))
 			{
 				_windowFree = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "pspres", StringComparison.OrdinalIgnoreCase))
+			{
+				if (text4 == "480x272" || text4 == "960x544" || text4 == "1440x816")
+				{
+					_pspResolution = text4;
+				}
+			}
+			else if (string.Equals(text3, "pspcpu", StringComparison.OrdinalIgnoreCase))
+			{
+				if (text4 == "JIT" || text4 == "IR JIT" || text4 == "Interpreter")
+				{
+					_pspCpuCore = text4;
+				}
+			}
+			else if (string.Equals(text3, "pspfs", StringComparison.OrdinalIgnoreCase))
+			{
+				_pspAutoFrameSkip = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
 			}
 		}
 	}
@@ -5683,6 +6298,9 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("ndsgba=").Append((_ndsGbaPath == null) ? "" : _ndsGbaPath).Append('\n');
 		stringBuilder.Append("ndsgbaask=").Append(_ndsGbaAsk ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsinterp=").Append(_ndsAudioInterp).Append('\n');
+		stringBuilder.Append("pspres=").Append(string.IsNullOrEmpty(_pspResolution) ? "480x272" : _pspResolution).Append('\n');
+		stringBuilder.Append("pspcpu=").Append(string.IsNullOrEmpty(_pspCpuCore) ? "JIT" : _pspCpuCore).Append('\n');
+		stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
 		stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
 		stringBuilder.Append("lastRomDir=").Append((_lastRomDir == null) ? "" : _lastRomDir).Append('\n');
 		File.WriteAllText(path, stringBuilder.ToString(), Encoding.UTF8);
@@ -5765,6 +6383,10 @@ private void PressButton(int id, bool down)
 			{
 			}
 		}
+		if (_ndsLinkRole > 0)
+		{
+			StopNdsLink();
+		}
 		if (_bottomForm != null && !_bottomForm.IsDisposed)
 		{
 			_ndsBottomBounds = _bottomForm.Bounds;
@@ -5777,7 +6399,7 @@ private void PressButton(int id, bool down)
 			}
 			_bottomForm = null;
 		}
-		if (flag && _core != null && _core.HasGame && _platform == RetroPlatform.NDS)
+		if (flag && _core != null && _core.HasGame && _platform == RetroPlatform.NDS && !_core.NetpacketSupported)
 		{
 			Hide();
 			FlushNdsSaveOnClose();

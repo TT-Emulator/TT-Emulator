@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -169,6 +169,30 @@ namespace RetroTool
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int ServiceLinkFn(int timeoutMs);
 
+    // ---- libretro netpacket（NDS 本地无线 = melonDS DS 的 LAN multiplayer）----
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void NetpacketStartFn(ushort clientId, IntPtr sendFn, IntPtr pollReceiveFn);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void NetpacketSendFn(int flags, IntPtr buf, UIntPtr len, ushort clientId);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void NetpacketReceiveFn(IntPtr buf, UIntPtr len, ushort clientId);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void NetpacketPollReceiveFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void NetpacketVoidFn();
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroNetpacketCallback
+    {
+        public IntPtr start;
+        public IntPtr receive;
+        public IntPtr stop;
+        public IntPtr poll;
+        public IntPtr connected;
+        public IntPtr disconnected;
+        public IntPtr protocol_version;
+    }
+
     internal sealed class LibretroCore : IDisposable
     {
         private const uint DEVICE_JOYPAD = 1;
@@ -215,12 +239,59 @@ namespace RetroTool
         private SyncFrameFn _syncFrame;
         private ServiceLinkFn _serviceLink;
 
+        // netpacket：核心通过 SET_NETPACKET_INTERFACE 交来的回调（NDS 本地无线用）
+        private RetroNetpacketCallback _netpacketCb;
+        private NetpacketSendFn _npSendCb;
+        private NetpacketReceiveFn _npRecvCb;
+        private NetpacketVoidFn _npStopCb;
+        private NetpacketVoidFn _npPollCb;
+        private int _npClientId = -1;
+        private string _username = "RetroTool";
+
+        /// <summary>netpacket 传输层（null = 不联机）。由前端在 StartNetpacket 之前设置。</summary>
+        public NdsLinkTransport NdsLink;
+
+        /// <summary>核心是否支持 netpacket（melonDS DS 支持；老 melonDS 不支持）。</summary>
+        public bool NetpacketSupported { get { return _netpacketCb.start != IntPtr.Zero; } }
+
+        public bool NetpacketActive { get { return _npClientId >= 0; } }
+
+        public int NetpacketClientId { get { return _npClientId; } }
+
+        /// <summary>核心交给前端的包数 / 交给核心的包数（诊断用）。</summary>
+        public long NetpacketSent;
+        public long NetpacketPolls;
+        public long NetpacketFlushes;
+        public double NetpacketWaitSpanMs;
+        public double NetpacketWaitMaxMs;
+        public long NetpacketPollBursts;
+        public long NetpacketReceived;
+
+        /// <summary>前端用户名（netpacket 的 MAC 由它派生，两个实例必须不同）。</summary>
+        public string Username
+        {
+            get { return _username; }
+            set { _username = string.IsNullOrEmpty(value) ? "RetroTool" : value; }
+        }
+
         private EnvCb _envCb;
         private VideoCb _videoCb;
         private AudioSampleCb _audioSampleCb;
         private AudioBatchCb _audioBatchCb;
         private InputPollCb _inputPollCb;
         private InputStateCb _inputStateCb;
+
+        /* ---- 核心日志（RETRO_ENVIRONMENT_GET_LOG_INTERFACE） ----
+           PPSSPP 等核心只有拿到日志接口才会打开自己的日志；没有它，核心启动失败/卡住时
+           前端什么都看不到。回调是 C 的变参函数；PPSSPP 固定按 ("[%s] %s", 两个字符串)
+           调用，这里按格式串里 %s 的个数取参数，其余情况只打印格式串。 */
+        private delegate void LogPrintfCb(int level, IntPtr fmt, IntPtr arg1, IntPtr arg2);
+        private static readonly LogPrintfCb LogPrintfKeepAlive = CoreLogPrintf;
+        private static readonly object CoreLogLock = new object();
+        /* 核心日志默认只丢弃：melonDS 这类核心每帧都打日志，逐条写文件会把模拟拖到
+           几 fps（实测 NDS 冒烟 30 秒都退不出来）。排查时设 RETROTOOL_CORE_LOG=1 才落盘。 */
+        private static readonly bool CoreLogToFile =
+            Environment.GetEnvironmentVariable("RETROTOOL_CORE_LOG") == "1";
 
         private readonly List<IntPtr> _envStrings = new List<IntPtr>();
         private readonly Dictionary<string, string> _coreOptions = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -599,6 +670,147 @@ namespace RetroTool
             return _serviceLink(timeoutMs);
         }
 
+        /// <summary>
+        /// 开始 netpacket 会话（NDS 本地无线）。必须在 LoadGame 之后调用：
+        /// melonDS DS 收到 start 后才会把模拟的 802.11 帧交给前端，而不是丢进本进程的
+        /// 单机 AP。clientId：0 = 1P（房主侧），1 = 2P。
+        /// </summary>
+        public bool StartNetpacket(int clientId)
+        {
+            if (_npClientId >= 0) return true;
+            if (_netpacketCb.start == IntPtr.Zero)
+            {
+                return false;
+            }
+            if (NdsLink == null || !NdsLink.Active)
+            {
+                return false;
+            }
+
+            if (_npRecvCb == null)
+            {
+                _npRecvCb = (NetpacketReceiveFn)Marshal.GetDelegateForFunctionPointer(
+                    _netpacketCb.receive, typeof(NetpacketReceiveFn));
+            }
+            if (_netpacketCb.stop != IntPtr.Zero && _npStopCb == null)
+            {
+                _npStopCb = (NetpacketVoidFn)Marshal.GetDelegateForFunctionPointer(
+                    _netpacketCb.stop, typeof(NetpacketVoidFn));
+            }
+            if (_netpacketCb.poll != IntPtr.Zero && _npPollCb == null)
+            {
+                _npPollCb = (NetpacketVoidFn)Marshal.GetDelegateForFunctionPointer(
+                    _netpacketCb.poll, typeof(NetpacketVoidFn));
+            }
+
+            _npSendCb = new NetpacketSendFn(OnNetpacketSend);
+            NetpacketStartFn start = (NetpacketStartFn)Marshal.GetDelegateForFunctionPointer(
+                _netpacketCb.start, typeof(NetpacketStartFn));
+            NetpacketPollReceiveFn poll = new NetpacketPollReceiveFn(OnNetpacketPollReceive);
+
+            start((ushort)clientId, Marshal.GetFunctionPointerForDelegate(_npSendCb),
+                  Marshal.GetFunctionPointerForDelegate(poll));
+            _npPollReceiveKeepAlive = poll;
+            _npClientId = clientId;
+            return true;
+        }
+
+        private NetpacketPollReceiveFn _npPollReceiveKeepAlive;
+
+        /// <summary>结束 netpacket 会话（核心会恢复到单机行为）。</summary>
+        public void StopNetpacket()
+        {
+            if (_npClientId < 0) return;
+            try
+            {
+                if (_npStopCb != null) _npStopCb();
+            }
+            catch
+            {
+            }
+            _npClientId = -1;
+        }
+
+        /// <summary>
+        /// 每帧调用一次（在 retro_run 之前）：把对端发来的包交给核心。
+        /// 核心自己的“等包”路径也会回调我们的 pollReceive，这里只是把帧间隙到达的包
+        /// 提前排进核心的队列，避免游戏在关键握手窗口里“没听到”对端。
+        /// </summary>
+        public void PumpNetpacket()
+        {
+            if (_npClientId < 0 || NdsLink == null) return;
+
+            try
+            {
+                byte[] packet;
+                while (NdsLink.TryReceive(out packet))
+                {
+                    DeliverNetpacket(packet, (ushort)NdsLink.LastSenderId);
+                }
+                if (_npPollCb != null) _npPollCb();
+            }
+            catch (Exception ex)
+            {
+                if (Environment.GetEnvironmentVariable("RETROTOOL_NDSLINK_LOG") == "1")
+                {
+                    try
+                    {
+                        string p = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "nds-link.log");
+                        Directory.CreateDirectory(Path.GetDirectoryName(p));
+                        File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.fff") +
+                            " pump error: " + ex.Message + "\r\n", Encoding.UTF8);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+        }
+
+        private void DeliverNetpacket(byte[] packet, ushort sender)
+        {
+            if (_npRecvCb == null || packet == null || packet.Length == 0) return;
+            IntPtr buf = Marshal.AllocHGlobal(packet.Length);
+            try
+            {
+                Marshal.Copy(packet, 0, buf, packet.Length);
+                _npRecvCb(buf, (UIntPtr)(uint)packet.Length, sender);
+                NetpacketReceived++;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+
+        /// <summary>核心要发包时回调（在 retro_run 线程上）。</summary>
+        private void OnNetpacketSend(int flags, IntPtr buf, UIntPtr len, ushort clientId)
+        {
+            int length = (int)len.ToUInt64();
+            if (length == 0) { NetpacketFlushes++; return; }   // FLUSH_HINT 空包
+            if (buf == IntPtr.Zero || NdsLink == null) return;
+            byte[] packet = new byte[length];
+            Marshal.Copy(buf, packet, 0, length);
+            NdsLink.Send(packet, length, clientId);
+            NetpacketSent++;
+        }
+
+        /// <summary>核心“等包”时回调（在 retro_run 内部），把对端包立刻喂回去。</summary>
+        private void OnNetpacketPollReceive()
+        {
+            NetpacketPolls++;
+            long pollAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_npPollFirst == 0) _npPollFirst = pollAt;
+            _npPollLast = pollAt;
+            if (NdsLink == null) return;
+            byte[] packet;
+            while (NdsLink.TryReceive(out packet))
+            {
+                DeliverNetpacket(packet, (ushort)NdsLink.LastSenderId);
+            }
+        }
+
+
         public void Init()
         {
             _getSystemInfo(out _systemInfo);
@@ -866,6 +1078,8 @@ namespace RetroTool
         public double MaxFrameMs;  // 单帧核心耗时峰值
         public long SlowFrames;    // 单帧核心耗时 >20ms 的次数
         private long _lastRunAt;
+        private long _npPollFirst;
+        private long _npPollLast;
 
         public void Run()
         {
@@ -884,6 +1098,8 @@ namespace RetroTool
                 }
                 _lastRunAt = now;
 
+                _npPollFirst = 0;
+                _npPollLast = 0;
                 long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 _run();
                 FrameCount++;
@@ -892,6 +1108,12 @@ namespace RetroTool
                     System.Diagnostics.Stopwatch.Frequency;
                 if (frameMs > MaxFrameMs) MaxFrameMs = frameMs;
                 if (frameMs > 20.0) SlowFrames++;
+                NetpacketWaitSpanMs = (_npPollFirst != 0 && _npPollLast > _npPollFirst)
+                    ? (_npPollLast - _npPollFirst) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 0.0;
+                if (NetpacketWaitSpanMs > NetpacketWaitMaxMs) NetpacketWaitMaxMs = NetpacketWaitSpanMs;
+                NetpacketWaitSpanMs = (_npPollFirst != 0 && _npPollLast > _npPollFirst)
+                    ? (_npPollLast - _npPollFirst) * 1000.0 / System.Diagnostics.Stopwatch.Frequency : 0.0;
+                if (NetpacketWaitSpanMs > NetpacketWaitMaxMs) NetpacketWaitMaxMs = NetpacketWaitSpanMs;
 
                 Action done = FrameDone;
                 if (done != null) done();
@@ -900,9 +1122,12 @@ namespace RetroTool
 
         /// <summary>
         /// 核心要求硬件渲染时，必须在“调用 retro_run 的线程”上建 GL 上下文并 make current，
-        /// 然后调核心的 context_reset；晚一步核心就会报 “Failed to set HW renderer”。
+        /// 然后调核心的 context_reset。
+        /// 上下文可以在 SET_HW_RENDER 时（retro_load_game 内）就先建好：PPSSPP 在 load_game
+        /// 里就会用 get_proc_address 初始化 GLEW，晚建会让它拿到一堆空函数指针。
+        /// context_reset 仍留到第一次 Run 再调，避免重入核心的加载流程。
         /// </summary>
-        private void EnsureHwRender()
+        private void EnsureHwContext()
         {
             if (!_hwRequested || _glHost != null) return;
 
@@ -917,7 +1142,20 @@ namespace RetroTool
                 return;
             }
             _glHost = host;
+            _hwResetPending = true;
             host.MakeCurrent();
+        }
+
+        private bool _hwResetPending;
+
+        private void EnsureHwRender()
+        {
+            if (!_hwRequested) return;
+            EnsureHwContext();
+            if (_glHost == null || !_hwResetPending) return;
+
+            _glHost.MakeCurrent();
+            _hwResetPending = false;
             if (_hwContextReset != IntPtr.Zero)
             {
                 HwResetFn reset = (HwResetFn)Marshal.GetDelegateForFunctionPointer(_hwContextReset, typeof(HwResetFn));
@@ -1195,7 +1433,7 @@ namespace RetroTool
                     return true;
                 case 13: // SET_DISK_CONTROL_INTERFACE
                     return false;
-                case 14: // SET_HW_RENDER：核心要硬件渲染（Citra/Azahar/Panda3DS）
+                case 14: // SET_HW_RENDER：核心要硬件渲染（Citra/Azahar/Panda3DS/PPSSPP）
                     if (data == IntPtr.Zero) return false;
                     _hwRequested = true;
                     _hwContextType = Marshal.ReadInt32(data, 0);
@@ -1212,6 +1450,10 @@ namespace RetroTool
                     _hwProcCb = HwGetProcAddress;
                     Marshal.WriteIntPtr(data, 16, Marshal.GetFunctionPointerForDelegate(_hwGetFboCb));
                     Marshal.WriteIntPtr(data, 24, Marshal.GetFunctionPointerForDelegate(_hwProcCb));
+                    /* 注意：这里只登记回调，不能在 SET_HW_RENDER 里建 GL 上下文。
+                       retro_load_game 在前端可能是 UI 线程调用，而渲染在另一条线程；
+                       上下文建在 A 线程再拿到 B 线程 make current 会 0xC0000005。
+                       真正的创建留到第一次 Run（渲染线程）里做，见 EnsureHwRender。 */
                     return true;
                 case 15: // GET_VARIABLE
                     return WriteCoreVariable(data);
@@ -1225,7 +1467,9 @@ namespace RetroTool
                 case 19: // GET_LIBRETRO_PATH
                     return WriteStringPtr(data, _corePath);
                 case 27: // GET_LOG_INTERFACE
-                    return false;
+                    if (data == IntPtr.Zero) return false;
+                    Marshal.WriteIntPtr(data, Marshal.GetFunctionPointerForDelegate(LogPrintfKeepAlive));
+                    return true;
                 case 31: // GET_SAVE_DIRECTORY
                     if (Environment.GetEnvironmentVariable("RETROTOOL_SAVEDIR_LOG") == "1")
                     {
@@ -1258,7 +1502,7 @@ namespace RetroTool
                     _av.geometry = (RetroGameGeometry)Marshal.PtrToStructure(data, typeof(RetroGameGeometry));
                     return true;
                 case 38: // GET_USERNAME
-                    return false;
+                    return WriteStringPtr(data, _username);
                 case 39: // GET_LANGUAGE
                     Marshal.WriteInt32(data, 0);
                     return true;
@@ -1286,6 +1530,11 @@ namespace RetroTool
                     return true;
                 case 69: // SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK
                     return true;
+                case 78: // SET_NETPACKET_INTERFACE（melonDS DS：本地无线 = LAN multiplayer）
+                    if (data == IntPtr.Zero) return false;
+                    _netpacketCb = (RetroNetpacketCallback)Marshal.PtrToStructure(
+                        data, typeof(RetroNetpacketCallback));
+                    return _netpacketCb.start != IntPtr.Zero;
                 case 25:
                 case 65561: // GET_SENSOR_INTERFACE（6 轴：加速度计 + 陀螺仪）
                     if (data == IntPtr.Zero) return false;
@@ -1391,6 +1640,54 @@ namespace RetroTool
             _envStrings.Add(p);
             Marshal.WriteIntPtr(data, p);
             return true;
+        }
+
+        private static string LogLevelName(int level)
+        {
+            switch (level)
+            {
+                case 0: return "D";
+                case 1: return "I";
+                case 2: return "W";
+                case 3: return "E";
+                default: return "?";
+            }
+        }
+
+        /// <summary>核心日志回调（变参，实际只用前两个字符串参数，见 RetroLogCallback）。</summary>
+        private static void CoreLogPrintf(int level, IntPtr fmt, IntPtr arg1, IntPtr arg2)
+        {
+            if (!CoreLogToFile) return;
+            try
+            {
+                string f = fmt == IntPtr.Zero ? "" : Marshal.PtrToStringAnsi(fmt);
+                if (f == null) f = "";
+                string a1 = arg1 == IntPtr.Zero ? "(null)" : Marshal.PtrToStringAnsi(arg1);
+                string a2 = arg2 == IntPtr.Zero ? "(null)" : Marshal.PtrToStringAnsi(arg2);
+                string text = f;
+                int seen = 0;
+                while (seen < 2)
+                {
+                    int at = text.IndexOf("%s", StringComparison.Ordinal);
+                    if (at < 0) break;
+                    string v = seen == 0 ? a1 : a2;
+                    text = text.Substring(0, at) + (v ?? "(null)") + text.Substring(at + 2);
+                    seen++;
+                }
+                text = text.Replace("\r", "").Replace("\n", " ");
+
+                lock (CoreLogLock)
+                {
+                    string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                    Directory.CreateDirectory(dir);
+                    File.AppendAllText(Path.Combine(dir, "core.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " [" + LogLevelName(level) + "] " + text + "\r\n",
+                        Encoding.UTF8);
+                }
+            }
+            catch
+            {
+            }
         }
 
         /// <summary>
@@ -2225,6 +2522,7 @@ namespace RetroTool
 
             try
             {
+                StopNetpacket();
                 UnloadGame();
                 _deinit();
             }

@@ -44,6 +44,7 @@ namespace RetroTool
         public const string GbaId = "gba";
         public const string NdsId = "nds";
         public const string ThreeDsId = "3ds";
+        public const string PspId = "psp";
 
         private const string Planned =
             "尚未接入该机种的核心（规划中）。\r\n\r\n" +
@@ -73,7 +74,12 @@ namespace RetroTool
                 "BIOS 可选：system\\bios7.bin / bios9.bin / firmware.bin（没有时用 FreeBIOS）。\r\n" +
                 "倒带因状态文件太大（约 6.5 MB/次）暂不支持；即时存档/读档可用。\r\n" +
                 "触摸：鼠标点画面即可（下屏），需要十字键时按方向键。"),
-            new PlatformDef("psp",     "PSP",        "PlayStation Portable",           false, Planned),
+            new PlatformDef("psp",     "PSP",        "PlayStation Portable",           true,
+                "PSP 用 PPSSPP 核心（cores\\ppsspp_libretro.dll），需要显卡 OpenGL；画面 480×272 单屏。\r\n" +
+                "核心资源：把 PPSSPP 的 assets 放到 system\\PPSSPP\\（缺了核心会提示 Core system files missing）。\r\n" +
+                "倒带不支持（状态约 80 MB/次）；即时存档可用但文件很大。\r\n" +
+                "存档由核心写进 memstick 目录（saves\\Native\\PSP\\<游戏>\\），不是前端 .sav。\r\n" +
+                "本版先把“能加载、出画面、按键/摇杆、存档目录”打通，PSP 页的设置项后续补。"),
             new PlatformDef("3ds",     "3DS",        "Nintendo 3DS",                   true,
                 "3DS 用 Azahar/Citra 核心（cores\\azahar_libretro.dll，找不到再试 citra/panda3ds），需要显卡 OpenGL。\r\n" +
                 "系统数据：把 Citra/Azahar 的 sysdata 放到 system\\3ds\\sysdata\\（共享字体），否则部分游戏起不来。\r\n" +
@@ -99,6 +105,8 @@ namespace RetroTool
                     return NdsId;
                 case RetroPlatform.ThreeDS:
                     return ThreeDsId;
+                case RetroPlatform.PSP:
+                    return PspId;
                 default:
                     return GbaId;
             }

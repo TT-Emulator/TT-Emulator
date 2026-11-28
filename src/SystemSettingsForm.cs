@@ -73,6 +73,14 @@ namespace RetroTool
         private ComboBox _tdsMicBox;
         private TextBox _tdsCamBox;
 
+        /* ---- PSP ---- */
+        private string _pspResolution = "480x272";
+        private string _pspCpuCore = "JIT";
+        private bool _pspAutoFrameSkip;
+        private ComboBox _pspResBox;
+        private ComboBox _pspCpuBox;
+        private CheckBox _pspAutoSkipBox;
+
         private CheckBox _ndsBottomTopBox;
         private ComboBox _ndsLayoutBox;
         private NumericUpDown _ndsGapBox;
@@ -250,6 +258,29 @@ namespace RetroTool
         public bool ResultFullscreen { get { return _fullscreenWanted; } }
         public string ResultBackgroundImage { get { return _backgroundImage; } }
 
+        public string ResultPspResolution
+        {
+            get
+            {
+                int i = _pspResBox == null ? -1 : _pspResBox.SelectedIndex;
+                return (i >= 0 && i < PspResolutionValues.Length) ? PspResolutionValues[i] : _pspResolution;
+            }
+        }
+
+        public string ResultPspCpuCore
+        {
+            get
+            {
+                int i = _pspCpuBox == null ? -1 : _pspCpuBox.SelectedIndex;
+                return (i >= 0 && i < PspCpuValues.Length) ? PspCpuValues[i] : _pspCpuCore;
+            }
+        }
+
+        public bool ResultPspAutoFrameSkip
+        {
+            get { return _pspAutoSkipBox != null ? _pspAutoSkipBox.Checked : _pspAutoFrameSkip; }
+        }
+
         /// <summary>选/清除背景图时立即触发（不用等“确定”）。</summary>
         public event EventHandler BackgroundChanged;
 
@@ -294,6 +325,18 @@ namespace RetroTool
         private static readonly string[] NdsConsoleValues = { "DS", "DSi" };
         private static readonly string[] NdsConsoleLabels = { "DS（兼容性最好）", "DSi（部分 DSi 专用游戏）" };
 
+        /* ---- PSP 选项（核心键值 / 界面文字） ---- */
+        private static readonly string[] PspResolutionValues = { "480x272", "960x544", "1440x816" };
+        private static readonly string[] PspResolutionLabels =
+        {
+            "1x（480×272，真机）", "2x（960×544，更清晰）", "3x（1440×816，很吃显卡）"
+        };
+        private static readonly string[] PspCpuValues = { "JIT", "IR JIT", "Interpreter" };
+        private static readonly string[] PspCpuLabels =
+        {
+            "Dynarec（JIT，最快，推荐）", "IR 解释器（较慢，兼容性备选）", "解释器（最慢，排查用）"
+        };
+
         public SystemSettingsForm(ScaleMode mode, InactiveMode inactive, int volume, string audioDevice,
             bool speedMuteAudio, string gbModel, string gbPalette, bool sgbBorders, bool bootAnimation,
             string lockedTabId, string ndsLayout, int ndsScreenGap, string ndsTouchMode,
@@ -301,7 +344,8 @@ namespace RetroTool
             bool ndsGbaAsk, string ndsAudioInterp, bool ndsDualScreen, bool ndsBottomTopmost, bool windowFree,
             bool ndsBottomChromeless, bool ndsBottomFullscreen, bool threeDsDual,
             string threed, int threedFactor, bool motion3d, string micSource, string camImage, bool fullscreen, string backgroundImage,
-            float motionSpeed, float motionReturn)
+            float motionSpeed, float motionReturn,
+            string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false)
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -335,6 +379,9 @@ namespace RetroTool
             _camImage = camImage == null ? "" : camImage;
             _backgroundImage = backgroundImage == null ? "" : backgroundImage;
             _fullscreenWanted = fullscreen;
+            _pspResolution = IsOneOf(pspResolution, PspResolutionValues) ? pspResolution : "480x272";
+            _pspCpuCore = IsOneOf(pspCpuCore, PspCpuValues) ? pspCpuCore : "JIT";
+            _pspAutoFrameSkip = pspAutoFrameSkip;
 
             Text = "系统设置";
             ClientSize = new Size(1160, 700);
@@ -835,6 +882,10 @@ namespace RetroTool
                 {
                     BuildThreeDsTab(page, def);
                 }
+                else if (def.Id == PlatformRegistry.PspId)
+                {
+                    BuildPspTab(page, def);
+                }
                 else
                 {
                     BuildPlannedTab(page, def);
@@ -1267,6 +1318,56 @@ namespace RetroTool
             };
             page.Controls.Add(lblMrVal);
             AddHelp(page, 636, 240, "按下速度：越大越快到达目标姿态（默认 2.8/秒）。\r\n回正速度：松开后回到中性的速度（默认 6.0/秒，通常比按下快）。");
+        }
+
+        private void BuildPspTab(TabPage page, PlatformDef def)
+        {
+            Label lblRes = new Label();
+            lblRes.Text = "渲染分辨率";
+            lblRes.SetBounds(12, 18, 90, 22);
+            page.Controls.Add(lblRes);
+
+            _pspResBox = new ComboBox();
+            _pspResBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            foreach (string s in PspResolutionLabels) _pspResBox.Items.Add(s);
+            _pspResBox.SelectedIndex = Math.Max(0, Array.IndexOf(PspResolutionValues, _pspResolution));
+            _pspResBox.SetBounds(110, 16, 300, 24);
+            page.Controls.Add(_pspResBox);
+
+            Label lblCpu = new Label();
+            lblCpu.Text = "CPU 核心";
+            lblCpu.SetBounds(12, 58, 90, 22);
+            page.Controls.Add(lblCpu);
+
+            _pspCpuBox = new ComboBox();
+            _pspCpuBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            foreach (string s in PspCpuLabels) _pspCpuBox.Items.Add(s);
+            _pspCpuBox.SelectedIndex = Math.Max(0, Array.IndexOf(PspCpuValues, _pspCpuCore));
+            _pspCpuBox.SetBounds(110, 56, 300, 24);
+            page.Controls.Add(_pspCpuBox);
+
+            _pspAutoSkipBox = new CheckBox();
+            _pspAutoSkipBox.Text = "允许自动跳帧（默认关；关了更接近真机节奏，卡的话再开）";
+            _pspAutoSkipBox.Checked = _pspAutoFrameSkip;
+            _pspAutoSkipBox.SetBounds(12, 96, 650, 24);
+            page.Controls.Add(_pspAutoSkipBox);
+
+            Label lblNote = new Label();
+            lblNote.Text =
+                "PSP 用 PPSSPP 核心（cores\\ppsspp_libretro.dll，需要显卡 OpenGL）。\r\n" +
+                "画面：真机 480×272；2x/3x 只提高内部渲染分辨率（窗口会跟着变大）。\r\n" +
+                "改完请重载 ROM（文件 → 重载 ROM）生效。\r\n" +
+                "存档由核心写进 saves\\Native\\PSP\\<游戏>\\（memstick 结构），不是前端 .sav；\r\n" +
+                "即时存档每次约 40~80 MB，倒带已按机种能力禁用。";
+            lblNote.SetBounds(12, 140, 650, 110);
+            page.Controls.Add(lblNote);
+
+            AddHelp(page, 420, 17,
+                "渲染分辨率：1x = 真机 480×272；2x/3x 是 PPSSPP 的超采样，画质更细但更吃显卡，\r\n" +
+                "窗口按核心上报的尺寸放大。改完重载 ROM 生效。");
+            AddHelp(page, 420, 57,
+                "CPU 核心：Dynarec（JIT）最快，默认；IR 解释器 / 解释器用于 JIT 出问题时排查，会明显变慢。\r\n" +
+                "改完重载 ROM 生效。");
         }
 
         private void BuildPlannedTab(TabPage page, PlatformDef def)

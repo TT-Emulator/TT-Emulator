@@ -1,11 +1,11 @@
 # RetroTool 交接文档（索引）
 
-> **项目状态：可分发朋友测试（2026-11-27 23:30）**
-> 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS 已接入，联机按用户要求暂停**。
-> 新会话先读本文件顶部“2026-11-27 夜间会话交接” → `handover\0-项目总目标.md` → 自己负责的那一层；
+> **项目状态：PSP 雏形已跑通（2026-11-28 14:00）**
+> 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
+> 新会话先读本文件顶部“2026-11-28 PSP 雏形” → `handover\0-项目总目标.md` → 自己负责的那一层；
 > 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
 
-更新：2026-11-27 23:30（已发布 GitHub + v0.1-test 测试包；新增 NDS/3DS 双屏、手柄/按键/动作感应、设置与图标等，详见下方“2026-11-27 夜间”）
+更新：2026-11-28 14:00（PSP 雏形：PPSSPP 核心 + 资源 + 前端接线；真实主窗口 480×272 / 59.9fps / 音频正常，详见 3.4-PSP）
 
 > **本轮（2026-11-27 凌晨，已完成）**：NDS 的“屏幕呈现 → 自由布局”改成**双窗口**（上屏主窗口 + 下屏独立窗口，
 > 可放第二块/触摸屏），并把同一套逻辑**应用到 3DS**；修掉标题栏遮挡、上屏黑边、下屏边框细一圈、水平偏移、
@@ -30,6 +30,111 @@
 > 但新旧构建的 loopback 录音毛刺指标完全一致，**用户听到的“片头毛爆”还没客观复现**，需要按
 > [NDS音频毛爆-20261126-handoff.md](handover/NDS音频毛爆-20261126-handoff.md) §4 抓一次 clicks/日志。
 
+
+## 2026-11-28 PSP 雏形（最新，先读这一节）
+
+> **结论：PSP（PPSSPP libretro）已在 RetroTool 真实主窗口跑起来**——homebrew `.pbp` 和 `.iso` 都出画面，
+> 真机 `480×272`、音频 44100 Hz、核心 59.94fps / 重绘 59.3fps、启动后最长帧间隔 ≈17.4ms、0 长帧。
+> **还没有商业 PSP 游戏验收**（本机没有任何 PSP ROM），所以只算雏形。
+>
+> - 核心：`cores\ppsspp_libretro.dll` = **15,935,488 B**，SHA-256 `E5C30EF6…`（libretro buildbot nightly 2026-11-27）；
+> - 资源：`system\PPSSPP\`（PPSSPP 1.20.4 便携版 assets，189 文件 / 21.4 MB），缺了会报 `Core system files missing`；
+> - 验收素材：`C:\dev\_psp\roms\` 的 `HelloWorldPSP.pbp`（77,924 B）、`cube.iso`（468,992 B），来自
+>   [pspautotests](https://github.com/hrydgard/pspautotests) 的 demos（开源 homebrew）；
+> - 证据：`smoke-shot.png`（主窗口 HelloWorld 画面）、`_scratch\psp-hello.png`、`_scratch\psp-cube.png`；
+>   `smoke-info.txt` 里 `platform=PSP`、`av=480x272`、`audio_open=True`、`clicks=0`；
+>   `PspSpeedTest` 10 秒 `avg_emu=59.2 / avg_paint=59.3 / core_fps=59.940`；
+>   输入：`controller.pbp` 在真实主窗口按住 `T`（摇杆上）→ `Analog Y 128→03`，截图 `_scratch\psp-input-*.png`；
+>   `.iso` 也走真实主窗口验过（cube.iso，`av=480x272`）；
+> - **2026-11-28 第二轮**：PSP 设置页（分辨率 1x/2x/3x、CPU 核心、自动跳帧）`PspSettingsTest` **16/16 PASS**，
+>   2x 实测 `av=960x544`；即时存档 `PspStateTest` **PASS**（`.rhs` 83,894,469 B，跨进程重开再读也 PASS）；
+>   按键映射 `PspInputTest` **12/12 PASS**（A○/B×/X△/Y□/L/R/Start/Select/十字）；
+>   为此修掉两个连带问题：**状态操作必须在渲染线程执行**（UI 线程直接 serialize → 0xC0000005）、
+>   槽位上限 64 MB→256 MB（PPSSPP 80 MB 才能读回）+ 大状态不存 undo（.rhs 从 160 MB 降到 80 MB）；
+> - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；
+>   ② GL 上下文只能在渲染线程第一次 `Run()` 建，在 UI 线程 `LoadGame` 里建会 `0xC0000005`；
+> - 下一步：补 △○×□/L/R/Start/手柄按键 → 用户给真实 ISO 后验收重负载/存档 → PSP/SAVEDATA 存→关→再开→续关 → 摇杆死区；
+> - 详细：[3.4-PSP.md](handover/3.4-PSP.md)。
+>
+> **GitHub 仓库地址已确认**：`https://github.com/TT-Emulator/TT-Emulator.git`（公开，默认 `master`），
+> 远端 `master` = 本地 `TT-Emulator-Repo` HEAD = `ba2f4a4f…`。注意：本机 `git fetch/push` 到 github.com
+> 会被 `Connection was reset`，但 `api.github.com` / `raw.githubusercontent.com` / `codeload` 正常；
+> 推送需要在网络恢复后重试（或先本地 commit，见 §6）。
+
+## 2026-11-28 凌晨会话交接（NDS 联机，上一轮）
+
+> **结论：NDS 本地双实例联机已打通（RetroTool 双窗口实测进比赛）。** 用第二个核心
+> `cores\melondsds_libretro.dll`（melonDS DS 1.4.0，支持 libretro netpacket），前端自己用 UDP 回环
+> 把两个 RetroTool 进程的 802.11 帧互通；**马里奥赛车DS 实测：两实例互见 → 大厅 2/8（P1/P2）→
+> CUT OFF → 选 VS/人物/卡丁车/规则 → 同场对局（Desert Hills，两边计时 0:29.054 / 0:29.122，P1 1st、P2 2nd）**。
+> 探针（无 UI）也在 Figure-8 Circuit 进过比赛。
+>
+> - 前端：`RetroTool.exe`（4K 最大化 UI 修复 + 入会音频缓冲 + 默认 base6/max12；base4 手动会固件错误）（含 NDS 联机 + 光标关闭 + 音频缓冲 70ms +
+>   ttver 核心门禁），SHA-256 `0FEB9761…`；
+> - 联机核心：`cores\melondsds_libretro.dll` = **9,341,174 B**，SHA-256 `0886FB11…`（自适应 6→12ms；v3 入会预算实测 Communication error，已回退）
+>   （**自编译** melonDS DS 1.4.0-ttver1-20261128：MP 收包等待默认 8ms、可用
+>   `RETROTOOL_MP_RECV_TIMEOUT_MS` 覆盖，版本串带 ttver；详见 `cores\README-melonDS-DS-ttver1.txt`
+>   和 [3.3-NDS §2.17](handover/3.3-NDS.md)）；原版 `melondsds_libretro_stock.dll`、上一版二进制补丁
+>   `melondsds_libretro_binpatch8ms.dll` 都保留可回滚；
+> - **NDS 联机只对 ttver 核心开放**：用户自己导入的原版核心可单机，点联机会被拒绝并提示；
+> - 回滚：`C:\dev\_backup-ttcore-20261128_0645\`（exe + src + TT 核心 + 原版 + 构建日志）、
+>   `C:\dev\_backup-nds-linkfix-20261128_0100\`、`C:\dev\_backup-nds-link-20261128_0030\`；
+> - **2026-11-28 第二轮修复**（详见 [3.3-NDS §2.16](handover/3.3-NDS.md)）：
+>   ① 下屏点击白点 = 新核心的 OSD 光标，设 `melonds_show_cursor=disabled` 修掉；
+>   ② 卡顿实测是核心 MP 等包 25ms×多次（maxFrame 150ms、fps 52，探针无 UI 也一样）→ 核心补丁 8ms 后
+>   maxFrame≈50ms、fps≈60，探针 120 秒跑到赛道（Figure-8，计时正常）；② 2/4/6ms 会 Communication error，8ms 是折中；
+>   ③ 联机时音频目标队列 70ms 吸收 50ms 停顿（音乐不断，代价 ~70ms 声音延迟）；④ 帧同步（共享内存锁步）实测会单边 3~10fps/黑屏，已关闭；
+> - **2026-11-28 第三轮：卡顿改用帧率判定（用户要求）**，详见 [3.3-NDS §2.18](handover/3.3-NDS.md)：
+>   - 探针/前端逐秒输出 `fps / maxFrame / slow+(>20ms 帧数) / gaps+ / audio 欠载+clicks+`；
+>   - **本机 TT 核心（8ms）实测并不合格**：加入那几秒 `maxFrame 67~74ms、slow+ 2~11/s`；
+>     比赛段 `maxFrame 64~71ms、slow+ 0~3/s`；100 秒最高 **96.8ms**，共 173 帧 >20ms（≈1.7/s）；
+>     单实例（没进 MP）才是 `maxFrame ≤8.3ms、slow+=0`；
+>   - 传输层加了人为延迟/抖动/丢包开关（`RETROTOOL_NDSLINK_DELAY_MS/JITTER_MS/LOSS_PCT`）：
+>     单向 10ms + 8ms 超时 → **Communication error**；10/20ms + 25~40ms 超时 →
+>     `maxFrame 302~454ms`，脚本都走不到建组。**只调超时做不了 LAN**；
+>   - **每帧 MP 等待预算实验（`RETROTOOL_MP_FRAME_BUDGET_MS`）失败**：12/16ms 加入后 ~10 秒掉线、
+>     20ms 连加入都失败，已默认关闭（只留代码）；“截断等待”会破坏握手，和短超时同因；
+>   - **自编译核心 vs 8ms 补丁的 A/B（60s 双实例）**：补丁核心 maxFrame 52.8ms / avgMax 27.8ms /
+>     slow+122；自编译核心 95.5ms / 42.4ms / 147 → **卡顿仍高于 8ms 补丁版，验收没达标**；
+>     换 steady_clock、开 LTO、软件渲染都无改善；源码核对 GitHub main / GitLab HEAD 同为 f394adb、melonDS fork 16f127d（buildbot 同源）→ 差异更可能在编译器/工具链（MSVC vs MinGW GCC）；
+>   - **计数器（`RETROTOOL_MP_STATS=1`）定位根因**：JIT 开时每秒约 170 次收包调用、~55 次超时、
+>     poll 150~195 万次、**等包总时长约 0.5~0.6 秒/秒**；空闲大厅才低。即卡顿是“等不到包的 8ms 超时”
+>     累积，不是丢包/渲染；关 JIT、-O2、LTO、steady_clock 都救不了；
+>   - **主表（探针 v3 `4ADD5485…`，60s×3 交错）**：8ms 的 TT 仍比补丁核心差（P1 p99 62 vs 49、
+>     >50ms 帧 32~33 vs 5~7；P2 同样 33~34 vs 3~5）；**5ms 的 TT 与补丁核心同级**
+>     （P1 p99 44~46、>50ms 8~16；P2 p99 38~45、>50ms 4~11）；
+>   - **5ms 稳定性 6×120s**：5 次进比赛且链路到结束，1 次约 90s 掉线（大厅→比赛切换附近）；
+>   - **自适应超时定为 base=6ms / max=12ms（超时直接跳到上限）**：`0886FB11…`，9,341,174 B，
+>     8 次 120 秒（3+5）全部进比赛且链路到结束；P1 p99 50.2~51.2ms、>33ms 84~90；对照补丁核心
+>     p99 49.2、>33ms 89、excess +3~5%，满足 ≤1.10× 相对标准；已装进 `cores\`；
+>     固定 5ms（5/6）、6→8 步进（2/3）都因掉线被淘汰；
+>   - 环境变量：`RETROTOOL_MP_RECV_TIMEOUT_MS`（起步 6）、`RETROTOOL_MP_RECV_TIMEOUT_MAX_MS`（上限 12）；
+>   - **测试互斥**：启动探针/RetroTool 前先跑 `D:\NdsTeam\wait-for-team.ps1`（或轮询
+>     `_test-active.flag` + NdsTeam/NdsTeamProbe 进程），双方测试互不干扰；
+>   - **互联网目标已澄清**：不是“只做 WFC”，而是**用互联网模拟两台 RetroTool 的本地无线**
+>     （虚拟 Wi-Fi 中继，见 3.3-NDS §2.19）；WFC 是另一条独立路线；
+>   - **MSVC 走不通**：装好 MSVC 19.51 后，melonDS CMake 缺 `dirent.h`（DIRENT_INCLUDE_DIRS），
+>     上游也明确不支持 MSVC；libretro Windows buildbot 本来就是 MinGW GCC；
+>   - **能力边界**（见 [3.3-NDS §2.19](handover/3.3-NDS.md)）：DS 本地无线不可能穿公网；
+>     补充 §2.28：回包窗口 ≈1ms，互联网 RTT 20~100ms 直接转发必然失败；可选 A LAN / B WFC /
+>     C 时间戳翻译中继（研究）/ D 回滚锁步（大工程）；
+>     
+>     melonDS 单机 LAN 是 ENet 7063/7064 有线模式，与本核心 netpacket 不互通；互联网只能走 WFC
+>     （libslirp + Wiimmfi/Kaeru）；我们的 `RTNL` UDP 只能 RetroTool↔RetroTool；
+>   - 下一步：不阻塞收包 + 按 RTT 的延迟帧缓冲（LAN 1~2 帧、WAN 3~4 帧），达标线
+>     `fps≥59.5、maxFrame≤20ms、slow+=0` 才算“不卡”；
+> - **GitHub 发布**：https://github.com/TT-Emulator/TT-Emulator/releases/tag/ttver1-20261128
+> - 一键验收：`tools\NdsAcceptance.ps1`（互斥等待 + 180s 双探针 + P1/P2 分位 + 比赛截图，输出 PASS/FAIL）
+> - 探针：`tools\NdsLinkProbe.exe`（两进程、脚本化按键/触摸、逐秒 netpacket 收发统计）；
+>   证据截图 `_scratch\nds-link-evidence-20261128\`（probe-lobby/p1p2、probe-race/p1p2、ui-lobby/p1p2、ui-race/p1p2、ui-run.log）；
+>   RetroTool 真实双窗口：ui3 大厅 2/8（P1 发 14,214 包 / 854 KB、`drop=0 err=0`）；
+>   **ui4 进比赛（Desert Hills，0:29 计时）**；脚本 `_scratch\nds-link-ui-test-v3.ps1`；
+>   **注意**：那边的“进比赛”是用户手动点的菜单——前端窗口的 PostMessage 键盘注入不可靠，
+>   自动化只能驱动探针（无窗口）或需要用户操作；
+> - 用法：菜单“工具 → NDS 联机（本机双开：1P + 2P）”，或两个进程加 `--nds-link 1|2 --nds-link-port N --nds-link-token HEX`。
+>
+> **注意/边界**：只能本机、只能 2 人；联机模式强制新核心，**即时存档与老核心不兼容**（19.5 MB vs 6.5 MB），
+> 电池存档 `.sav` 由前端读写、格式一致；联机时屏幕布局固定 top-bottom；2P 存档在 `saves\Native\NDS\<游戏>\P2\`。
 
 ## 2026-11-27 夜间会话交接（最新，先读这一节）
 
@@ -241,6 +346,7 @@ RetroTool = **像真机一样的** GBA（后续多机种）模拟器 + 方便游
 | L2 | [3.1-GBA核心.md](handover/3.1-GBA核心.md) | mGBA fork、构建部署、libretro 改造、BIOS、SIO 现状、诊断日志 |
 | L2 | [3.2-其他机种.md](handover/3.2-其他机种.md) | GB/GBC 第一版：平台分派、存档/RTC、窗口、BIOS、已知限制 |
 | L2 | [3.3-NDS.md](handover/3.3-NDS.md) | NDS（melonDS）：双屏、触摸、分离式+转轴、窗口解锁、Slot-2 GBA、存档/状态、边界 |
+| L2 | [3.4-PSP.md](handover/3.4-PSP.md) | PSP（PPSSPP）：核心/资源、OpenGL 渲染、480×272、音频/输入接线、关键坑、边界 |
 | L3 | [3.1.1-GBA-联机.md](handover/3.1.1-GBA-联机.md) | 联机协议层：SIO 语义、MULTI 流程、1~4 人、热插拔 |
 | L3 | [3.1.2-GBA-单卡下载.md](handover/3.1.2-GBA-单卡下载.md) | multiboot 协议、BIOS 反汇编、测试 ROM、`.bss` 坑 |
 | **L4** | [3.1.1.1-联机-本机与局域网.md](handover/3.1.1.1-联机-本机与局域网.md) | 旧 netlink 引擎：TCP 传输层、帧锁步 vs 传输锁步、失败数据 |

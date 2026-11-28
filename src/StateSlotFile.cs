@@ -40,7 +40,7 @@ namespace RetroTool
         private const string Magic = "RHS2";
         private const uint FormatVersion = 4;
         private const uint MinFormatVersion = 2;   // v4 起每个槽位多记 Slot-2 GBA 卡路径
-        private const int MaxEntryBytes = 64 * 1024 * 1024;
+        private const int MaxEntryBytes = 256 * 1024 * 1024;   // PSP/3DS 状态可达 100 MB+
         private const int MaxThumbBytes = 4 * 1024 * 1024;
         private const int MaxNoteBytes = 2048;
 
