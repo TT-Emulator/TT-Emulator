@@ -896,6 +896,9 @@ internal sealed class MainForm : Form
 			Decrypt3dsRom();
 		};
 		toolStripMenuItem3.DropDownItems.Add(toolStripMenuItem5);
+		ToolStripMenuItem discConvert = new ToolStripMenuItem("光盘镜像转换…");
+		discConvert.Click += delegate { OpenDiscImageConvert(); };
+		toolStripMenuItem3.DropDownItems.Add(discConvert);
 		toolStripMenuItem.DropDownItems.Add(toolStripMenuItem3);
 		_miRecent = new ToolStripMenuItem("打开历史");
 		_miRecent.DropDownOpening += delegate
@@ -1320,6 +1323,23 @@ internal sealed class MainForm : Form
 		if (dialogResult == DialogResult.OK && !string.IsNullOrEmpty(ciaConvertForm.OutputPath) && File.Exists(ciaConvertForm.OutputPath))
 		{
 			LoadRom(ciaConvertForm.OutputPath);
+		}
+	}
+
+	private void OpenDiscImageConvert()
+	{
+		string initial = null;
+		if (!string.IsNullOrEmpty(_romPath) &&
+			(Path.GetExtension(_romPath).Equals(".mdx", StringComparison.OrdinalIgnoreCase) ||
+			 Path.GetExtension(_romPath).Equals(".cue", StringComparison.OrdinalIgnoreCase) ||
+			 Path.GetExtension(_romPath).Equals(".iso", StringComparison.OrdinalIgnoreCase) ||
+			 Path.GetExtension(_romPath).Equals(".chd", StringComparison.OrdinalIgnoreCase)))
+		{
+			initial = _romPath;
+		}
+		using (DiscImageConvertForm form = new DiscImageConvertForm(initial))
+		{
+			form.ShowDialog(this);
 		}
 	}
 

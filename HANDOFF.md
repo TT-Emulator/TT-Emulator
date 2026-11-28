@@ -127,6 +127,11 @@
 >   HuCard 实测：Bomberman '93 / PC Genjin / Gradius，`platform=PCE av=256x243`、59.8fps、2P PASS。
 >   PCE CD 已用 `system\syscard3.pce` 启动血之轮回：BIOS 画面→Run→Konami→开场旁白，59.8fps；
 >   仅到开场，未进关卡/存档/2P CD；`.chd` 仍归 PSP。详见 [3.6-PCE.md](handover/3.6-PCE.md)。
+> - **2026-11-28 第十七轮：光盘镜像转换**（文件 → ROM 操作 → 光盘镜像转换…）：
+>   支持 MDX/ISO/CUE+BIN/CCD/CHD 源，输出 ISO / CUE+BIN / CHD（CHD 需 `chdman.exe`）；
+>   MDX 是 Daemon Tools 容器，本机这份是 **Saturn**《月下夜想曲》，不是 PS1；
+>   MDX 实测剥离 64B 头 + ISO PVD 截断，输出 421,955,584 B，SHA-256 与手工剥离版一致；
+>   PS1 仍缺一份真正的 PS1 镜像（Beetle PSX 核心/BIOS 已准备）。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

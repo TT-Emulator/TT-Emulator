@@ -51,6 +51,16 @@ FC / SFC / MD / PCE 原生 1P/2P 同屏，不需要开两个窗口；联机线�
 - 商业 ROM 不进 Git；新 ROM 丢进对应平台目录后，运行
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools\UpdateTestRomManifest.ps1` 更新清单。
 
+## 光盘镜像转换
+
+`文件 → ROM 操作 → 光盘镜像转换…`：
+
+- 源：`.mdx`（Daemon Tools）、`.iso`、`.cue`+`.bin`、`.ccd`+`.img`、`.chd`；
+- 目标：ISO、CUE/BIN、CHD（CHD 需要 `chdman.exe` 放程序目录或 `tools\`）；
+- MDX 会剥离 64 字节头，并按 ISO PVD 的 volume size 截掉尾部元数据；
+- **ISO 只保留第一条数据轨**；PS1/Saturn 有 CD 音轨的游戏请选 CUE/BIN 或 CHD；
+- 纯 `.bin` 需要同名 `.cue` 才能知道轨道布局。
+
 ## FC / SFC / MD 双人（同屏 2P）
 
 - 这三个机种由核心原生支持 2P（libretro port 1），**不需要开两个 RetroTool 窗口**。
@@ -75,7 +85,7 @@ FC / SFC / MD / PCE 原生 1P/2P 同屏，不需要开两个窗口；联机线�
 
 | 菜单 | 内容 |
 |---|---|
-| 文件 | 打开 ROM…（Ctrl+O）、退出 |
+| 文件 | 打开 ROM…（Ctrl+O）、ROM 操作（CIA 转 CCI / 3DS 解密 / 光盘镜像转换）、退出 |
 | 游戏 | 速度（逐帧 / 10%…200%）、暂停/继续、即时存档 ▸、即时读档 ▸、即时存档管理器… |
 | 视图 | 缩放模式（整数倍 / 等比缩放 / 拉伸，带勾选）、全屏 |
 | 设置 | 系统设置…（F1：缩放 + 窗口失焦 + 输出设备 + 音量）、按键设置…、音量增大、音量减小 |
