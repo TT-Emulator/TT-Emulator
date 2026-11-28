@@ -2681,6 +2681,7 @@ internal sealed class MainForm : Form
 		stringBuilder.Append("ndsportrait=").Append(_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off").Append('\n');
 				stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
+		stringBuilder.Append("ndsbottomauto=").Append(_bottomAutoAligned ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndsfreetop=").Append(NormRectToString(_ndsTopNorm)).Append('\n');
 				stringBuilder.Append("ndsfreebottom=").Append(NormRectToString(_ndsBottomNorm)).Append('\n');
 				stringBuilder.Append("ndsgba=").Append((_ndsGbaPath == null) ? "" : Path.GetFileName(_ndsGbaPath)).Append('\n');
@@ -4622,6 +4623,7 @@ internal sealed class MainForm : Form
 				else
 				{
 					AlignAndFitBottom();
+					_bottomAutoAligned = true;
 				}
 			}
 			Invalidate();
@@ -4843,6 +4845,7 @@ internal sealed class MainForm : Form
 							else
 							{
 								AlignAndFitBottom();
+								_bottomAutoAligned = true;
 							}
 						}
 					}
@@ -6990,6 +6993,10 @@ private void PressButton(int id, bool down)
 			{
 				_ndsBottomBounds = ParseBounds(text4, _ndsBottomBounds);
 			}
+			else if (string.Equals(text3, "ndsbottomauto", StringComparison.OrdinalIgnoreCase))
+			{
+				_bottomAutoAligned = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
 			else if (string.Equals(text3, "ndsfreetop", StringComparison.OrdinalIgnoreCase))
 			{
 				_ndsTopNorm = ParseNormRect(text4, _ndsTopNorm);
@@ -7283,6 +7290,7 @@ private void PressButton(int id, bool down)
 		}
 		/* 先按主窗口上屏的像素高度给下屏同样的竖屏尺寸；位置稍后改成左右平齐。 */
 		AlignBottomBelowMain();
+		_bottomMovingProgrammatic = true;
 
 		Screen screen = Screen.FromRectangle(base.Bounds) ?? Screen.PrimaryScreen;
 		Rectangle wa = screen.WorkingArea;
@@ -7321,6 +7329,8 @@ private void PressButton(int id, bool down)
 
 		base.Location = new Point(x, y);
 		_bottomForm.Location = new Point(base.Right + gap, y);
+		_bottomMovingProgrammatic = false;
+		_bottomAutoAligned = true;
 		_ndsBottomBounds = _bottomForm.Bounds;
 	}
 
@@ -7367,7 +7377,7 @@ private void PressButton(int id, bool down)
 			return;
 		}
 		Rectangle bounds = _ndsBottomBounds;
-		bool flag = bounds.Width >= 80 && bounds.Height >= 60;
+		bool flag = !_bottomAutoAligned && bounds.Width >= 80 && bounds.Height >= 60;
 		if (!flag)
 		{
 			Rectangle bounds2 = base.Bounds;
@@ -7411,7 +7421,11 @@ private void PressButton(int id, bool down)
 		if (!flag)
 		{
 			_bottomAutoAligned = true;
-			if (!(_ndsDualScreen && _ndsPortrait))
+			if (_ndsDualScreen && _ndsPortrait)
+			{
+				ArrangeNdsPortraitDual();
+			}
+			else
 			{
 				FitMainForDualStack();
 				AlignAndFitBottom();
@@ -7488,6 +7502,7 @@ private void PressButton(int id, bool down)
 		}
 		stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
+		stringBuilder.Append("ndsbottomauto=").Append(_bottomAutoAligned ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottomtop=").Append(_bottomTopmost ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottomchromeless=").Append(_ndsBottomChromeless ? "On" : "Off").Append('\n');
 		stringBuilder.Append("threed=").Append(string.IsNullOrEmpty(_3dMode) ? "off" : _3dMode).Append('\n');
