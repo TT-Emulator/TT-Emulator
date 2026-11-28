@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 
 namespace RetroTool
 {
@@ -15,7 +16,8 @@ namespace RetroTool
         SFC,
         MD,
         Pce,
-        PceCd
+        PceCd,
+        PS
     }
 
     /// <summary>
@@ -35,6 +37,7 @@ namespace RetroTool
         public const string MdName = "MD";
         public const string PceName = "PCE";
         public const string PceCdName = "PCE CD";
+        public const string PsName = "PS";
 
         public static string Name(RetroPlatform platform)
         {
@@ -50,6 +53,7 @@ namespace RetroTool
                 case RetroPlatform.MD: return MdName;
                 case RetroPlatform.Pce: return PceName;
                 case RetroPlatform.PceCd: return PceCdName;
+                case RetroPlatform.PS: return PsName;
                 default: return GbaName;
             }
         }
@@ -81,7 +85,7 @@ namespace RetroTool
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
@@ -92,6 +96,7 @@ namespace RetroTool
                        "MD / Genesis ROM|*.md;*.gen;*.smd;*.bin|" +
                        "PCE / PC Engine ROM|*.pce;*.sgx|" +
                        "PCE CD / CD-ROM²|*.cue;*.ccd|" +
+                       "PlayStation|*.cue;*.ccd;*.img;*.iso|" +
                        "所有文件|*.*";
             }
         }
@@ -106,7 +111,7 @@ namespace RetroTool
                 || ext == ".nes" || ext == ".fds" || ext == ".unf"
                 || ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc"
                 || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin"
-                || ext == ".pce" || ext == ".sgx" || ext == ".cue" || ext == ".ccd";
+                || ext == ".pce" || ext == ".sgx" || ext == ".cue" || ext == ".ccd" || ext == ".img";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -141,13 +146,17 @@ namespace RetroTool
             {
                 return RetroPlatform.Pce;
             }
-            if (ext == ".cue" || ext == ".ccd")
+            if (ext == ".cue" || ext == ".ccd" || ext == ".img")
             {
-                return RetroPlatform.PceCd;
+                return LooksLikePlayStation(path) ? RetroPlatform.PS : RetroPlatform.PceCd;
             }
             if (ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin")
             {
                 return RetroPlatform.MD;
+            }
+            if (ext == ".iso" && LooksLikePlayStation(path))
+            {
+                return RetroPlatform.PS;
             }
             if (ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd")
             {
@@ -158,6 +167,46 @@ namespace RetroTool
                 return RetroPlatform.GBA;
             }
             return Sniff(path);
+        }
+
+        /// <summary>PS1 光盘的 SYSTEM.CNF / PVD 区域有 "PLAYSTATION"；PCE CD 没有。</summary>
+        private static bool LooksLikePlayStation(string path)
+        {
+            try
+            {
+                string ext = Extension(path);
+                string dataFile = path;
+                if (ext == ".cue")
+                {
+                    string text = File.ReadAllText(path, Encoding.UTF8);
+                    int f = text.IndexOf("FILE ", StringComparison.OrdinalIgnoreCase);
+                    if (f < 0) return false;
+                    int q1 = text.IndexOf('"', f);
+                    if (q1 >= 0)
+                    {
+                        int q2 = text.IndexOf('"', q1 + 1);
+                        if (q2 < 0) return false;
+                        dataFile = Path.Combine(Path.GetDirectoryName(path) ?? "", text.Substring(q1 + 1, q2 - q1 - 1));
+                    }
+                }
+                else if (ext == ".ccd")
+                {
+                    dataFile = Path.ChangeExtension(path, ".img");
+                }
+                if (!File.Exists(dataFile)) return false;
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[256 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    return s.IndexOf("PLAYSTATION", StringComparison.Ordinal) >= 0 ||
+                           s.IndexOf("PS-X EXE", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static string Extension(string path)

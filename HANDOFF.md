@@ -14,7 +14,8 @@
   NDS 苍月 / 3DS 马车 7 / PSP homebrew（HelloWorld、cube、controller、savedata）/
   GBA 马里奥赛车 Advance、超级街霸 II Turbo Revival /
   GB Wario Land 1、Super Mario Land 1 / GBC Wario Land 3、Super Mario Land 2、塞尔达 大地之章/时空之章 /
-  PCE Bomberman '93、PC Genjin、Gradius / PCE CD 血之轮回（`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`，已启动到开场）。
+  PCE Bomberman '93、PC Genjin、Gradius / PCE CD 血之轮回（`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`，已启动到开场）/
+  PS1 月下夜想曲汉化版（`TestRoms\PS\Castlevania-SOTN-CHS.cue`，已到标题）。
 - `TestRoms\manifest.tsv`：文件、大小、SHA-256、原始路径、用途、备注；`TestRoms\README.md` 说明目录规则。
 - **商业 ROM/ISO 不入 Git**：`.gitignore` 排除 `TestRoms/*`，只保留 README 与 manifest；
   新 ROM 按平台丢进去后，运行 `tools\UpdateTestRomManifest.ps1` 重新生成清单。
@@ -132,6 +133,11 @@
 >   MDX 是 Daemon Tools 容器，本机这份是 **Saturn**《月下夜想曲》，不是 PS1；
 >   MDX 实测剥离 64B 头 + ISO PVD 截断，输出 421,955,584 B，SHA-256 与手工剥离版一致；
 >   PS1 仍缺一份真正的 PS1 镜像（Beetle PSX 核心/BIOS 已准备）。
+> - **2026-11-28 第十八轮：PS1 接入（第一版）**：
+>   平台判定 `.cue/.ccd/.img/.iso` 按数据轨 `PLAYSTATION` 标识识别；PCSX-ReARMed 主核心；
+>   `scph5500/5501/5502` BIOS / 设置页 / 1P-2P（○×△□/L1/R1）已接；
+>   `TestRoms\PS\Castlevania-SOTN-CHS.cue` 已过 BIOS→SCEI→中文标题，2P 输入 PASS；
+>   **性能仍只有 40~50fps、音频 underrun**，还没达到验收；详见 [3.7-PS.md](handover/3.7-PS.md)。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

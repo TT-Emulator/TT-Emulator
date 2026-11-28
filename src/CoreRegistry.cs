@@ -104,6 +104,17 @@ namespace RetroTool
                     new BiosSlot { Id = "syscard3", FileName = "syscard3.pce", Label = "PCE CD Super CD-ROM² BIOS", Size = 262144, Kind = 1 },
                 },
             });
+            Add(new CoreEntry
+            {
+                PlatformId = "ps", DisplayName = "PCSX-ReARMed", Integrated = true,
+                CoreFiles = new[] { "pcsx_rearmed_libretro", "mednafen_psx_libretro", "mednafen_psx_hw_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "scph5500", FileName = "scph5500.bin", Label = "PS1 BIOS（日版）", Size = 524288, Kind = 1 },
+                    new BiosSlot { Id = "scph5501", FileName = "scph5501.bin", Label = "PS1 BIOS（美版）", Size = 524288, Kind = 1 },
+                    new BiosSlot { Id = "scph5502", FileName = "scph5502.bin", Label = "PS1 BIOS（欧版）", Size = 524288, Kind = 1 },
+                },
+            });
         }
 
         private static void Add(CoreEntry e) { Map[e.PlatformId] = e; }

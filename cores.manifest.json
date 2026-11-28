@@ -77,6 +77,17 @@
       "license": "GPL-2.0",
       "sha256": "4C2DD8C9318DD38A8046C5C3DCFB7DA4AEEED1CF85AE8FEFCC58FA6E40DACAD9",
       "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_pce_libretro.dll.zip"
+    },
+    {
+      "id": "pcsx_rearmed",
+      "name": "PCSX-ReARMed",
+      "file": "pcsx_rearmed_libretro.dll",
+      "platforms": ["ps"],
+      "priority": 10,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "8A444BB3BF4168C747AD1B1AADE1C92C47233DF610B3EEA3D6C4C10CB47D2CA7",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx_rearmed_libretro.dll.zip"
     }
   ]
 }

@@ -19,6 +19,7 @@ TestRoms\
   GBA\       .gba
   PCE\       .pce / .sgx（HuCard）
   PCE-CD\    .cue / .ccd（CD-ROM²，音轨同目录）
+  PS\        .cue / .ccd / .img / .iso（PlayStation）
   manifest.tsv    文件名/大小/SHA-256/来源/用途
   README.md       本文件
 ```
@@ -50,6 +51,7 @@ TestRoms\
 | PCE | `PCE\PCGenjin.pce` | PCE HuCard 冒烟/画面 |
 | PCE | `PCE\Gradius.pce` | PCE HuCard 冒烟/画面 |
 | PCE-CD | `PCE-CD\CastlevaniaX-RondoOfBlood.cue` | PCE CD 血之轮回（已用 syscard3 启动到开场） |
+| PS | `PS\Castlevania-SOTN-CHS.cue` | PS1 月下夜想曲汉化版（Mode2/2352 + BIOS，已到标题） |
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 

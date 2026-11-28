@@ -116,8 +116,8 @@ namespace RetroTool
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
                 dlg.Title = "选择光盘镜像";
-                dlg.Filter = "常见镜像|*.mdx;*.iso;*.cue;*.bin;*.ccd;*.chd|" +
-                    "MDX|*.mdx|ISO|*.iso|Cue|*.cue|Bin|*.bin|CCD|*.ccd|CHD|*.chd|所有文件|*.*";
+                dlg.Filter = "常见镜像|*.mdx;*.iso;*.cue;*.bin;*.ccd;*.img;*.chd|" +
+                    "MDX|*.mdx|ISO|*.iso|Cue|*.cue|Bin|*.bin|CCD|*.ccd|IMG|*.img|CHD|*.chd|所有文件|*.*";
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 _txtIn.Text = dlg.FileName;
                 _txtOut.Text = SuggestOutput(dlg.FileName, _cmbTarget.Text);

@@ -157,6 +157,18 @@ namespace RetroTool
                     case Select: return "Select";
                 }
             }
+            if (string.Equals(platformId ?? "", "ps", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case A: return "○（Circle）";
+                    case B: return "×（Cross）";
+                    case X: return "△（Triangle）";
+                    case Y: return "□（Square）";
+                    case L: return "L1";
+                    case R: return "R1";
+                }
+            }
             if (string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase))
             {
                 switch (id)
@@ -193,6 +205,9 @@ namespace RetroTool
                 case "pce":
                     /* PCE：方向、I/II、Run、Select；2P 同布局。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                case "ps":
+                    /* PS1：方向 + △○×□（libretro X/A/B/Y）+ L1/R1 + Start/Select。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
                 case "gbc":
                     /* DMG/GBC：十字键 + A/B + Start/Select，没有 L/R、X/Y。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
@@ -222,7 +237,7 @@ namespace RetroTool
         public static bool SupportsTwoPlayers(string platformId)
         {
             string id = (platformId ?? "").ToLowerInvariant();
-            return id == "nes" || id == "snes" || id == "md" || id == "pce";
+            return id == "nes" || id == "snes" || id == "md" || id == "pce" || id == "ps";
         }
 
         public static bool IsGameActionFor(string platformId, string id)

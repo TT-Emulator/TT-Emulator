@@ -679,6 +679,12 @@ namespace RetroTool
                 return "PCE CD BIOS（system\\syscard3.pce）：" + BiosStatus("syscard3.pce") +
                     "\r\nHuCard（.pce）不需要；CD-ROM²/Super CD-ROM² 需要。";
             }
+            if (platformId == "ps")
+            {
+                return "PS1 BIOS（system\\）：scph5500 " + BiosStatus("scph5500.bin") +
+                    " · scph5501 " + BiosStatus("scph5501.bin") +
+                    " · scph5502 " + BiosStatus("scph5502.bin");
+            }
             return "";
         }
 
@@ -916,7 +922,8 @@ namespace RetroTool
                 else if (def.Id == PlatformRegistry.FcId ||
                          def.Id == PlatformRegistry.SfcId ||
                          def.Id == PlatformRegistry.MdId ||
-                         def.Id == PlatformRegistry.PceId)
+                         def.Id == PlatformRegistry.PceId ||
+                         def.Id == "ps")
                 {
                     BuildClassicTab(page, def);
                 }
@@ -1455,6 +1462,15 @@ namespace RetroTool
                 bios.SetBounds(12, 210, 650, 44);
                 page.Controls.Add(bios);
                 AddBiosButton(page, "pce", 12, 262);
+            }
+            else if (def.Id == "ps")
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("ps");
+                bios.SetBounds(12, 210, 650, 44);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "ps", 12, 262);
             }
         }
 

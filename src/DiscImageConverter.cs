@@ -52,7 +52,7 @@ namespace RetroTool
             public string Warning;
         }
 
-        public static readonly string[] SourceExtensions = { ".mdx", ".iso", ".cue", ".bin", ".ccd", ".chd" };
+        public static readonly string[] SourceExtensions = { ".mdx", ".iso", ".cue", ".bin", ".ccd", ".chd", ".img" };
         public static readonly string[] TargetFormats = { "ISO", "CUE/BIN", "CHD" };
 
         public static string FormatName(string path)
@@ -65,6 +65,7 @@ namespace RetroTool
                 case ".cue": return "Cue/Bin";
                 case ".bin": return "Bin（需同名 .cue）";
                 case ".ccd": return "CCD/IMG";
+                case ".img": return "IMG（原始 2352）";
                 case ".chd": return "CHD";
                 default: return "未知";
             }
@@ -83,6 +84,7 @@ namespace RetroTool
             if (ext == ".mdx") return ParseMdx(source);
             if (ext == ".iso") return ParseIso(source);
             if (ext == ".ccd") return ParseCcd(source);
+            if (ext == ".img") return ParseImg(source);
             if (ext == ".chd") return ExtractChd(source);
             throw new NotSupportedException("不认识的镜像扩展名：" + ext);
         }
@@ -265,6 +267,30 @@ namespace RetroTool
             int s = int.Parse(p[1], CultureInfo.InvariantCulture);
             int f = int.Parse(p[2], CultureInfo.InvariantCulture);
             return ((long)m * 60L * 75L + (long)s * 75L + f) * sectorSize;
+        }
+
+        private static Layout ParseImg(string path)
+        {
+            long len = new FileInfo(path).Length;
+            if (len <= 0 || len % 2352 != 0)
+                throw new InvalidDataException("IMG 大小不是 2352 的整数倍；若它是 2048 数据 ISO，请改扩展名 .iso。");
+            string mode = "MODE2/2352";
+            using (FileStream fs = File.OpenRead(path))
+            {
+                byte[] h = new byte[16];
+                fs.Read(h, 0, 16);
+                if (h[0] == 0 && h[1] == 0xFF && h[11] == 0 && h[15] == 1) mode = "MODE1/2352";
+                else if (h[0] == 0 && h[1] == 0xFF && h[11] == 0 && h[15] == 2) mode = "MODE2/2352";
+            }
+            Layout l = new Layout
+            {
+                SourcePath = path,
+                Format = "IMG",
+                TotalBytes = len,
+                Warning = "裸 IMG 没有 TOC；整段按一条数据轨处理，若含 CD 音轨请优先找原 .cue/.ccd。"
+            };
+            l.Tracks.Add(new Track { FilePath = path, Offset = 0, Length = len, Mode = mode, Number = 1 });
+            return l;
         }
 
         private static Layout ParseCcd(string path)

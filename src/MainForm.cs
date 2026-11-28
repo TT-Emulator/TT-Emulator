@@ -1564,6 +1564,11 @@ internal sealed class MainForm : Form
 			_core.CameraImagePath = _camImage;
 			_core.SetCoreOption("citra_swap_screen", "false");
 		}
+		if (_platform == RetroPlatform.PS)
+		{
+			/* PCSX-ReARMed 用核心默认；强行开 frameskip/线程渲染反而会掉到 40fps。 */
+			return;
+		}
 		if (_platform == RetroPlatform.FC)
 		{
 			/* Mesen 的 FDS 默认不自动插盘：打开自动插 Disk 1 Side A，省得用户先按菜单；
@@ -1963,6 +1968,7 @@ internal sealed class MainForm : Form
 			RetroPlatform.MD => "genesis_plus_gx_libretro.dll",
 			RetroPlatform.Pce => "mednafen_pce_libretro.dll",
 			RetroPlatform.PceCd => "mednafen_pce_libretro.dll",
+			RetroPlatform.PS => "pcsx_rearmed_libretro.dll",
 			_ => "mgba_libretro.dll", 
 		};
 	}
@@ -1991,7 +1997,7 @@ internal sealed class MainForm : Form
 				return text2;
 			}
 			if (platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
-				platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
+				platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS)
 			{
 				string fallback = CoreRegistry.CorePath(PlatformRegistry.TabIdFor(platform));
 				if (fallback != null) return fallback;
@@ -2020,7 +2026,7 @@ internal sealed class MainForm : Form
 		}
 		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP ||
 			platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
-			platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
+			platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS)
 			? null : FindCore();
 	}
 
@@ -2040,6 +2046,7 @@ internal sealed class MainForm : Form
 			RetroPlatform.MD => Path.Combine(_saveRoot, "Native", "MD", SaveManager.Sanitize(gameName)),
 			RetroPlatform.Pce => Path.Combine(_saveRoot, "Native", "PCE", SaveManager.Sanitize(gameName)),
 			RetroPlatform.PceCd => Path.Combine(_saveRoot, "Native", "PCE-CD", SaveManager.Sanitize(gameName)),
+			RetroPlatform.PS => Path.Combine(_saveRoot, "Native", "PS", SaveManager.Sanitize(gameName)),
 			_ => null, 
 		};
 		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，
@@ -2058,6 +2065,21 @@ internal sealed class MainForm : Form
 
 	private bool EnsureCore(RetroPlatform platform, string saveDir)
 	{
+		if (platform == RetroPlatform.PS)
+		{
+			string sys = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
+			bool hasBios = File.Exists(Path.Combine(sys, "scph5500.bin")) ||
+				File.Exists(Path.Combine(sys, "scph5501.bin")) ||
+				File.Exists(Path.Combine(sys, "scph5502.bin"));
+			if (!hasBios)
+			{
+				MessageBox.Show(
+					"PS1 需要 BIOS：system\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）。\r\n\r\n" +
+					"请到 设置 → PS → 添加 BIOS… 安装后重试。",
+					"缺少 PS1 BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				return false;
+			}
+		}
 		if (platform == RetroPlatform.PceCd &&
 			!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", "syscard3.pce")))
 		{
@@ -2071,7 +2093,7 @@ internal sealed class MainForm : Form
 		string text = ResolveCorePath(platform);
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll\r\n· PCE/PCE CD：mednafen_pce_libretro.dll", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll\r\n· PCE/PCE CD：mednafen_pce_libretro.dll\r\n· PS1：pcsx_rearmed_libretro.dll（备用 mednafen_psx_libretro.dll）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
 		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
@@ -2117,6 +2139,11 @@ internal sealed class MainForm : Form
 			else if (platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
 			{
 				/* Beetle PCE 的 CD BIOS（syscard3.pce）从 system\\ 根目录找。 */
+				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
+			}
+			else if (platform == RetroPlatform.PS)
+			{
+				/* Beetle PSX 的 scph5500/5501/5502.bin 从 system\\ 根目录找。 */
 				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
 			}
 			libretroCore.Init();
@@ -4425,7 +4452,8 @@ internal sealed class MainForm : Form
 			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal);
+				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal) ||
+				string.Equals(tabId, "ps", StringComparison.Ordinal);
 			map = (!newPlatform && File.Exists(legacy))
 				? GamepadMapping.Load(legacy)
 				: GamepadMapping.CreateDefault();
@@ -4450,7 +4478,8 @@ internal sealed class MainForm : Form
 			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal);
+				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal) ||
+				string.Equals(tabId, "ps", StringComparison.Ordinal);
 			cfg = (!newPlatform && File.Exists(legacy))
 				? KeyBindingConfig.Load(legacy)
 				: KeyBindingConfig.CreateDefaultFor(tabId);

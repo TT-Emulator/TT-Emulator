@@ -121,6 +121,7 @@ namespace RetroTool
             if (kind == "fc") return Actions.LibretroIdFor("nes", action);
             if (kind == "sfc") return Actions.LibretroIdFor("snes", action);
             if (kind == "pce") return Actions.LibretroIdFor("pce", action);
+            if (kind == "ps") return Actions.LibretroIdFor("ps", action);
             return Actions.LibretroIdFor("md", action);
         }
 

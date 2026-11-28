@@ -75,7 +75,10 @@ namespace RetroTool
                 "CD 需要 system\\syscard3.pce（Super CD-ROM² BIOS）；没有 BIOS 时 HuCard 仍可运行。\r\n" +
                 "原生支持 1P/2P；6 键手柄暂未单列。"),
             new PlatformDef("ss",      "SS",         "Sega Saturn",                    false, Planned),
-            new PlatformDef("ps",      "PS",         "Sony PlayStation",               false, Planned),
+            new PlatformDef("ps",      "PS",         "Sony PlayStation",               true,
+                "PS1 用 Beetle PSX（cores\\mednafen_psx_libretro.dll），支持 Cue+Bin / CCD+IMG / ISO。\r\n" +
+                "需要 system\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）BIOS。\r\n" +
+                "原生 1P/2P；记忆卡由核心写入 saves\\Native\\PS\\<游戏>\\。"),
             new PlatformDef(GbcId,     "GB/C",       "Game Boy / Game Boy Color",      true,
                 "GB 卡按 DMG 跑、GBC 卡按 CGB 跑（与“GBA 里插 GB 卡”一致）。\r\n" +
                 "机型可以强制成 SGB/CGB/AGB；调色板只影响非彩色的 GB 卡。\r\n" +
@@ -131,6 +134,8 @@ namespace RetroTool
                 case RetroPlatform.Pce:
                 case RetroPlatform.PceCd:
                     return PceId;
+                case RetroPlatform.PS:
+                    return "ps";
                 default:
                     return GbaId;
             }

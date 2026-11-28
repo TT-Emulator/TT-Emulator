@@ -1062,7 +1062,8 @@ namespace RetroTool
             _setControllerPort(0, DEVICE_JOYPAD);
             /* 原生双打机种：把 2P 端口也设为手柄。GB/GBC/NDS 等单打机种不设，避免多余端口。 */
             if (Platform == RetroPlatform.FC || Platform == RetroPlatform.SFC ||
-                Platform == RetroPlatform.MD || Platform == RetroPlatform.Pce || Platform == RetroPlatform.PceCd)
+                Platform == RetroPlatform.MD || Platform == RetroPlatform.Pce || Platform == RetroPlatform.PceCd ||
+                Platform == RetroPlatform.PS)
             {
                 _setControllerPort(1, DEVICE_JOYPAD);
             }
