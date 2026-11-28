@@ -36,6 +36,14 @@ FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 G
 
 打开过一次 ROM 后，文件对话框会自动定位到上次的目录。
 
+## 真游戏测试 ROM 库（TestRoms）
+
+- 项目根目录 `TestRoms\`，按平台分目录；当前有 PSP 山脊赛车 2 / 战神、SFC 恶魔城、FC 魂斗罗/坦克、
+  MD 街头霸王 2/炸弹人、NDS 苍月、3DS 马车 7 和 PSP homebrew。
+- `TestRoms\README.md` 说明目录规则；`TestRoms\manifest.tsv` 记录 SHA-256 与用途。
+- 商业 ROM 不进 Git；新 ROM 丢进对应平台目录后，运行
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools\UpdateTestRomManifest.ps1` 更新清单。
+
 ## FC / SFC / MD 双人（同屏 2P）
 
 - 这三个机种由核心原生支持 2P（libretro port 1），**不需要开两个 RetroTool 窗口**。

@@ -1,4 +1,4 @@
-﻿# 运行时/版权资源（ROM、BIOS、核心 DLL 不入库）
+# 运行时/版权资源（ROM、BIOS、核心 DLL 不入库）
 cores/
 system/
 saves/
@@ -9,6 +9,11 @@ LinkV2/
 build/
 bin/
 obj/
+
+# 真游戏测试 ROM/ISO 库：内容不入库，只保留说明和清单
+TestRoms/*
+!TestRoms/README.md
+!TestRoms/manifest.tsv
 
 # 编译产物 / 测试/调试工具
 *.exe

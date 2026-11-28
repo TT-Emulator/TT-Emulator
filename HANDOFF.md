@@ -1,11 +1,21 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：PSP 真实游戏已验收（2026-11-28 14:30）**
-> 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
+> 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS/FC/SFC/MD 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
 > 新会话先读本文件顶部“2026-11-28 PSP 雏形” → `handover\0-项目总目标.md` → 自己负责的那一层；
 > 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
 
 更新：2026-11-28 14:00（PSP 雏形：PPSSPP 核心 + 资源 + 前端接线；真实主窗口 480×272 / 59.9fps / 音频正常，详见 3.4-PSP）
+
+## 真游戏测试 ROM 库（2026-11-28 建立）
+
+- 路径：项目根目录 **`TestRoms\`**；按平台分子目录：`FC\ SFC\ MD\ NDS\ 3DS\ PSP\ PSP\Homebrew\ GBA\`。
+- 当前已收录：山脊赛车 2 / 战神斯巴达之魂 / 恶魔城 XX / 魂斗罗 / 坦克大战 / MD 街头霸王 2 / 炸弹人 /
+  NDS 苍月 / 3DS 马车 7 / PSP homebrew（HelloWorld、cube、controller、savedata）。
+- `TestRoms\manifest.tsv`：文件、大小、SHA-256、原始路径、用途、备注；`TestRoms\README.md` 说明目录规则。
+- **商业 ROM/ISO 不入 Git**：`.gitignore` 排除 `TestRoms/*`，只保留 README 与 manifest；
+  新 ROM 按平台丢进去后，运行 `tools\UpdateTestRomManifest.ps1` 重新生成清单。
+- 以后真游戏验收优先从 `TestRoms\` 调用；不要再依赖桌面/`D:\nds游戏` 的临时路径。
 
 > **本轮（2026-11-27 凌晨，已完成）**：NDS 的“屏幕呈现 → 自由布局”改成**双窗口**（上屏主窗口 + 下屏独立窗口，
 > 可放第二块/触摸屏），并把同一套逻辑**应用到 3DS**；修掉标题栏遮挡、上屏黑边、下屏边框细一圈、水平偏移、
