@@ -1,4 +1,4 @@
-﻿# RetroTool 交接文档（索引）
+# RetroTool 交接文档（索引）
 
 > **项目状态：PSP 真实游戏已验收（2026-11-28 14:30）**
 > 2026-10-31 的归档包仍保留；**GBA/GB/GBC/NDS/3DS/FC/SFC/MD 已接入，PSP（PPSSPP）雏形已接入，联机按用户要求暂停**。
@@ -6,6 +6,39 @@
 > 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
 
 更新：2026-11-28 14:00（PSP 雏形：PPSSPP 核心 + 资源 + 前端接线；真实主窗口 480×272 / 59.9fps / 音频正常，详见 3.4-PSP）
+
+## 开发环境：Git 代理（2026-11-28 配置）
+
+- 配置位置：`C:\Users\wxj85\.gitconfig`（Git **global**，不是本仓库配置）
+- 内容：
+
+```text
+[http]
+    proxy = http://127.0.0.1:33210
+[https]
+    proxy = http://127.0.0.1:33210
+```
+
+- 原因：Clash/Tidalab 只开了 Windows 系统代理（`127.0.0.1:33210`），Git for Windows 使用 libcurl，**不读 WinINET 系统代理**；不显式配置时 Git 直连，小请求可通、大 pack 容易超时/Connection reset。
+- 生效范围：**当前 Windows 用户 `wxj85` 的所有 Git 会话**（包括以后新的 DSH 会话/终端/IDE），不是全系统、不影响其他 Windows 用户；不是仓库级配置。
+- 依赖：Clash 必须运行且 HTTP 代理端口仍是 **33210**。端口变了要重新设置；如果以后开 TUN/全局路由，建议撤掉代理避免双重代理。
+- 本机验证：
+
+```powershell
+git config --global --get http.proxy
+git config --global --get https.proxy
+cd C:\Users\wxj85\Desktop\TT-Emulator-Repo
+git ls-remote origin
+```
+
+- 撤销：
+
+```powershell
+git config --global --unset http.proxy
+git config --global --unset https.proxy
+```
+
+- 2026-11-28 验证：`git fetch` 成功（拉到 `ttver1-20261128`、`v0.1-test` 标签），`git push` 返回 `Everything up-to-date`，本地/远端均为 `5c6a655`。
 
 ## 真游戏测试 ROM 库（2026-11-28 建立）
 
