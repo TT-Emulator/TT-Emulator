@@ -874,10 +874,20 @@ namespace RetroTool
             _inputPollCb = new InputPollCb(OnInputPoll);
             _inputStateCb = new InputStateCb(OnInputState);
 
-            /* Mesen 的已知坑：输入/视频回调必须在 retro_init() 之后设置；
-               在 retro_init() 之前设置会在加载游戏时 0xC0000005（garbear/game.libretro 修复记录）。
-               environment 必须先于 init，核心初始化时要用它读选项/系统目录。 */
+            /* 回调顺序按核心区分：
+               - Mesen 必须在 retro_init() 之后再设置 video/audio/input，否则加载游戏 AV 0xC0000005；
+               - mGBA（GBA/GB/GBC）等核心在 retro_init() 里就会碰这些回调，必须先设置。
+               environment 始终在 init 前，核心初始化时要用它读选项/系统目录。 */
+            bool mesen = CoreName != null && CoreName.IndexOf("Mesen", StringComparison.OrdinalIgnoreCase) >= 0;
             _setEnv(_envCb);
+            if (!mesen)
+            {
+                _setVideo(_videoCb);
+                _setAudioSample(_audioSampleCb);
+                _setAudioBatch(_audioBatchCb);
+                _setInputPoll(_inputPollCb);
+                _setInputState(_inputStateCb);
+            }
             _init();
             _setVideo(_videoCb);
             _setAudioSample(_audioSampleCb);
@@ -1050,8 +1060,9 @@ namespace RetroTool
         {
             _loaded = true;
             _setControllerPort(0, DEVICE_JOYPAD);
-            /* FC/SFC/MD 等原生双打核心：把 2P 端口也设为手柄。 */
-            if (_setControllerPort != null)
+            /* 原生双打机种：把 2P 端口也设为手柄。GB/GBC/NDS 等单打机种不设，避免多余端口。 */
+            if (Platform == RetroPlatform.FC || Platform == RetroPlatform.SFC ||
+                Platform == RetroPlatform.MD || Platform == RetroPlatform.Pce || Platform == RetroPlatform.PceCd)
             {
                 _setControllerPort(1, DEVICE_JOYPAD);
             }

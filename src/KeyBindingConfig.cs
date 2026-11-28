@@ -147,6 +147,16 @@ namespace RetroTool
         /// <summary>按机种给按键名做本地化：PSP 没有 ABXY，对应 △○×□。</summary>
         public static string LabelFor(string platformId, string id)
         {
+            if (string.Equals(platformId ?? "", "pce", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case A: return "I";
+                    case B: return "II";
+                    case Start: return "Run";
+                    case Select: return "Select";
+                }
+            }
             if (string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase))
             {
                 switch (id)
@@ -180,6 +190,9 @@ namespace RetroTool
                 case "md":
                     /* MD 默认按 6 键手柄：A/B/C/X/Y/Z/Mode + Start，没有 Select。 */
                     return new string[] { Up, Down, Left, Right, A, B, C, MdX, MdY, MdZ, MdMode, Start };
+                case "pce":
+                    /* PCE：方向、I/II、Run、Select；2P 同布局。 */
+                    return new string[] { Up, Down, Left, Right, A, B, Start, Select };
                 case "gbc":
                     /* DMG/GBC：十字键 + A/B + Start/Select，没有 L/R、X/Y。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
@@ -209,7 +222,7 @@ namespace RetroTool
         public static bool SupportsTwoPlayers(string platformId)
         {
             string id = (platformId ?? "").ToLowerInvariant();
-            return id == "nes" || id == "snes" || id == "md";
+            return id == "nes" || id == "snes" || id == "md" || id == "pce";
         }
 
         public static bool IsGameActionFor(string platformId, string id)

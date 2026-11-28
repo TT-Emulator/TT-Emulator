@@ -66,6 +66,17 @@
       "license": "GPL-2.0",
       "sha256": "C5FD8839CF1FB109AD2A01FD5FD7AA6013650F02B0240D2F4C2DBBF1FEAA9C67",
       "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/genesis_plus_gx_libretro.dll.zip"
+    },
+    {
+      "id": "mednafen_pce",
+      "name": "Beetle PCE",
+      "file": "mednafen_pce_libretro.dll",
+      "platforms": ["pce"],
+      "priority": 10,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "4C2DD8C9318DD38A8046C5C3DCFB7DA4AEEED1CF85AE8FEFCC58FA6E40DACAD9",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_pce_libretro.dll.zip"
     }
   ]
 }

@@ -48,6 +48,7 @@ namespace RetroTool
         public const string FcId = "nes";
         public const string SfcId = "snes";
         public const string MdId = "md";
+        public const string PceId = "pce";
 
         private const string Planned =
             "尚未接入该机种的核心（规划中）。\r\n\r\n" +
@@ -68,7 +69,11 @@ namespace RetroTool
             new PlatformDef("md",      "MD",         "Sega Mega Drive / Genesis",      true,
                 "MD/Genesis 用 Genesis Plus GX 核心（cores\\genesis_plus_gx_libretro.dll），原生支持 1P/2P。\r\n" +
                 "默认按 6 键手柄：A/B/C/X/Y/Z/Mode + Start；MD 手柄没有 Select。\r\n"),
-            new PlatformDef("pce",     "PCE/CD",     "NEC PC Engine / TurboGrafx-16",  false, Planned),
+            new PlatformDef("pce",     "PCE/CD",     "NEC PC Engine / TurboGrafx-16 (+ CD-ROM²)", true,
+                "PCE 用 Beetle PCE（cores\\mednafen_pce_libretro.dll），HuCard 与 CD-ROM²/Super CD-ROM² 共用。\r\n" +
+                "HuCard：.pce / .sgx；CD：.cue / .ccd（.bin 作为音轨放同一目录）。\r\n" +
+                "CD 需要 system\\syscard3.pce（Super CD-ROM² BIOS）；没有 BIOS 时 HuCard 仍可运行。\r\n" +
+                "原生支持 1P/2P；6 键手柄暂未单列。"),
             new PlatformDef("ss",      "SS",         "Sega Saturn",                    false, Planned),
             new PlatformDef("ps",      "PS",         "Sony PlayStation",               false, Planned),
             new PlatformDef(GbcId,     "GB/C",       "Game Boy / Game Boy Color",      true,
@@ -123,6 +128,9 @@ namespace RetroTool
                     return SfcId;
                 case RetroPlatform.MD:
                     return MdId;
+                case RetroPlatform.Pce:
+                case RetroPlatform.PceCd:
+                    return PceId;
                 default:
                     return GbaId;
             }

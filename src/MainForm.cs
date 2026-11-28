@@ -1941,6 +1941,8 @@ internal sealed class MainForm : Form
 			RetroPlatform.FC => "mesen_libretro.dll",
 			RetroPlatform.SFC => "snes9x_libretro.dll",
 			RetroPlatform.MD => "genesis_plus_gx_libretro.dll",
+			RetroPlatform.Pce => "mednafen_pce_libretro.dll",
+			RetroPlatform.PceCd => "mednafen_pce_libretro.dll",
 			_ => "mgba_libretro.dll", 
 		};
 	}
@@ -1968,7 +1970,8 @@ internal sealed class MainForm : Form
 			{
 				return text2;
 			}
-			if (platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD)
+			if (platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
+				platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
 			{
 				string fallback = CoreRegistry.CorePath(PlatformRegistry.TabIdFor(platform));
 				if (fallback != null) return fallback;
@@ -1996,7 +1999,8 @@ internal sealed class MainForm : Form
 			}
 		}
 		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP ||
-			platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD)
+			platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
+			platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
 			? null : FindCore();
 	}
 
@@ -2014,6 +2018,8 @@ internal sealed class MainForm : Form
 			RetroPlatform.FC => Path.Combine(_saveRoot, "Native", "FC", SaveManager.Sanitize(gameName)),
 			RetroPlatform.SFC => Path.Combine(_saveRoot, "Native", "SFC", SaveManager.Sanitize(gameName)),
 			RetroPlatform.MD => Path.Combine(_saveRoot, "Native", "MD", SaveManager.Sanitize(gameName)),
+			RetroPlatform.Pce => Path.Combine(_saveRoot, "Native", "PCE", SaveManager.Sanitize(gameName)),
+			RetroPlatform.PceCd => Path.Combine(_saveRoot, "Native", "PCE-CD", SaveManager.Sanitize(gameName)),
 			_ => null, 
 		};
 		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，
@@ -2035,7 +2041,7 @@ internal sealed class MainForm : Form
 		string text = ResolveCorePath(platform);
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll\r\n· PCE/PCE CD：mednafen_pce_libretro.dll", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
 		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
@@ -2076,6 +2082,11 @@ internal sealed class MainForm : Form
 			else if (platform == RetroPlatform.FC)
 			{
 				/* FCEUmm 的 FDS BIOS（disksys.rom）从 system\\ 根目录找。 */
+				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
+			}
+			else if (platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
+			{
+				/* Beetle PCE 的 CD BIOS（syscard3.pce）从 system\\ 根目录找。 */
 				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
 			}
 			libretroCore.Init();
@@ -4383,7 +4394,8 @@ internal sealed class MainForm : Form
 			string legacy = Path.Combine(_configDir, "gamepad.txt");
 			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal);
+				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal);
 			map = (!newPlatform && File.Exists(legacy))
 				? GamepadMapping.Load(legacy)
 				: GamepadMapping.CreateDefault();
@@ -4407,7 +4419,8 @@ internal sealed class MainForm : Form
 			string legacy = Path.Combine(_configDir, "keys.txt");
 			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal);
+				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal);
 			cfg = (!newPlatform && File.Exists(legacy))
 				? KeyBindingConfig.Load(legacy)
 				: KeyBindingConfig.CreateDefaultFor(tabId);

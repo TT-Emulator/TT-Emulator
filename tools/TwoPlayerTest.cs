@@ -118,7 +118,10 @@ namespace RetroTool
 
         private static int IdFor(string kind, string action)
         {
-            return Actions.LibretroIdFor(kind == "fc" ? "nes" : (kind == "sfc" ? "snes" : "md"), action);
+            if (kind == "fc") return Actions.LibretroIdFor("nes", action);
+            if (kind == "sfc") return Actions.LibretroIdFor("snes", action);
+            if (kind == "pce") return Actions.LibretroIdFor("pce", action);
+            return Actions.LibretroIdFor("md", action);
         }
 
         private static void Finish(MainForm mf)

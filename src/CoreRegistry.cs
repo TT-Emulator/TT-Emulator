@@ -95,6 +95,15 @@ namespace RetroTool
                 PlatformId = "md", DisplayName = "Genesis Plus GX", Integrated = true,
                 CoreFiles = new[] { "genesis_plus_gx_libretro", "genesis_plus_gx" },
             });
+            Add(new CoreEntry
+            {
+                PlatformId = "pce", DisplayName = "Beetle PCE", Integrated = true,
+                CoreFiles = new[] { "mednafen_pce_libretro", "mednafen_pce", "beetle_pce_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "syscard3", FileName = "syscard3.pce", Label = "PCE CD Super CD-ROM² BIOS", Size = 262144, Kind = 1 },
+                },
+            });
         }
 
         private static void Add(CoreEntry e) { Map[e.PlatformId] = e; }

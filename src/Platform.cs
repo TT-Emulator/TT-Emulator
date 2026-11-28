@@ -13,7 +13,9 @@ namespace RetroTool
         PSP,
         FC,
         SFC,
-        MD
+        MD,
+        Pce,
+        PceCd
     }
 
     /// <summary>
@@ -31,6 +33,8 @@ namespace RetroTool
         public const string FcName = "FC";
         public const string SfcName = "SFC";
         public const string MdName = "MD";
+        public const string PceName = "PCE";
+        public const string PceCdName = "PCE CD";
 
         public static string Name(RetroPlatform platform)
         {
@@ -44,6 +48,8 @@ namespace RetroTool
                 case RetroPlatform.FC: return FcName;
                 case RetroPlatform.SFC: return SfcName;
                 case RetroPlatform.MD: return MdName;
+                case RetroPlatform.Pce: return PceName;
+                case RetroPlatform.PceCd: return PceCdName;
                 default: return GbaName;
             }
         }
@@ -75,7 +81,7 @@ namespace RetroTool
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
@@ -84,6 +90,8 @@ namespace RetroTool
                        "FC / NES ROM|*.nes;*.fds;*.unf|" +
                        "SFC / SNES ROM|*.sfc;*.smc;*.fig;*.swc|" +
                        "MD / Genesis ROM|*.md;*.gen;*.smd;*.bin|" +
+                       "PCE / PC Engine ROM|*.pce;*.sgx|" +
+                       "PCE CD / CD-ROM²|*.cue;*.ccd|" +
                        "所有文件|*.*";
             }
         }
@@ -97,7 +105,8 @@ namespace RetroTool
                 || ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd"
                 || ext == ".nes" || ext == ".fds" || ext == ".unf"
                 || ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc"
-                || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin";
+                || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin"
+                || ext == ".pce" || ext == ".sgx" || ext == ".cue" || ext == ".ccd";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -127,6 +136,14 @@ namespace RetroTool
             if (ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc")
             {
                 return RetroPlatform.SFC;
+            }
+            if (ext == ".pce" || ext == ".sgx")
+            {
+                return RetroPlatform.Pce;
+            }
+            if (ext == ".cue" || ext == ".ccd")
+            {
+                return RetroPlatform.PceCd;
             }
             if (ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin")
             {

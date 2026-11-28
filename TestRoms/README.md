@@ -17,6 +17,8 @@ TestRoms\
   GB\        .gb（DMG）
   GBC\       .gbc（GBC 彩色）
   GBA\       .gba
+  PCE\       .pce / .sgx（HuCard）
+  PCE-CD\    .cue / .ccd（CD-ROM²，音轨同目录）
   manifest.tsv    文件名/大小/SHA-256/来源/用途
   README.md       本文件
 ```
@@ -44,6 +46,9 @@ TestRoms\
 | GBC | `GBC\ZeldaOracleOfAges.gbc` | GBC 颜色/画面（正常窗口/soak，塞尔达 时空之章） |
 | GBA | `GBA\MarioKartAdvance.gba` | GBA 冒烟/画面/性能 |
 | GBA | `GBA\StreetFighterII-Turbo-Revival.gba` | GBA 真游戏冒烟/按键/画面 |
+| PCE | `PCE\Bomberman93.pce` | PCE HuCard 冒烟/2P/画面 |
+| PCE | `PCE\PCGenjin.pce` | PCE HuCard 冒烟/画面 |
+| PCE | `PCE\Gradius.pce` | PCE HuCard 冒烟/画面 |
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 

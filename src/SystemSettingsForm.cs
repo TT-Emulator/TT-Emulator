@@ -674,6 +674,11 @@ namespace RetroTool
                 return "FDS BIOS（system\\disksys.rom）：" + BiosStatus("disksys.rom") +
                     "\r\n普通 .nes 不需要；磁碟机 .fds 才需要。";
             }
+            if (platformId == "pce")
+            {
+                return "PCE CD BIOS（system\\syscard3.pce）：" + BiosStatus("syscard3.pce") +
+                    "\r\nHuCard（.pce）不需要；CD-ROM²/Super CD-ROM² 需要。";
+            }
             return "";
         }
 
@@ -910,7 +915,8 @@ namespace RetroTool
                 }
                 else if (def.Id == PlatformRegistry.FcId ||
                          def.Id == PlatformRegistry.SfcId ||
-                         def.Id == PlatformRegistry.MdId)
+                         def.Id == PlatformRegistry.MdId ||
+                         def.Id == PlatformRegistry.PceId)
                 {
                     BuildClassicTab(page, def);
                 }
@@ -1440,6 +1446,15 @@ namespace RetroTool
                 bios.SetBounds(12, 210, 650, 44);
                 page.Controls.Add(bios);
                 AddBiosButton(page, "nes", 12, 262);
+            }
+            else if (def.Id == PlatformRegistry.PceId)
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("pce");
+                bios.SetBounds(12, 210, 650, 44);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "pce", 12, 262);
             }
         }
 

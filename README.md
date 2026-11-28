@@ -2,10 +2,10 @@
 
 > 当前版本、未完成事项和恢复步骤见 [HANDOFF.md](HANDOFF.md)。
 
-一个 Windows 单文件怀旧游戏工具。当前支持 **GBA / GB / GBC / NDS / 3DS / FC / SFC / MD**，
+一个 Windows 单文件怀旧游戏工具。当前支持 **GBA / GB / GBC / NDS / 3DS / FC / SFC / MD / PCE（含 PCE CD）**，
 以及 **PSP（PPSSPP）雏形**（2026-11-28：480×272、音频、键盘/摇杆、即时存档、设置页；
 已用《山脊赛车 2》进比赛、《战神：斯巴达之魂》进开场战斗，均实机跑出 59.9fps）。
-FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 GBA 可用。
+FC / SFC / MD / PCE 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 GBA 可用。
 
 ## 运行要求
 
@@ -21,15 +21,19 @@ FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 G
 - 其它核心（按需放置）：`cores\melonDS_libretro.dll`（NDS）、`cores\azahar_libretro.dll`（3DS）、
   `cores\ppsspp_libretro.dll`（PSP，需要 `system\PPSSPP\` 资源；缺了会提示 Core system files missing）、
   `cores\mesen_libretro.dll`（FC/NES 主核心，FDS 也用它；备用 `fceumm_libretro.dll`）、
-  `cores\snes9x_libretro.dll`（SFC/SNES）、`cores\genesis_plus_gx_libretro.dll`（MD/Genesis）
+  `cores\snes9x_libretro.dll`（SFC/SNES）、`cores\genesis_plus_gx_libretro.dll`（MD/Genesis）、
+  `cores\mednafen_pce_libretro.dll`（PCE HuCard + CD-ROM²）
 - FDS 磁碟机：把 BIOS 放到 `system\disksys.rom`（8 KB），设置 → FC/NES 页有“添加 BIOS…”；
   普通 `.nes` 不需要。
+- PCE CD：把 `syscard3.pce`（256 KB）放到 `system\`，设置 → PCE/CD 页有“添加 BIOS…”；
+  HuCard `.pce` 不需要。
 
 ## 使用
 
 - 双击 `RetroTool.exe`，先显示主界面；从菜单 `文件 → 打开 ROM…`（Ctrl+O）载入游戏。
 - 也可以把 `.gba` / `.gb` / `.gbc` / `.nds` / `.3ds` / `.iso` / `.cso` / `.pbp` /
-  `.nes` / `.fds` / `.sfc` / `.smc` / `.md` / `.gen` / `.bin` 文件拖到主窗口里。
+  `.nes` / `.fds` / `.sfc` / `.smc` / `.md` / `.gen` / `.bin` /
+  `.pce` / `.sgx` / `.cue` / `.ccd` 文件拖到主窗口里。
 - 或者：`RetroTool.exe "C:\games\游戏.gba"`（命令行直接载入；其它机种同理）。
 
 窗口每次启动都按屏幕工作区（扣掉任务栏）重新计算大小，默认略小于屏幕上下边，不会记忆上次的位置和大小。
@@ -40,7 +44,8 @@ FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 G
 
 - 项目根目录 `TestRoms\`，按平台分目录；当前有 PSP 山脊赛车 2 / 战神、SFC 恶魔城、FC 魂斗罗/坦克、
   MD 街头霸王 2/炸弹人、NDS 苍月、3DS 马车 7、GBA 马车 Advance/超级街霸 II Turbo Revival、
-  GB Wario Land 1/Super Mario Land 1、GBC Wario Land 3/Super Mario Land 2/塞尔达两章，以及 PSP homebrew。
+  GB Wario Land 1/Super Mario Land 1、GBC Wario Land 3/Super Mario Land 2/塞尔达两章、
+  PCE Bomberman '93/PC Genjin/Gradius，以及 PSP homebrew。
 - `TestRoms\README.md` 说明目录规则；`TestRoms\manifest.tsv` 记录 SHA-256 与用途。
 - 商业 ROM 不进 Git；新 ROM 丢进对应平台目录后，运行
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools\UpdateTestRomManifest.ps1` 更新清单。
