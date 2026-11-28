@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 
 namespace RetroTool
 {
@@ -102,6 +103,73 @@ namespace RetroTool
             int y = area.Y + (area.Height - totalH) / 2;
             topRect = new Rectangle(x, y, w, h);
             bottomRect = new Rectangle(x, y + h + scaledGap, w, h);
+        }
+
+        /// <summary>
+        /// NDS 竖屏布局：每个屏幕旋转 90° 后变成 192×256，上屏在左、下屏在右，
+        /// 中间留转轴 gapPx（核心像素）；gapPx=0 即“贴合”。
+        /// </summary>
+        public static void NdsPortraitLayout(int frameWidth, int frameHeight, int gapPx, Rectangle area,
+            out Rectangle leftRect, out Rectangle rightRect, out int scaledGap)
+        {
+            leftRect = Rectangle.Empty;
+            rightRect = Rectangle.Empty;
+            scaledGap = 0;
+            int screenW = frameWidth;
+            int screenH = frameHeight / 2;
+            if (screenW <= 0 || screenH <= 0 || area.Width <= 0 || area.Height <= 0) return;
+            if (gapPx < 0) gapPx = 0;
+            int rotatedW = screenH;
+            int rotatedH = screenW;
+            double scale = Math.Min((double)area.Width / (rotatedW * 2.0 + gapPx),
+                (double)area.Height / rotatedH);
+            int w = Math.Max(1, (int)Math.Round(rotatedW * scale));
+            int h = Math.Max(1, (int)Math.Round(rotatedH * scale));
+            scaledGap = (int)Math.Round(gapPx * scale);
+            int totalW = w * 2 + scaledGap;
+            int x = area.X + (area.Width - totalW) / 2;
+            int y = area.Y + (area.Height - h) / 2;
+            leftRect = new Rectangle(x, y, w, h);
+            rightRect = new Rectangle(x + w + scaledGap, y, w, h);
+        }
+
+        /// <summary>把单个屏幕顺时针旋转 90° 画到 dest（dest 宽高按旋转后的比例）。</summary>
+        public static void DrawRotatedScreen(Graphics g, Bitmap frame, Rectangle src, Rectangle dest, bool clockwise = true)
+        {
+            if (g == null || frame == null || src.Width < 2 || src.Height < 2 || dest.Width < 1 || dest.Height < 1) return;
+            GraphicsState state = g.Save();
+            try
+            {
+                g.TranslateTransform(dest.X + dest.Width / 2f, dest.Y + dest.Height / 2f);
+                g.RotateTransform(clockwise ? 90f : -90f);
+                /* 旋转后原图宽=dest.Height、高=dest.Width；参数顺序不要写反。 */
+                g.DrawImage(frame,
+                    new RectangleF(-dest.Height / 2f, -dest.Width / 2f, dest.Height, dest.Width),
+                    src, GraphicsUnit.Pixel);
+            }
+            finally
+            {
+                g.Restore(state);
+            }
+        }
+
+        /// <summary>竖屏点击归一化坐标 → 原屏幕归一化坐标。</summary>
+        public static void UnrotateNormalized(ref double fx, ref double fy, bool clockwise = true)
+        {
+            double x = fx;
+            double y = fy;
+            if (clockwise)
+            {
+                /* 顺时针：x = 1-v, y = u；逆：u = y, v = 1-x */
+                fx = y;
+                fy = 1.0 - x;
+            }
+            else
+            {
+                /* 逆时针：x = v, y = 1-u；逆：u = 1-y, v = x */
+                fx = 1.0 - y;
+                fy = x;
+            }
         }
 
         /// <summary>3DS 这一帧是不是“上下两屏”的合成帧（400×480 一类）。</summary>

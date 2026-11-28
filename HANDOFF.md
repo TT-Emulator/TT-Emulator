@@ -198,6 +198,13 @@ git config --global --unset https.proxy
   左右双摇杆走 libretro ANALOG index 0/1，1P/2P 的 port0/port1 都支持；键盘右摇杆默认小键盘 8/5/4/6。
   键位页 PS 页现有 24 个键盘项、16 个手柄项；`PsControllerTest` 全项 PASS，截图 `screenshots\ps-controller-keys.png`。
 - **2026-11-28 第二十三轮：PS1 震动 / 双摇杆键位 / 1P-2P 手柄分配 / 倒带**：
+- **2026-11-28 第二十四轮：NDS 竖屏（双方向）与即时画面切换**：
+  - NDS 设置新增“竖屏方向”：关闭 / 顺时针 90° / 逆时针 90°；工具菜单也可直接切换；
+  - 竖屏下三种呈现方式都保留：分离式（左右排列 + 竖向转轴）、贴合（左右无缝）、自由布局（上/下屏独立窗口各按 192×256）；
+  - 每块屏单独旋转 90°，上屏在左、下屏在右；CW/CCW 触摸逆变换不同；
+  - 画面呈现/间距/竖屏方向改为即时应用，不再弹“重载 ROM”；仍需要重载的只剩 NDS 控制台模式、开机直启、Slot-2 GBA；
+  - 截图：`screenshots\nds-portrait-split-cw.png`、`nds-portrait-split-ccw.png`、
+    `nds-portrait-combined-cw.png`、`nds-portrait-free-top.png`、`nds-portrait-free-bottom.png`。
   - 手柄震动：`LibretroCore` 接 `SET_RUMBLE_INTERFACE`，XInput `SetVibration` 映射 1P/2P 所选手柄；
     PCSX 选项 `pcsx_rearmed_vibration`，系统设置“手柄震动”开关；无实物手柄时用回调测试。
   - 2P 键盘摇杆：1P/2P 各一套 Stick/Stick2 状态；2P 默认键位避开 1P；

@@ -197,6 +197,10 @@ namespace RetroTool
                 Check(f.ResultGbModel != null && f.ResultGbModel.Length > 0, "OK 回读机型：" + f.ResultGbModel);
                 Check(f.ResultGbPalette != null && f.ResultGbPalette.Length > 0, "OK 回读调色板：" + f.ResultGbPalette);
                 Check(!f.ResultBootAnimation, "OK 回读开机画面 = 关");
+                ComboBox portrait = (ComboBox)typeof(SystemSettingsForm)
+                    .GetField("_ndsPortraitBox", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(f);
+                Check(portrait != null && portrait.Items.Count == 3, "NDS 竖屏选项 = 关闭/顺时针/逆时针");
+                Check(f.ResultNdsPortrait == "Off", "NDS 竖屏默认关闭");
             }
 
             using (SystemSettingsForm f2 = Create(null, @"D:\pics\背景.jpg"))

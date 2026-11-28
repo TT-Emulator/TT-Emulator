@@ -27,6 +27,7 @@ namespace RetroTool
         private bool _bootAnimation;
 
         private string _ndsLayout;
+        private string _ndsPortrait;
         private int _ndsScreenGap;
         private string _ndsTouchMode;
         private string _ndsConsoleMode;
@@ -87,6 +88,7 @@ namespace RetroTool
 
         private CheckBox _ndsBottomTopBox;
         private ComboBox _ndsLayoutBox;
+        private ComboBox _ndsPortraitBox;
         private NumericUpDown _ndsGapBox;
         private ComboBox _ndsTouchBox;
         private ComboBox _ndsConsoleBox;
@@ -189,6 +191,17 @@ namespace RetroTool
         public string ResultNdsLayout
         {
             get { return _ndsLayout; }
+        }
+
+        /// <summary>NDS 竖屏：Off / CW / CCW。</summary>
+        public string ResultNdsPortrait
+        {
+            get
+            {
+                if (_ndsPortraitBox == null) return _ndsPortrait;
+                return _ndsPortraitBox.SelectedIndex == 0 ? "Off" :
+                    (_ndsPortraitBox.SelectedIndex == 1 ? "CW" : "CCW");
+            }
         }
 
         /// <summary>NDS 双屏之间的像素间距。</summary>
@@ -382,7 +395,7 @@ namespace RetroTool
             string pspResolution = "480x272", string pspCpuCore = "JIT", bool pspAutoFrameSkip = false,
             bool pspFastMemory = true, bool pspFrameDup = true,
             Dictionary<string, string> coreSelections = null, string psMemoryCard = null,
-            int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true)
+            int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true, string ndsPortrait = "Off")
         {
             _scaleMode = mode;
             _inactiveMode = inactive;
@@ -395,6 +408,8 @@ namespace RetroTool
             _bootAnimation = bootAnimation;
             _lockedTabId = lockedTabId;
             _ndsLayout = IsOneOf(ndsLayout, NdsLayoutValues) ? ndsLayout : "Top/Bottom";
+            _ndsPortrait = string.Equals(ndsPortrait, "CW", StringComparison.OrdinalIgnoreCase) ? "CW" :
+                (string.Equals(ndsPortrait, "CCW", StringComparison.OrdinalIgnoreCase) ? "CCW" : "Off");
             _ndsScreenGap = Math.Max(0, Math.Min(200, ndsScreenGap));
             _ndsTouchMode = IsOneOf(ndsTouchMode, NdsTouchValues) ? ndsTouchMode : "Touch";
             _ndsConsoleMode = IsOneOf(ndsConsoleMode, NdsConsoleValues) ? ndsConsoleMode : "DS";
@@ -1209,6 +1224,21 @@ namespace RetroTool
             _ndsGbaAskBox.Checked = _ndsGbaAsk;
             _ndsGbaAskBox.SetBounds(12, 312, 560, 24);
             page.Controls.Add(_ndsGbaAskBox);
+
+            Label lblPortrait = new Label();
+            lblPortrait.Text = "竖屏方向";
+            lblPortrait.SetBounds(12, 344, 84, 22);
+            page.Controls.Add(lblPortrait);
+
+            _ndsPortraitBox = new ComboBox();
+            _ndsPortraitBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _ndsPortraitBox.Items.Add("关闭（默认横屏）");
+            _ndsPortraitBox.Items.Add("竖屏（顺时针 90°）");
+            _ndsPortraitBox.Items.Add("竖屏（逆时针 90°）");
+            _ndsPortraitBox.SelectedIndex = _ndsPortrait == "CW" ? 1 : (_ndsPortrait == "CCW" ? 2 : 0);
+            _ndsPortraitBox.SetBounds(108, 342, 240, 24);
+            page.Controls.Add(_ndsPortraitBox);
+            AddHelp(page, 470, 342, "竖屏：两块 NDS 屏幕各旋转 90° 后左右排列，上屏在左、下屏在右。\r\n分离式保留竖向转轴，贴合式紧贴；自由布局时两个独立窗口也按竖屏比例。\r\n设置会立即应用，不需要重载 ROM。");
 
             AddHelp(page, 580, 17, "屏幕布局：\r\n分离式 = 按真机留出转轴区（NDS 真机点距 0.24mm，屏幕间隙约 21mm ≈ 88 像素，下面“屏幕间距”可改）；\r\n贴合 = 核心原始 256×384，两屏之间不画东西。");
             AddHelp(page, 414, 55, "触摸方式：鼠标 / 真实触摸屏 / 关闭。\r\n选“触摸（真实触摸屏）”时可把下屏窗口拖到触摸显示器上用。");

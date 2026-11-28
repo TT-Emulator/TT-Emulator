@@ -26,6 +26,8 @@ namespace RetroTool
         private bool _moveDrag;
         private Point _moveStart;
         private Point _moveOrigin;
+        private bool _portrait;
+        private bool _portraitCw = true;
 
         /// <summary>无边框：没有标题栏/边框，整块窗口都是触摸区（防误触到标题栏）。</summary>
         public bool Chromeless
@@ -87,12 +89,36 @@ namespace RetroTool
             set { _scaleMode = value; Invalidate(); }
         }
 
-        public NdsBottomForm(LibretroCore core, ScaleMode scale, Rectangle bounds, bool topmost, int border, RetroPlatform platform)
+        public bool Portrait
+        {
+            get { return _portrait; }
+            set
+            {
+                if (_portrait == value) return;
+                _portrait = value;
+                Invalidate();
+            }
+        }
+
+        public bool PortraitClockwise
+        {
+            get { return _portraitCw; }
+            set
+            {
+                if (_portraitCw == value) return;
+                _portraitCw = value;
+                Invalidate();
+            }
+        }
+
+        public NdsBottomForm(LibretroCore core, ScaleMode scale, Rectangle bounds, bool topmost, int border, RetroPlatform platform, bool portrait = false, bool portraitCw = true)
         {
             _core = core;
             _scaleMode = scale;
             _border = Math.Max(0, border);
             _platform = platform;
+            _portrait = portrait;
+            _portraitCw = portraitCw;
 
             Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）— RetroTool" : "NDS 下屏（触摸）— RetroTool";
             BackColor = Color.Black;
@@ -107,7 +133,7 @@ namespace RetroTool
             }
             else
             {
-                Size = new Size(Dpi.S(384), Dpi.S(288));   // 下屏 4:3，默认 1.5 倍
+                Size = _portrait ? new Size(Dpi.S(192), Dpi.S(256)) : new Size(Dpi.S(384), Dpi.S(288));
             }
 
             ContextMenuStrip menu = new ContextMenuStrip();
@@ -203,7 +229,18 @@ namespace RetroTool
             int b = Math.Max(0, inset);
             cw = Math.Max(1, cw - 2 * b);
             ch = Math.Max(1, ch - b);      // 上边不画边框，不内缩
-            Rectangle dest = ComputeDest(cw, ch, b, src);
+            Rectangle dest;
+            if (_portrait)
+            {
+                Rectangle rotatedSrc = new Rectangle(0, 0, src.Height, src.Width);
+                dest = ComputeDest(cw, ch, b, rotatedSrc);
+                _dest = dest;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                ScreenGeometry.DrawRotatedScreen(g, frame, src, dest, _portraitCw);
+                return;
+            }
+            dest = ComputeDest(cw, ch, b, src);
             _dest = dest;
 
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -320,6 +357,7 @@ namespace RetroTool
 
             double fx = (double)x / dest.Width;
             double fy = (double)y / dest.Height;
+            if (_portrait) ScreenGeometry.UnrotateNormalized(ref fx, ref fy, _portraitCw);
             Point fp = ScreenGeometry.BottomPointToFrame(src, fx, fy);
             int nx = (int)Math.Round((double)fp.X / frameW * 65534.0 - 32767.0);
             int ny = (int)Math.Round((double)fp.Y / frameH * 65534.0 - 32767.0);

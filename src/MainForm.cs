@@ -105,6 +105,8 @@ internal sealed class MainForm : Form
 	private bool _ndsBootDirectly = true;
 
 	private bool _ndsSplitView = true;
+	private bool _ndsPortrait;
+	private bool _ndsPortraitCw = true;
 
 	private string _ndsGbaPath = "";
 
@@ -445,6 +447,8 @@ internal sealed class MainForm : Form
 	private long _ndsPerfClicks;
 	private long _ndsPerfDropped;
 	private ToolStripMenuItem _miNdsLink;
+	private ToolStripMenuItem _miNdsPortrait;
+	private ToolStripMenuItem[] _miNdsPortraitItems;
 
 	private ToolStripMenuItem _miLink;
 
@@ -506,7 +510,8 @@ internal sealed class MainForm : Form
 		}
 	}
 
-	private double TopAspect => (_platform == RetroPlatform.ThreeDS) ? 1.6666666666666667 : 1.3333333333333333;
+	private double TopAspect => (_platform == RetroPlatform.NDS && _ndsPortrait)
+		? 0.75 : ((_platform == RetroPlatform.ThreeDS) ? 1.6666666666666667 : 1.3333333333333333);
 
 	private bool IsTwoScreenPlatform => _platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS;
 
@@ -750,6 +755,16 @@ internal sealed class MainForm : Form
 
 	private double CurrentAspect()
 	{
+		if (_platform == RetroPlatform.NDS && _ndsPortrait)
+		{
+			if (_ndsDualScreen) return 0.75;
+			if (_ndsSplitView)
+			{
+				int pgap = _ndsScreenGap > 0 ? _ndsScreenGap : ScreenGeometry.NdsRealGapPx;
+				return (384.0 + pgap) / 256.0;
+			}
+			return 1.5;
+		}
 		if (_platform == RetroPlatform.NDS && _ndsSplitView)
 		{
 			/* 单窗口上下双屏：画面 = 256×(384 + 转轴间隙)。以前这里写死 32/51（=间隙 24 时代），
@@ -1080,6 +1095,21 @@ internal sealed class MainForm : Form
 			ToggleNdsDualLink();
 		};
 		toolStripMenuItem10.DropDownItems.Add(_miNdsLink);
+		_miNdsPortrait = new ToolStripMenuItem("NDS 竖屏方向");
+		_miNdsPortraitItems = new ToolStripMenuItem[3];
+		string[] portraitModes = new string[] { "Off", "CW", "CCW" };
+		string[] portraitLabels = new string[] { "关闭（横屏）", "竖屏 90° 顺时针", "竖屏 90° 逆时针" };
+		for (int pi = 0; pi < portraitModes.Length; pi++)
+		{
+			string mode = portraitModes[pi];
+			ToolStripMenuItem pItem = new ToolStripMenuItem(portraitLabels[pi]);
+			pItem.Tag = mode;
+			pItem.Click += delegate { SetNdsPortrait((string)pItem.Tag); };
+			_miNdsPortrait.DropDownItems.Add(pItem);
+			_miNdsPortraitItems[pi] = pItem;
+		}
+		toolStripMenuItem10.DropDownItems.Add(_miNdsPortrait);
+		UpdateNdsPortraitMenu();
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		ToolStripMenuItem toolStripMenuItem11 = new ToolStripMenuItem("3DS：CIA 转 CCI…");
 		toolStripMenuItem11.Click += delegate
@@ -2565,6 +2595,7 @@ internal sealed class MainForm : Form
 				stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
 				stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
 				stringBuilder.Append("ndsview=").Append(_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")).Append('\n');
+		stringBuilder.Append("ndsportrait=").Append(_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off").Append('\n');
 				stringBuilder.Append("ndsdual=").Append(_ndsDualScreen ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
 				stringBuilder.Append("ndsfreetop=").Append(NormRectToString(_ndsTopNorm)).Append('\n');
@@ -3289,6 +3320,10 @@ internal sealed class MainForm : Form
 					{
 						DrawNdsSplit(e.Graphics, frameBitmap, contentArea, num2);
 					}
+					else if (_platform == RetroPlatform.NDS && _ndsPortrait && frameBitmap.Height >= 2)
+					{
+						DrawNdsPortraitCombined(e.Graphics, frameBitmap, contentArea, num2);
+					}
 					else if (_platform == RetroPlatform.ThreeDS && frameBitmap.Height >= 2)
 					{
 						DrawThreeDsSplit(e.Graphics, frameBitmap, contentArea, num2);
@@ -3337,6 +3372,11 @@ internal sealed class MainForm : Form
 		{
 			return;
 		}
+		if (_ndsPortrait)
+		{
+			DrawNdsPortraitHalf(g, frame, area, top, halfIndex);
+			return;
+		}
 		Rectangle srcRect = ((halfIndex == 0) ? ScreenGeometry.TopRect(frame, _platform) : ScreenGeometry.BottomRect(frame, _platform));
 		if (srcRect.Width < 2 || srcRect.Height < 2)
 		{
@@ -3380,6 +3420,35 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	private void DrawNdsPortraitHalf(Graphics g, Bitmap frame, Rectangle area, int top, int halfIndex)
+	{
+		Rectangle src = halfIndex == 0 ? ScreenGeometry.TopRect(frame, _platform) : ScreenGeometry.BottomRect(frame, _platform);
+		if (src.Width < 2 || src.Height < 2) return;
+		int availW = area.Width;
+		int availH = Math.Max(1, area.Height - top);
+		int rotW = src.Height;
+		int rotH = src.Width;
+		int dw, dh, dx, dy;
+		if (_scaleMode == ScaleMode.Stretch)
+		{
+			dw = availW;
+			dh = availH;
+			dx = 0;
+			dy = 0;
+		}
+		else
+		{
+			double scale = Math.Min((double)availW / rotW, (double)availH / rotH);
+			if (_scaleMode == ScaleMode.Integer) scale = Math.Max(1, (int)scale);
+			dw = Math.Max(1, (int)Math.Round(rotW * scale));
+			dh = Math.Max(1, (int)Math.Round(rotH * scale));
+			dx = (availW - dw) / 2;
+			dy = (availH - dh) / 2;
+		}
+		ScreenGeometry.DrawRotatedScreen(g, frame, src,
+			new Rectangle(area.X + dx, area.Y + top + dy, dw, dh), _ndsPortraitCw);
+	}
+
 	private void NdsSplitRects(Bitmap frame, Rectangle area, int top, out Rectangle topRect, out Rectangle bottomRect, out int scale, out int gap)
 	{
 		topRect = Rectangle.Empty;
@@ -3387,6 +3456,15 @@ internal sealed class MainForm : Form
 		scale = 0;
 		gap = 0;
 		if (frame == null || frame.Height < 2) return;
+		if (_ndsPortrait)
+		{
+			Rectangle innerP = new Rectangle(area.X, area.Y + top, area.Width, Math.Max(1, area.Height - top));
+			int gapP = (_ndsScreenGap > 0) ? _ndsScreenGap : ScreenGeometry.NdsRealGapPx;
+			ScreenGeometry.NdsPortraitLayout(frame.Width, frame.Height, gapP, innerP,
+				out topRect, out bottomRect, out gap);
+			if (!topRect.IsEmpty) scale = topRect.Width;
+			return;
+		}
 		int gapPx = (_ndsScreenGap > 0) ? _ndsScreenGap : ScreenGeometry.NdsRealGapPx;
 		Rectangle inner = new Rectangle(area.X, area.Y + top, area.Width, Math.Max(1, area.Height - top));
 		ScreenGeometry.NdsSplitLayout(frame.Width, frame.Height, gapPx, inner, out topRect, out bottomRect, out gap);
@@ -3452,10 +3530,46 @@ internal sealed class MainForm : Form
 		if (topRect.Width > 0 && bottomRect.Width > 0)
 		{
 			int num = frame.Height / 2;
-			g.DrawImage(frame, topRect, new Rectangle(0, 0, frame.Width, num), GraphicsUnit.Pixel);
-			g.DrawImage(frame, bottomRect, new Rectangle(0, num, frame.Width, num), GraphicsUnit.Pixel);
-			Rectangle band = new Rectangle(topRect.X, topRect.Bottom, topRect.Width, gap);
-			DrawNdsHinge(g, band);
+			if (_ndsPortrait)
+			{
+				ScreenGeometry.DrawRotatedScreen(g, frame, new Rectangle(0, 0, frame.Width, num), topRect, _ndsPortraitCw);
+				ScreenGeometry.DrawRotatedScreen(g, frame, new Rectangle(0, num, frame.Width, num), bottomRect, _ndsPortraitCw);
+				Rectangle band = new Rectangle(topRect.Right, topRect.Y, gap, topRect.Height);
+				DrawNdsHingeVertical(g, band);
+			}
+			else
+			{
+				g.DrawImage(frame, topRect, new Rectangle(0, 0, frame.Width, num), GraphicsUnit.Pixel);
+				g.DrawImage(frame, bottomRect, new Rectangle(0, num, frame.Width, num), GraphicsUnit.Pixel);
+				Rectangle band = new Rectangle(topRect.X, topRect.Bottom, topRect.Width, gap);
+				DrawNdsHinge(g, band);
+			}
+		}
+	}
+
+	private void DrawNdsPortraitCombined(Graphics g, Bitmap frame, Rectangle area, int top)
+	{
+		int gap = 0; // 贴合：不留转轴
+		Rectangle inner = new Rectangle(area.X, area.Y + top, area.Width, Math.Max(1, area.Height - top));
+		ScreenGeometry.NdsPortraitLayout(frame.Width, frame.Height, gap, inner, out var left, out var right, out var _);
+		if (left.Width <= 0 || right.Width <= 0) return;
+		int half = frame.Height / 2;
+		ScreenGeometry.DrawRotatedScreen(g, frame, new Rectangle(0, 0, frame.Width, half), left, _ndsPortraitCw);
+		ScreenGeometry.DrawRotatedScreen(g, frame, new Rectangle(0, half, frame.Width, half), right, _ndsPortraitCw);
+	}
+
+	private static void DrawNdsHingeVertical(Graphics g, Rectangle band)
+	{
+		if (band.Width <= 0 || band.Height <= 0) return;
+		using (LinearGradientBrush brush = new LinearGradientBrush(band,
+			Color.FromArgb(26, 28, 32), Color.FromArgb(14, 15, 18), 0f))
+		{
+			g.FillRectangle(brush, band);
+		}
+		using (Pen edge = new Pen(Color.FromArgb(70, 74, 82)))
+		{
+			g.DrawLine(edge, band.Left, band.Top, band.Left, band.Bottom - 1);
+			g.DrawLine(edge, band.Right - 1, band.Top, band.Right - 1, band.Bottom - 1);
 		}
 	}
 
@@ -3790,6 +3904,7 @@ internal sealed class MainForm : Form
 		int top = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
 		Rectangle bottomRect = Rectangle.Empty;
 		int num = 0;
+		bool portraitTouch = false;
 		bool ndsFreeLayout = _ndsFreeLayout;
 		Rectangle rectangle;
 		lock (_core.FrameLock)
@@ -3812,6 +3927,17 @@ internal sealed class MainForm : Form
 				NdsSplitRects(frameBitmap, contentArea, top, out var rectangle2, out bottomRect, out var _, out var _);
 				rectangle = rectangle2;
 				num = frameBitmap.Height / 2;
+				portraitTouch = _ndsPortrait;
+			}
+			else if (_platform == RetroPlatform.NDS && _ndsPortrait)
+			{
+				Rectangle innerP = new Rectangle(contentArea.X, contentArea.Y + top, contentArea.Width,
+					Math.Max(1, contentArea.Height - top));
+				ScreenGeometry.NdsPortraitLayout(frameBitmap.Width, frameBitmap.Height, 0, innerP,
+					out var topP, out bottomRect, out var _);
+				rectangle = topP;
+				num = frameBitmap.Height / 2;
+				portraitTouch = true;
 			}
 			else if (_platform == RetroPlatform.ThreeDS && frameBitmap.Height >= 2)
 			{
@@ -3845,11 +3971,38 @@ internal sealed class MainForm : Form
 			{
 				return;
 			}
-			double num6 = (double)bottomRect.Width / 256.0;
-			double num2 = (double)(p.X - bottomRect.X) / num6;
-			double num3 = (double)num + (double)(p.Y - bottomRect.Y) / num6;
-			num4 = (int)Math.Round(num2 / 256.0 * 65534.0 - 32767.0);
-			num5 = (int)Math.Round(num3 / 384.0 * 65534.0 - 32767.0);
+			if (portraitTouch)
+			{
+				double fx = (double)(p.X - bottomRect.X) / Math.Max(1, bottomRect.Width);
+				double fy = (double)(p.Y - bottomRect.Y) / Math.Max(1, bottomRect.Height);
+				ScreenGeometry.UnrotateNormalized(ref fx, ref fy, _ndsPortraitCw);
+				double frameX = fx * 256.0;
+				double frameY = num + fy * num;
+				num4 = (int)Math.Round(frameX / 256.0 * 65534.0 - 32767.0);
+				num5 = (int)Math.Round(frameY / 384.0 * 65534.0 - 32767.0);
+			}
+			else
+			{
+				double num6 = (double)bottomRect.Width / 256.0;
+				double num2 = (double)(p.X - bottomRect.X) / num6;
+				double num3 = (double)num + (double)(p.Y - bottomRect.Y) / num6;
+				num4 = (int)Math.Round(num2 / 256.0 * 65534.0 - 32767.0);
+				num5 = (int)Math.Round(num3 / 384.0 * 65534.0 - 32767.0);
+			}
+		}
+		else if (portraitTouch)
+		{
+			if (bottomRect.Width <= 0 || !bottomRect.Contains(p))
+			{
+				return;
+			}
+			double fx = (double)(p.X - bottomRect.X) / Math.Max(1, bottomRect.Width);
+			double fy = (double)(p.Y - bottomRect.Y) / Math.Max(1, bottomRect.Height);
+			ScreenGeometry.UnrotateNormalized(ref fx, ref fy, _ndsPortraitCw);
+			double frameX = fx * 256.0;
+			double frameY = num + fy * num;
+			num4 = (int)Math.Round(frameX / 256.0 * 65534.0 - 32767.0);
+			num5 = (int)Math.Round(frameY / 384.0 * 65534.0 - 32767.0);
 		}
 		else if (_platform == RetroPlatform.ThreeDS)
 		{
@@ -4359,6 +4512,46 @@ internal sealed class MainForm : Form
 		_memoryForm.Show(this);
 	}
 
+	private void SetNdsPortrait(string mode)
+	{
+		_ndsPortrait = !string.Equals(mode, "Off", StringComparison.Ordinal);
+		_ndsPortraitCw = !string.Equals(mode, "CCW", StringComparison.Ordinal);
+		UpdateNdsPortraitMenu();
+		if (_platform == RetroPlatform.NDS && _core != null && _core.HasGame)
+		{
+			UpdateBottomWindow();
+			if (_bottomForm != null && !_bottomForm.IsDisposed)
+			{
+				_bottomForm.Portrait = _ndsPortrait;
+				_bottomForm.PortraitClockwise = _ndsPortraitCw;
+			}
+			if (_ndsDualScreen)
+			{
+				FitMainForDualStack();
+				AlignAndFitBottom();
+			}
+			else if (!_windowFree)
+			{
+				ApplyDefaultWindowSize();
+			}
+			Invalidate();
+			ShowTitleInfo("NDS 竖屏方向：" + (string.Equals(mode, "Off", StringComparison.Ordinal) ? "关闭" :
+				(string.Equals(mode, "CCW", StringComparison.Ordinal) ? "逆时针 90°" : "顺时针 90°")) + "（立即生效）");
+		}
+		SaveSettings(SettingsPath);
+	}
+
+	private void UpdateNdsPortraitMenu()
+	{
+		if (_miNdsPortraitItems == null) return;
+		string current = _ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off";
+		foreach (ToolStripMenuItem item in _miNdsPortraitItems)
+		{
+			if (item == null) continue;
+			item.Checked = string.Equals((string)item.Tag, current, StringComparison.Ordinal);
+		}
+	}
+
 	private void OpenSystemSettings()
 	{
 		bool paused = _paused;
@@ -4366,6 +4559,7 @@ internal sealed class MainForm : Form
 		bool flag = false;
 		bool flag2 = false;
 		bool flag3 = false;
+		bool ndsRenderChanged = false;
 		bool flag4 = false;
 		bool pspChanged = false;
 		bool coreChanged = false;
@@ -4373,7 +4567,8 @@ internal sealed class MainForm : Form
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
 			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, _ndsFreeLayout ? "Free" : (_ndsSplitView ? "Split" : "Combined"), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath,
-				_pad1Index, _pad2Index, _rumbleEnabled);
+				_pad1Index, _pad2Index, _rumbleEnabled,
+				_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off");
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -4441,10 +4636,21 @@ internal sealed class MainForm : Form
 					_miBoot.Checked = _bootAnimation;
 				}
 				bool flag6 = !string.Equals(_ndsGbaPath, systemSettingsForm.ResultNdsGbaPath, StringComparison.OrdinalIgnoreCase);
-				flag3 = !string.Equals(_ndsLayout, systemSettingsForm.ResultNdsLayout, StringComparison.Ordinal) || _ndsScreenGap != systemSettingsForm.ResultNdsScreenGap || !string.Equals(_ndsTouchMode, systemSettingsForm.ResultNdsTouchMode, StringComparison.Ordinal) || !string.Equals(_ndsConsoleMode, systemSettingsForm.ResultNdsConsoleMode, StringComparison.Ordinal) || _ndsBootDirectly != systemSettingsForm.ResultNdsBootDirectly || flag6;
+				string resultPortrait = systemSettingsForm.ResultNdsPortrait;
+				bool portraitChanged = _ndsPortrait != !string.Equals(resultPortrait, "Off", StringComparison.Ordinal) ||
+					(_ndsPortrait && _ndsPortraitCw != string.Equals(resultPortrait, "CW", StringComparison.Ordinal));
+				ndsRenderChanged = !string.Equals(_ndsLayout, systemSettingsForm.ResultNdsLayout, StringComparison.Ordinal)
+					|| _ndsScreenGap != systemSettingsForm.ResultNdsScreenGap
+					|| !string.Equals(_ndsTouchMode, systemSettingsForm.ResultNdsTouchMode, StringComparison.Ordinal)
+					|| portraitChanged;
+				/* 控制台模式 / 开机直启 / Slot-2 GBA 卡仍然需要重载核心；画面排列不再触发重载。 */
+				flag3 = !string.Equals(_ndsConsoleMode, systemSettingsForm.ResultNdsConsoleMode, StringComparison.Ordinal)
+					|| _ndsBootDirectly != systemSettingsForm.ResultNdsBootDirectly || flag6;
 				_ndsLayout = systemSettingsForm.ResultNdsLayout;
 				_ndsScreenGap = systemSettingsForm.ResultNdsScreenGap;
 				_ndsTouchMode = systemSettingsForm.ResultNdsTouchMode;
+				_ndsPortrait = !string.Equals(resultPortrait, "Off", StringComparison.Ordinal);
+				_ndsPortraitCw = !string.Equals(resultPortrait, "CCW", StringComparison.Ordinal);
 				_ndsConsoleMode = systemSettingsForm.ResultNdsConsoleMode;
 				_ndsBootDirectly = systemSettingsForm.ResultNdsBootDirectly;
 				_ndsGbaPath = systemSettingsForm.ResultNdsGbaPath;
@@ -4453,6 +4659,7 @@ internal sealed class MainForm : Form
 				string resultNdsView = systemSettingsForm.ResultNdsView;
 				bool flag7 = string.Equals(resultNdsView, "Free", StringComparison.Ordinal);
 				bool flag8 = string.Equals(resultNdsView, "Split", StringComparison.Ordinal);
+				ndsRenderChanged |= flag7 != _ndsDualScreen || flag8 != _ndsSplitView;
 				if (flag7 && !_ndsDualScreen)
 				{
 					_ndsBottomBounds = Rectangle.Empty;
@@ -4510,6 +4717,8 @@ internal sealed class MainForm : Form
 				}
 				if (_bottomForm != null && !_bottomForm.IsDisposed)
 				{
+					_bottomForm.Portrait = _ndsPortrait;
+					_bottomForm.PortraitClockwise = _ndsPortraitCw;
 					_bottomForm.Chromeless = _ndsBottomChromeless;
 					_bottomForm.FullscreenMode = _ndsBottomFullscreen;
 					if (!_ndsBottomFullscreen && _bottomAutoAligned)
@@ -4519,6 +4728,26 @@ internal sealed class MainForm : Form
 				}
 				UpdateBottomWindow();
 				UpdateBottomWindow();
+				if (_core != null && _platform == RetroPlatform.NDS)
+				{
+					/* 画面排列/间距/触摸方式都是前端呈现，立即写核心选项，不再要求重载 ROM。 */
+					_core.SetCoreOption("melonds_screen_layout", string.IsNullOrEmpty(_ndsLayout) ? "Top/Bottom" : _ndsLayout);
+					_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
+					_core.SetCoreOption("melonds_touch_mode", string.IsNullOrEmpty(_ndsTouchMode) ? "Touch" : _ndsTouchMode);
+				}
+				if (ndsRenderChanged)
+				{
+					if (!_windowFree && HasGame && !_ndsDualScreen)
+					{
+						ApplyDefaultWindowSize();
+					}
+					else if (_ndsDualScreen)
+					{
+						FitMainForDualStack();
+						AlignAndFitBottom();
+					}
+					Invalidate();
+				}
 				if (!flag7 && !_windowFree && HasGame)
 				{
 					ApplyDefaultWindowSize();
@@ -4538,6 +4767,7 @@ internal sealed class MainForm : Form
 					ToggleFullscreen();
 				}
 				SaveSettings(SettingsPath);
+				UpdateNdsPortraitMenu();
 				ApplyAudioSettings(reopenDevice);
 				UpdateAudioMute();
 				_autoPaused = false;
@@ -4554,11 +4784,15 @@ internal sealed class MainForm : Form
 		}
 		if ((flag || flag2 || flag3 || pspChanged || coreChanged) && HasGame)
 		{
-			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 画面选项 / PSP 分辨率与 CPU 核心只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 控制台模式、开机直启、Slot-2 / PSP 分辨率与 CPU 核心只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 		}
 		if (flag4 && _romPath != null)
 		{
 			LoadRom(_romPath);
+		}
+		else if (ndsRenderChanged && !flag && !flag2 && !flag3 && !pspChanged)
+		{
+			ShowTitleInfo("NDS 画面设置已立即应用");
 		}
 		else if (flag || flag2 || flag3 || pspChanged)
 		{
@@ -6381,6 +6615,8 @@ private void PressButton(int id, bool down)
 		_ndsConsoleMode = "DS";
 		_ndsBootDirectly = true;
 		_ndsSplitView = true;
+		_ndsPortrait = false;
+		_ndsPortraitCw = true;
 		_ndsFreeLayout = false;
 		_ndsDualScreen = false;
 		_ndsBottomBounds = Rectangle.Empty;
@@ -6585,6 +6821,11 @@ private void PressButton(int id, bool down)
 				_ndsDualScreen = string.Equals(text4, "Free", StringComparison.OrdinalIgnoreCase);
 				_ndsFreeLayout = false;
 				_ndsSplitView = !_ndsDualScreen && !string.Equals(text4, "Combined", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ndsportrait", StringComparison.OrdinalIgnoreCase))
+			{
+				_ndsPortrait = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+				_ndsPortraitCw = !string.Equals(text4, "CCW", StringComparison.OrdinalIgnoreCase);
 			}
 			else if (string.Equals(text3, "ndsdual", StringComparison.OrdinalIgnoreCase))
 			{
@@ -6833,6 +7074,11 @@ private void PressButton(int id, bool down)
 				num4 = rectangle.Height;
 				num3 = (int)Math.Round((double)num4 * 4.0 / 3.0);
 			}
+			else if (_ndsPortrait)
+			{
+				num4 = rectangle.Height;
+				num3 = (int)Math.Round((double)num4 * 0.75);
+			}
 			_bottomForm.ClientSize = new Size(num3 + 2 * frameBorder, num4 + frameBorder);
 			int num5 = rectangle.X + (rectangle.Width - num3) / 2 - frameBorder;
 			_bottomForm.Location = new Point(num5, rectangle.Bottom + num2);
@@ -6967,7 +7213,8 @@ private void PressButton(int id, bool down)
 			Rectangle bounds2 = base.Bounds;
 			bounds = new Rectangle(bounds2.X, bounds2.Bottom + Dpi.S(4), Math.Max(Dpi.S(200), bounds2.Width), Math.Max(Dpi.S(150), (int)Math.Round((double)Math.Max(Dpi.S(200), bounds2.Width) * 3.0 / 4.0)));
 		}
-		_bottomForm = new NdsBottomForm(_core, _scaleMode, bounds, _bottomTopmost, _frameBorder, _platform);
+		_bottomForm = new NdsBottomForm(_core, _scaleMode, bounds, _bottomTopmost, _frameBorder, _platform,
+			_ndsPortrait, _ndsPortraitCw);
 		_bottomForm.Chromeless = _ndsBottomChromeless;
 		_bottomForm.CloseRequested += delegate
 		{
@@ -7071,6 +7318,7 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
 		stringBuilder.Append("ndsboot=").Append(_ndsBootDirectly ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsview=").Append(_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")).Append('\n');
+		stringBuilder.Append("ndsportrait=").Append(_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off").Append('\n');
 		if (_bottomForm != null && !_bottomForm.IsDisposed)
 		{
 			_ndsBottomBounds = _bottomForm.Bounds;
