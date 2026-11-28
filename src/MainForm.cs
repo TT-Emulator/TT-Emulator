@@ -4797,10 +4797,21 @@ private void PressButton(int id, bool down)
 		return _bottomForm != null && !_bottomForm.IsDisposed && _bottomForm.ContainsFocus;
 	}
 
+	/// <summary>
+	/// 手柄是否仍然要求窗口在前台。
+	/// 单机：手柄输入不占用系统输入，窗口失焦也继续响应（用户 2026-11-28 要求）。
+	/// NDS 本机双实例联机：两个 RetroTool 同时跑，只让前台实例吃手柄，避免两边一起动。
+	/// </summary>
+	private bool PadRequiresFocus()
+	{
+		return _ndsLinkRole != 0;
+	}
+
 	/// <summary>轮询 XInput 手柄：按键映射到 libretro 键，摇杆按机种决定“原生模拟量”还是“十字键”。</summary>
 	private void PollGamepad()
 	{
-		if (!HasGame || _core == null || !OurWindowActive())
+		bool active = OurWindowActive();
+		if (!HasGame || _core == null || (!active && PadRequiresFocus()))
 		{
 			ReleasePadButtons();
 			return;
