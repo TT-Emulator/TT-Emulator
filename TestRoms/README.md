@@ -49,7 +49,7 @@ TestRoms\
 | PCE | `PCE\Bomberman93.pce` | PCE HuCard 冒烟/2P/画面 |
 | PCE | `PCE\PCGenjin.pce` | PCE HuCard 冒烟/画面 |
 | PCE | `PCE\Gradius.pce` | PCE HuCard 冒烟/画面 |
-| PCE-CD | `PCE-CD\CastlevaniaX-RondoOfBlood.cue` | PCE CD 血之轮回（需 `system\syscard3.pce`） |
+| PCE-CD | `PCE-CD\CastlevaniaX-RondoOfBlood.cue` | PCE CD 血之轮回（已用 syscard3 启动到开场） |
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 

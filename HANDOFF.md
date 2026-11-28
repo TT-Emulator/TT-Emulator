@@ -14,7 +14,7 @@
   NDS 苍月 / 3DS 马车 7 / PSP homebrew（HelloWorld、cube、controller、savedata）/
   GBA 马里奥赛车 Advance、超级街霸 II Turbo Revival /
   GB Wario Land 1、Super Mario Land 1 / GBC Wario Land 3、Super Mario Land 2、塞尔达 大地之章/时空之章 /
-  PCE Bomberman '93、PC Genjin、Gradius / PCE CD 血之轮回（`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`，BIOS 待补）。
+  PCE Bomberman '93、PC Genjin、Gradius / PCE CD 血之轮回（`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`，已启动到开场）。
 - `TestRoms\manifest.tsv`：文件、大小、SHA-256、原始路径、用途、备注；`TestRoms\README.md` 说明目录规则。
 - **商业 ROM/ISO 不入 Git**：`.gitignore` 排除 `TestRoms/*`，只保留 README 与 manifest；
   新 ROM 按平台丢进去后，运行 `tools\UpdateTestRomManifest.ps1` 重新生成清单。
@@ -124,8 +124,9 @@
 > - **2026-11-28 第十六轮：PCE / PCE CD 接入**：
 >   Beetle PCE（`mednafen_pce_libretro.dll`）；HuCard `.pce/.sgx`、CD `.cue/.ccd`（共用一个 PCE 页/按键页）；
 >   CD BIOS `system\syscard3.pce` 安装入口；原生 1P/2P（I/II/Run/Select，port1）；
->   HuCard 实测：Bomberman '93 / PC Genjin / Gradius，`platform=PCE av=256x243`、59.9fps、2P PASS。
->   **PCE CD 缺 BIOS/镜像，未实测**；`.chd` 仍归 PSP。详见 [3.6-PCE.md](handover/3.6-PCE.md)。
+>   HuCard 实测：Bomberman '93 / PC Genjin / Gradius，`platform=PCE av=256x243`、59.8fps、2P PASS。
+>   PCE CD 已用 `system\syscard3.pce` 启动血之轮回：BIOS 画面→Run→Konami→开场旁白，59.8fps；
+>   仅到开场，未进关卡/存档/2P CD；`.chd` 仍归 PSP。详见 [3.6-PCE.md](handover/3.6-PCE.md)。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

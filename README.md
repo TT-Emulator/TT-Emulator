@@ -46,7 +46,7 @@ FC / SFC / MD / PCE 原生 1P/2P 同屏，不需要开两个窗口；联机线�
   MD 街头霸王 2/炸弹人、NDS 苍月、3DS 马车 7、GBA 马车 Advance/超级街霸 II Turbo Revival、
   GB Wario Land 1/Super Mario Land 1、GBC Wario Land 3/Super Mario Land 2/塞尔达两章、
   PCE Bomberman '93/PC Genjin/Gradius，以及 PSP homebrew。
-- PCE CD 测试镜像：`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`（需要 `system\syscard3.pce`）。
+- PCE CD 测试镜像：`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`（配 `system\syscard3.pce`，已启动到开场）。
 - `TestRoms\README.md` 说明目录规则；`TestRoms\manifest.tsv` 记录 SHA-256 与用途。
 - 商业 ROM 不进 Git；新 ROM 丢进对应平台目录后，运行
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools\UpdateTestRomManifest.ps1` 更新清单。
