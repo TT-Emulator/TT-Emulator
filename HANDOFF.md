@@ -14,7 +14,7 @@
   NDS 苍月 / 3DS 马车 7 / PSP homebrew（HelloWorld、cube、controller、savedata）/
   GBA 马里奥赛车 Advance、超级街霸 II Turbo Revival /
   GB Wario Land 1、Super Mario Land 1 / GBC Wario Land 3、Super Mario Land 2、塞尔达 大地之章/时空之章 /
-  PCE Bomberman '93、PC Genjin、Gradius。
+  PCE Bomberman '93、PC Genjin、Gradius / PCE CD 血之轮回（`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`，BIOS 待补）。
 - `TestRoms\manifest.tsv`：文件、大小、SHA-256、原始路径、用途、备注；`TestRoms\README.md` 说明目录规则。
 - **商业 ROM/ISO 不入 Git**：`.gitignore` 排除 `TestRoms/*`，只保留 README 与 manifest；
   新 ROM 按平台丢进去后，运行 `tools\UpdateTestRomManifest.ps1` 重新生成清单。

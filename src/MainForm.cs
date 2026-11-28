@@ -2038,6 +2038,16 @@ internal sealed class MainForm : Form
 
 	private bool EnsureCore(RetroPlatform platform, string saveDir)
 	{
+		if (platform == RetroPlatform.PceCd &&
+			!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", "syscard3.pce")))
+		{
+			MessageBox.Show(
+				"PCE CD 需要 Super CD-ROM² BIOS：system\\syscard3.pce（256 KB）。\r\n\r\n" +
+				"请到 设置 → PCE/CD → 添加 BIOS… 安装后重试；\r\n" +
+				"HuCard（.pce）不需要 BIOS。",
+				"缺少 PCE CD BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			return false;
+		}
 		string text = ResolveCorePath(platform);
 		if (text == null)
 		{

@@ -49,6 +49,7 @@ TestRoms\
 | PCE | `PCE\Bomberman93.pce` | PCE HuCard 冒烟/2P/画面 |
 | PCE | `PCE\PCGenjin.pce` | PCE HuCard 冒烟/画面 |
 | PCE | `PCE\Gradius.pce` | PCE HuCard 冒烟/画面 |
+| PCE-CD | `PCE-CD\CastlevaniaX-RondoOfBlood.cue` | PCE CD 血之轮回（需 `system\syscard3.pce`） |
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 
@@ -69,4 +70,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\UpdateTestRomManifest.
 
 - 不要把 `TestRoms\` 里的商业 ROM/ISO 提交到 Git；
 - 不要用 `TestRoms` 里的 ROM 做“核心/前端功能是否正常”的唯一依据：先跑 homebrew，再跑真游戏；
-- FDS 需要 `system\disksys.rom`；本目录暂无 FDS 样本。
+- FDS 需要 `system\disksys.rom`；PCE CD 需要 `system\syscard3.pce`（本目录暂无 FDS/PCE CD BIOS）。
