@@ -34,6 +34,8 @@ TestRoms\
 | MD | `MD\Bomberman.bin`、`BattleCity.bin` | 2P 备用 |
 | NDS | `NDS\Castlevania-DawnOfSorrow.nds` | NDS H→Y、双屏黑边验收 |
 | 3DS | `3DS\MarioKart7.cxi` | 3DS 单窗口布局/下屏圆角验收 |
+| GBA | `GBA\MarioKartAdvance.gba` | GBA 冒烟/画面/性能 |
+| GBA | `GBA\StreetFighterII-Turbo-Revival.gba` | GBA 真游戏冒烟/按键/画面 |
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 

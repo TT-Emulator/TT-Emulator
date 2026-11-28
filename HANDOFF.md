@@ -11,7 +11,8 @@
 
 - 路径：项目根目录 **`TestRoms\`**；按平台分子目录：`FC\ SFC\ MD\ NDS\ 3DS\ PSP\ PSP\Homebrew\ GBA\`。
 - 当前已收录：山脊赛车 2 / 战神斯巴达之魂 / 恶魔城 XX / 魂斗罗 / 坦克大战 / MD 街头霸王 2 / 炸弹人 /
-  NDS 苍月 / 3DS 马车 7 / PSP homebrew（HelloWorld、cube、controller、savedata）。
+  NDS 苍月 / 3DS 马车 7 / PSP homebrew（HelloWorld、cube、controller、savedata）/
+  GBA 马里奥赛车 Advance、超级街霸 II Turbo Revival。
 - `TestRoms\manifest.tsv`：文件、大小、SHA-256、原始路径、用途、备注；`TestRoms\README.md` 说明目录规则。
 - **商业 ROM/ISO 不入 Git**：`.gitignore` 排除 `TestRoms/*`，只保留 README 与 manifest；
   新 ROM 按平台丢进去后，运行 `tools\UpdateTestRomManifest.ps1` 重新生成清单。
