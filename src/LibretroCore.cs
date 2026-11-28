@@ -35,6 +35,27 @@ namespace RetroTool
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct DiskControlCallback
+    {
+        public IntPtr SetEjectState;
+        public IntPtr GetEjectState;
+        public IntPtr GetImageIndex;
+        public IntPtr SetImageIndex;
+        public IntPtr GetNumImages;
+        public IntPtr GetInitialImage;
+        public IntPtr AddImageIndex;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DiskControlExtCallback
+    {
+        public DiskControlCallback Base;
+        public IntPtr SetInitialImage;
+        public IntPtr GetImagePath;
+        public IntPtr GetImageLabel;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct RetroSubsystemInfo
     {
         public IntPtr desc;
@@ -159,6 +180,22 @@ namespace RetroTool
     internal delegate UIntPtr MemSizeFn(uint id);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void SetControllerFn(uint port, uint device);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool DiskSetEjectFn(bool ejected);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool DiskGetEjectFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate uint DiskGetImageFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool DiskSetImageFn(uint index);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate uint DiskGetNumImagesFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate uint DiskGetInitialImageFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool DiskAddImageFn(uint index);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate bool DiskSetInitialImageFn(uint index, IntPtr path);
     /// <summary>联机时让核心在“等音频”的空档里处理一次链路收发（核心导出，旧核心没有）。</summary>
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int PumpLinkFn(int timeoutMs);
@@ -234,6 +271,11 @@ namespace RetroTool
         private MemDataFn _getMemoryData;
         private MemSizeFn _getMemorySize;
         private SetControllerFn _setControllerPort;
+        private DiskSetEjectFn _diskSetEject;
+        private DiskGetEjectFn _diskGetEject;
+        private DiskGetImageFn _diskGetImage;
+        private DiskSetImageFn _diskSetImage;
+        private DiskGetNumImagesFn _diskGetNumImages;
         private PumpLinkFn _pumpLink;
         private RtcFlushFn _rtcFlush;
         private SyncFrameFn _syncFrame;
@@ -832,14 +874,16 @@ namespace RetroTool
             _inputPollCb = new InputPollCb(OnInputPoll);
             _inputStateCb = new InputStateCb(OnInputState);
 
+            /* Mesen 的已知坑：输入/视频回调必须在 retro_init() 之后设置；
+               在 retro_init() 之前设置会在加载游戏时 0xC0000005（garbear/game.libretro 修复记录）。
+               environment 必须先于 init，核心初始化时要用它读选项/系统目录。 */
             _setEnv(_envCb);
+            _init();
             _setVideo(_videoCb);
             _setAudioSample(_audioSampleCb);
             _setAudioBatch(_audioBatchCb);
             _setInputPoll(_inputPollCb);
             _setInputState(_inputStateCb);
-
-            _init();
         }
 
         /// <summary>核心声明的 content 子系统（NDS 核心：NDS Rom + GBA Rom）。</summary>
@@ -1457,8 +1501,10 @@ namespace RetroTool
                     return true;
                 case 11: // SET_INPUT_DESCRIPTORS
                     return true;
-                case 13: // SET_DISK_CONTROL_INTERFACE
-                    return false;
+                case 13: // SET_DISK_CONTROL_INTERFACE（FDS 等换盘）
+                    if (data == IntPtr.Zero) return false;
+                    BindDiskControl(Marshal.PtrToStructure<DiskControlCallback>(data));
+                    return true;
                 case 14: // SET_HW_RENDER：核心要硬件渲染（Citra/Azahar/Panda3DS/PPSSPP）
                     if (data == IntPtr.Zero) return false;
                     _hwRequested = true;
@@ -1549,7 +1595,8 @@ namespace RetroTool
                     if (data != IntPtr.Zero) Marshal.WriteInt32(data, 3);
                     return true;
                 case 57: // GET_DISK_CONTROL_INTERFACE_VERSION
-                    return false;
+                    if (data != IntPtr.Zero) Marshal.WriteInt32(data, 1);
+                    return true;
                 case 67: // SET_CORE_OPTIONS_V2
                     return true;
                 case 68: // SET_CORE_OPTIONS_V2_INTL
@@ -2045,6 +2092,39 @@ namespace RetroTool
 
         private void OnInputPoll()
         {
+        }
+
+        private void BindDiskControl(DiskControlCallback d)
+        {
+            if (d.SetEjectState != IntPtr.Zero)
+                _diskSetEject = (DiskSetEjectFn)Marshal.GetDelegateForFunctionPointer(d.SetEjectState, typeof(DiskSetEjectFn));
+            if (d.GetEjectState != IntPtr.Zero)
+                _diskGetEject = (DiskGetEjectFn)Marshal.GetDelegateForFunctionPointer(d.GetEjectState, typeof(DiskGetEjectFn));
+            if (d.GetImageIndex != IntPtr.Zero)
+                _diskGetImage = (DiskGetImageFn)Marshal.GetDelegateForFunctionPointer(d.GetImageIndex, typeof(DiskGetImageFn));
+            if (d.SetImageIndex != IntPtr.Zero)
+                _diskSetImage = (DiskSetImageFn)Marshal.GetDelegateForFunctionPointer(d.SetImageIndex, typeof(DiskSetImageFn));
+            if (d.GetNumImages != IntPtr.Zero)
+                _diskGetNumImages = (DiskGetNumImagesFn)Marshal.GetDelegateForFunctionPointer(d.GetNumImages, typeof(DiskGetNumImagesFn));
+        }
+
+        public int DiskCount
+        {
+            get { return _diskGetNumImages == null ? 0 : (int)_diskGetNumImages(); }
+        }
+
+        public int DiskIndex
+        {
+            get { return _diskGetImage == null ? -1 : (int)_diskGetImage(); }
+        }
+
+        public bool SetDiskIndex(int index)
+        {
+            if (_diskSetImage == null || index < 0 || DiskCount <= 0 || index >= DiskCount) return false;
+            if (_diskSetEject != null) _diskSetEject(true);
+            bool ok = _diskSetImage((uint)index);
+            if (_diskSetEject != null) _diskSetEject(false);
+            return ok;
         }
 
         private short OnInputState(uint port, uint device, uint index, uint id)

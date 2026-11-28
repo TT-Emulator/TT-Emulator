@@ -35,6 +35,10 @@ namespace RetroTool
         public const string Start = "start";
         public const string Select = "select";
         public const string C = "c";
+        public const string MdX = "mdx";
+        public const string MdY = "mdy";
+        public const string MdZ = "mdz";
+        public const string MdMode = "mdmode";
         public const string FastForward = "fastforward";
         public const string Pause = "pause";
         public const string Fullscreen = "fullscreen";
@@ -89,7 +93,7 @@ namespace RetroTool
         public static readonly string[] All = new string[]
         {
             Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
-            C,
+            C, MdX, MdY, MdZ, MdMode,
             FastForward, Pause, Fullscreen, MemorySearch,
             FrameStep, Rewind, RewindStep,
             StickUp, StickDown, StickLeft, StickRight,
@@ -114,6 +118,10 @@ namespace RetroTool
                 case Start: return "Start";
                 case Select: return "Select";
                 case C: return "C";
+                case MdX: return "X（MD）";
+                case MdY: return "Y（MD）";
+                case MdZ: return "Z（MD）";
+                case MdMode: return "Mode（MD）";
                 case FastForward: return "快进（按住）";
                 case Pause: return "暂停 / 继续";
                 case Fullscreen: return "全屏";
@@ -170,8 +178,8 @@ namespace RetroTool
                 case "snes":
                     return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
                 case "md":
-                    /* MD 3 键手柄：A/B/C + Start，没有 Select；X/Y/Z 是 6 键手柄，暂不列。 */
-                    return new string[] { Up, Down, Left, Right, A, B, C, Start };
+                    /* MD 默认按 6 键手柄：A/B/C/X/Y/Z/Mode + Start，没有 Select。 */
+                    return new string[] { Up, Down, Left, Right, A, B, C, MdX, MdY, MdZ, MdMode, Start };
                 case "gbc":
                     /* DMG/GBC：十字键 + A/B + Start/Select，没有 L/R、X/Y。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
@@ -243,6 +251,10 @@ namespace RetroTool
                     case A: return 1;   // Genesis Plus GX: RetroPad Y = MD A
                     case B: return 0;   // RetroPad B = MD B
                     case C: return 8;   // RetroPad A = MD C
+                    case MdX: return 10; // RetroPad L = MD X
+                    case MdY: return 9;  // RetroPad X = MD Y
+                    case MdZ: return 11; // RetroPad R = MD Z
+                    case MdMode: return 2; // RetroPad Select = MD Mode
                 }
             }
             return LibretroId(id);
@@ -296,6 +308,10 @@ namespace RetroTool
             _map[Actions.Start] = Keys.Enter;
             _map[Actions.Select] = Keys.RShiftKey;
             _map[Actions.C] = Keys.C;
+            _map[Actions.MdX] = Keys.V;
+            _map[Actions.MdY] = Keys.B;
+            _map[Actions.MdZ] = Keys.N;
+            _map[Actions.MdMode] = Keys.M;
             _map[Actions.StickUp] = Keys.T;
             _map[Actions.StickDown] = Keys.G;
             _map[Actions.StickLeft] = Keys.F;
@@ -347,7 +363,8 @@ namespace RetroTool
             {
                 Actions.Up, Actions.Down, Actions.Left, Actions.Right,
                 Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
-                Actions.Start, Actions.Select, Actions.C
+                Actions.Start, Actions.Select, Actions.C,
+                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode
             };
             foreach (string id in allGame)
             {
@@ -382,6 +399,10 @@ namespace RetroTool
             _map[Actions.Start] = Keys.D0;
             _map[Actions.Select] = Keys.Back;
             _map[Actions.C] = Keys.D3;
+            _map[Actions.MdX] = Keys.D7;
+            _map[Actions.MdY] = Keys.D9;
+            _map[Actions.MdZ] = Keys.D8;
+            _map[Actions.MdMode] = Keys.OemPeriod;
         }
 
         public static KeyBindingConfig CreateDefaultFor(string platformId, int player)

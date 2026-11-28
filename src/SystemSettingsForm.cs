@@ -669,6 +669,11 @@ namespace RetroTool
                     " · bios9 " + BiosStatus("bios9.bin") +
                     " · firmware " + BiosStatus("firmware.bin");
             }
+            if (platformId == "nes")
+            {
+                return "FDS BIOS（system\\disksys.rom）：" + BiosStatus("disksys.rom") +
+                    "\r\n普通 .nes 不需要；磁碟机 .fds 才需要。";
+            }
             return "";
         }
 
@@ -902,6 +907,12 @@ namespace RetroTool
                 else if (def.Id == PlatformRegistry.PspId)
                 {
                     BuildPspTab(page, def);
+                }
+                else if (def.Id == PlatformRegistry.FcId ||
+                         def.Id == PlatformRegistry.SfcId ||
+                         def.Id == PlatformRegistry.MdId)
+                {
+                    BuildClassicTab(page, def);
                 }
                 else
                 {
@@ -1405,6 +1416,31 @@ namespace RetroTool
                 "30fps 游戏补帧到 60：PPSSPP 把 30fps 的游戏画面每帧重复一次，输出 60Hz。\r\n" +
                 "《战神：斯巴达之魂》是 30fps 游戏，开启后在 60Hz 显示器上更平滑（实测 30fps 的 60ms 帧间隔变成 17ms）。\r\n" +
                 "改完重载 ROM 生效。");
+        }
+
+        /// <summary>FC/SFC/MD：核心信息 + 2P 说明；FC 额外给 FDS BIOS 安装入口。</summary>
+        private void BuildClassicTab(TabPage page, PlatformDef def)
+        {
+            Label title = new Label();
+            title.Text = "【" + def.Label + "】";
+            title.Font = new Font("Microsoft YaHei", 11f, FontStyle.Bold);
+            title.SetBounds(12, 16, 650, 26);
+            page.Controls.Add(title);
+
+            Label info = new Label();
+            info.Text = "核心：" + CoreRegistry.CoreSummary(def.Id) + "\r\n\r\n" + def.Note;
+            info.SetBounds(12, 50, 650, 150);
+            page.Controls.Add(info);
+
+            if (def.Id == PlatformRegistry.FcId)
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("nes");
+                bios.SetBounds(12, 210, 650, 44);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "nes", 12, 262);
+            }
         }
 
         private void BuildPlannedTab(TabPage page, PlatformDef def)

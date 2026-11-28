@@ -103,6 +103,11 @@
 >   存档目录 `saves\Native\FC|SFC|MD\<游戏>\`。验收：2P 核心 port1 测试 PASS、按键 UI PASS、
 >   FC/MD/SFC 均 60fps、FC 即时存档 PASS；截图 `_scratch\classic-*\t008.png`、`_scratch\twoplayer-keys2.png`。
 >   详细：[3.5-FC-SFC-MD.md](handover/3.5-FC-SFC-MD.md)。
+> - **2026-11-28 第十五轮：FDS + MD 6 键 + Mesen 崩溃修复**：
+>   FC 设置页加 FDS BIOS 安装（`system\disksys.rom`，`mesen_fdsautoinsertdisk=On`）、菜单 F9 换面；
+>   MD 按键页改成 6 键 A/B/C/X/Y/Z/Mode（X=10/Y=9/Z=11/Mode=2，键盘默认 V/B/N/M）；
+>   Mesen 崩溃根因是 `Init()` 在 `retro_init()` 前设 video/audio/input 回调，已改为 env→init→回调，
+>   Contra/Battle City 均 `exit=0`。FDS 缺 BIOS/样本，未做真实磁碟机验收。
 >   Git：本地 `f2c0560`（FC/SFC/MD）+ `c4b03dc`（PSP 文档）尚未推上 GitHub；
 >   2026-11-28 17:xx 多次 `git push` 被 `Connection was reset`/443 超时，网络恢复后补推。
 > - **两个关键坑**：① 必须显式下发 `ppsspp_internal_resolution=480x272`，否则核心内部 0×0、启动卡在 Booting；

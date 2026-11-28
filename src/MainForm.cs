@@ -324,6 +324,7 @@ internal sealed class MainForm : Form
 	private MenuStrip _menu;
 
 	private ToolStripMenuItem _miPause;
+	private ToolStripMenuItem _miFdsDisk;
 
 	private ToolStripMenuItem _miSpeedMenu;
 
@@ -947,6 +948,10 @@ internal sealed class MainForm : Form
 			TogglePause();
 		};
 		toolStripMenuItem7.DropDownItems.Add(_miPause);
+		_miFdsDisk = new ToolStripMenuItem("FDS 换面（下一面）");
+		_miFdsDisk.ShortcutKeys = Keys.F9;
+		_miFdsDisk.Click += delegate { NextFdsDisk(); };
+		toolStripMenuItem7.DropDownItems.Add(_miFdsDisk);
 		toolStripMenuItem7.DropDownItems.Add(new ToolStripSeparator());
 		_miSave = new ToolStripMenuItem("即时存档（Ctrl+F1~F12）");
 		_saveList = new SlotListControl();
@@ -1539,6 +1544,13 @@ internal sealed class MainForm : Form
 			_core.CameraImagePath = _camImage;
 			_core.SetCoreOption("citra_swap_screen", "false");
 		}
+		if (_platform == RetroPlatform.FC)
+		{
+			/* Mesen 的 FDS 默认不自动插盘：打开自动插 Disk 1 Side A，省得用户先按菜单；
+			   多面/换盘游戏仍需要磁盘控制（当前前端未接）。 */
+			_core.SetCoreOption("mesen_fdsautoinsertdisk", "On");
+			_core.SetCoreOption("mesen_fdsfastforwardload", "On");
+		}
 		if (_platform == RetroPlatform.PSP)
 		{
 			/* PPSSPP 的选项不能省：核心拿不到 ppsspp_internal_resolution 时内部值是 0，
@@ -1926,7 +1938,7 @@ internal sealed class MainForm : Form
 			RetroPlatform.NDS => "melonDS_libretro.dll", 
 			RetroPlatform.ThreeDS => "azahar_libretro.dll", 
 			RetroPlatform.PSP => "ppsspp_libretro.dll", 
-			RetroPlatform.FC => "fceumm_libretro.dll",
+			RetroPlatform.FC => "mesen_libretro.dll",
 			RetroPlatform.SFC => "snes9x_libretro.dll",
 			RetroPlatform.MD => "genesis_plus_gx_libretro.dll",
 			_ => "mgba_libretro.dll", 
@@ -2023,7 +2035,7 @@ internal sealed class MainForm : Form
 		string text = ResolveCorePath(platform);
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：fceumm_libretro.dll\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
 		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
@@ -2060,6 +2072,11 @@ internal sealed class MainForm : Form
 			if (platform == RetroPlatform.ThreeDS)
 			{
 				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", "3ds");
+			}
+			else if (platform == RetroPlatform.FC)
+			{
+				/* FCEUmm 的 FDS BIOS（disksys.rom）从 system\\ 根目录找。 */
+				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
@@ -4682,6 +4699,21 @@ internal sealed class MainForm : Form
 		}
 		catch
 		{
+		}
+	}
+
+	private void NextFdsDisk()
+	{
+		if (_core == null || !_core.HasGame || _core.DiskCount <= 0)
+		{
+			ShowTitleInfo("当前不是 FDS 磁碟机（或核心没有换盘接口）");
+			return;
+		}
+		int count = _core.DiskCount;
+		int next = (_core.DiskIndex + 1) % count;
+		if (_core.SetDiskIndex(next))
+		{
+			ShowTitleInfo("FDS 换到第 " + (next + 1) + "/" + count + " 面");
 		}
 	}
 

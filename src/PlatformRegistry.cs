@@ -59,7 +59,7 @@ namespace RetroTool
             new PlatformDef("msx",     "MSX",        "MSX (MSX2 / Turbo R)",           false, Planned),
             new PlatformDef("x68000",  "X68000",     "Sharp X68000",                   false, Planned),
             new PlatformDef("nes",     "FC/NES",     "Nintendo Famicom / NES",         true,
-                "FC/NES 用 FCEUmm 核心（cores\\fceumm_libretro.dll），原生支持 1P/2P 双手柄。\r\n" +
+                "FC/NES 用 Mesen 核心（cores\\mesen_libretro.dll，备用 FCEUmm），原生支持 1P/2P 双手柄。\r\n" +
                 "FC 1P 有 A/B/Start/Select；FC 2P 手柄没有 Select，按键设置里不会出现 Select。\r\n" +
                 "FDS 磁碟机游戏需要 system\\disksys.rom（可选，普通 .nes 不需要）。"),
             new PlatformDef("snes",    "SFC/SNES",   "Super Famicom / SNES",           true,
@@ -67,8 +67,7 @@ namespace RetroTool
                 "两套手柄都是 A/B/X/Y + L/R + Start/Select；不需要 BIOS。"),
             new PlatformDef("md",      "MD",         "Sega Mega Drive / Genesis",      true,
                 "MD/Genesis 用 Genesis Plus GX 核心（cores\\genesis_plus_gx_libretro.dll），原生支持 1P/2P。\r\n" +
-                "默认 3 键手柄：A/B/C + Start；MD 手柄没有 Select。\r\n" +
-                "6 键手柄的 X/Y/Z/Mode 暂未放进按键页，等有需要再加。"),
+                "默认按 6 键手柄：A/B/C/X/Y/Z/Mode + Start；MD 手柄没有 Select。\r\n"),
             new PlatformDef("pce",     "PCE/CD",     "NEC PC Engine / TurboGrafx-16",  false, Planned),
             new PlatformDef("ss",      "SS",         "Sega Saturn",                    false, Planned),
             new PlatformDef("ps",      "PS",         "Sony PlayStation",               false, Planned),

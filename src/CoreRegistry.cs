@@ -78,8 +78,8 @@ namespace RetroTool
             });
             Add(new CoreEntry
             {
-                PlatformId = "nes", DisplayName = "FCEUmm", Integrated = true,
-                CoreFiles = new[] { "fceumm_libretro", "mesen_libretro", "nestopia_libretro" },
+                PlatformId = "nes", DisplayName = "Mesen", Integrated = true,
+                CoreFiles = new[] { "mesen_libretro", "fceumm_libretro", "nestopia_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "fds", FileName = "disksys.rom", Label = "FDS BIOS（磁碟机游戏可选）", Size = 8192, Kind = 1 },

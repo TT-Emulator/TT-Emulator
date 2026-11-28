@@ -75,13 +75,13 @@ namespace RetroTool
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
                        "3DS ROM|*.3ds;*.cci;*.cxi;*.cia;*.3dsx;*.app|" +
                        "PSP 游戏|*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd|" +
-                       "FC / NES ROM|*.nes;*.fds|" +
+                       "FC / NES ROM|*.nes;*.fds;*.unf|" +
                        "SFC / SNES ROM|*.sfc;*.smc;*.fig;*.swc|" +
                        "MD / Genesis ROM|*.md;*.gen;*.smd;*.bin|" +
                        "所有文件|*.*";

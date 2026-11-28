@@ -88,6 +88,8 @@ namespace RetroTool
                     string all = "";
                     if (keys != null) foreach (object o in keys.Items) all += o.ToString() + "|";
                     Check(all.Contains("A") && all.Contains("B") && all.Contains("C"), "MD 列表含 A/B/C");
+                    Check(all.Contains("X（MD）") && all.Contains("Y（MD）") && all.Contains("Z（MD）") &&
+                          all.Contains("Mode（MD）"), "MD 列表含 X/Y/Z/Mode");
                     Check(!all.Contains("Select"), "MD 列表没有 Select");
                 }
             }

@@ -24,11 +24,22 @@
       "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip"
     },
     {
+      "id": "mesen",
+      "name": "Mesen",
+      "file": "mesen_libretro.dll",
+      "platforms": ["nes"],
+      "priority": 5,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-3.0",
+      "sha256": "58E3FD1D52CA73699BB6B289383789E1A539A04D2AD7B044F609C002A6BF2392",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mesen_libretro.dll.zip"
+    },
+    {
       "id": "fceumm",
       "name": "FCEUmm",
       "file": "fceumm_libretro.dll",
       "platforms": ["nes"],
-      "priority": 10,
+      "priority": 20,
       "version": "nightly 2026-11-28",
       "license": "GPL-2.0",
       "sha256": "A13B122918E059E55463B47F5C55180525DCB57E876B1E947716237BF9DAE47F",

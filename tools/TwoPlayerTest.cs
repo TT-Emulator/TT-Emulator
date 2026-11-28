@@ -79,6 +79,18 @@ namespace RetroTool
                                 mf.HandleGameKeyDown(Keys.C);
                                 Check(core.GetButton(0, 8), "MD 1P C 到核心 id=8");
                                 mf.HandleGameKeyUp(Keys.C);
+                                mf.HandleGameKeyDown(Keys.V);
+                                Check(core.GetButton(0, 10), "MD 1P X 到核心 id=10");
+                                mf.HandleGameKeyUp(Keys.V);
+                                mf.HandleGameKeyDown(Keys.B);
+                                Check(core.GetButton(0, 9), "MD 1P Y 到核心 id=9");
+                                mf.HandleGameKeyUp(Keys.B);
+                                mf.HandleGameKeyDown(Keys.N);
+                                Check(core.GetButton(0, 11), "MD 1P Z 到核心 id=11");
+                                mf.HandleGameKeyUp(Keys.N);
+                                mf.HandleGameKeyDown(Keys.M);
+                                Check(core.GetButton(0, 2), "MD 1P Mode 到核心 id=2");
+                                mf.HandleGameKeyUp(Keys.M);
                             }
 
                             if (kind == "fc")

@@ -20,8 +20,10 @@ FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 G
 - BIOS：`system\gba_bios.bin`
 - 其它核心（按需放置）：`cores\melonDS_libretro.dll`（NDS）、`cores\azahar_libretro.dll`（3DS）、
   `cores\ppsspp_libretro.dll`（PSP，需要 `system\PPSSPP\` 资源；缺了会提示 Core system files missing）、
-  `cores\fceumm_libretro.dll`（FC/NES）、`cores\snes9x_libretro.dll`（SFC/SNES）、
-  `cores\genesis_plus_gx_libretro.dll`（MD/Genesis）
+  `cores\mesen_libretro.dll`（FC/NES 主核心，FDS 也用它；备用 `fceumm_libretro.dll`）、
+  `cores\snes9x_libretro.dll`（SFC/SNES）、`cores\genesis_plus_gx_libretro.dll`（MD/Genesis）
+- FDS 磁碟机：把 BIOS 放到 `system\disksys.rom`（8 KB），设置 → FC/NES 页有“添加 BIOS…”；
+  普通 `.nes` 不需要。
 
 ## 使用
 
@@ -39,10 +41,12 @@ FC / SFC / MD 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 G
 - 这三个机种由核心原生支持 2P（libretro port 1），**不需要开两个 RetroTool 窗口**。
 - `设置 → 按键设置…` 选对应机种，右下角“玩家”切 1P/2P；键盘和手柄映射分开保存。
 - 2P 默认键盘：方向 `8/5/4/6`，A/B/C = `1/2/3`，Start = `0`；
-  SFC 的 X/Y = `7/9`，L/R = `Q/E`，Select = `Back`。
-- **FC 2P 手柄没有 Select**，2P 页不会出现 Select；MD 3 键手柄也没有 Select，只有 A/B/C/Start。
+  SFC 的 X/Y = `7/9`，L/R = `Q/E`，Select = `Back`；
+  MD 的 X/Y/Z/Mode = `7/9/8/.`。
+- **FC 2P 手柄没有 Select**，2P 页不会出现 Select；MD 默认按 **6 键手柄**：A/B/C/X/Y/Z/Mode + Start，
+  没有 Select。
 - 2P 手柄走第二个 XInput 手柄（XInput #2）；只有一个手柄时 2P 用键盘即可。
-- MD 目前是 3 键手柄（A/B/C）；6 键的 X/Y/Z/Mode 还没放进按键页。
+- FDS 磁碟机：`设置 → FC/NES → 添加 BIOS…` 选 `disksys.rom`；菜单 `游戏 → FDS 换面`（F9）切下一面。
 
 ## 高 DPI / 4K 电视
 
