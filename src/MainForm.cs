@@ -7657,7 +7657,8 @@ private void PressButton(int id, bool down)
 		return -1;
 	}
 
-	private void EnsureRewindWorker()	{
+	private void EnsureRewindWorker()
+	{
 		if (_rewindWorker != null) return;
 		_rewindWorker = new Thread(RewindWorkerLoop);
 		_rewindWorker.IsBackground = true;
