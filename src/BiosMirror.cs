@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 
 namespace RetroTool
@@ -7,8 +8,12 @@ namespace RetroTool
     /// <summary>
     /// BIOS 镜像：把 <c>cores\&lt;机种&gt;\bios\</c> 根目录的 BIOS 复制到核心强制要求的子目录
     /// （DC → dc\、PS2 → pcsx2\bios\、X68000 → keropi\、Xbox → xemu\）。
-    /// 子目录按**临时目录**对待：镜像前先按清单删除上一次的镜像文件；退出程序/换游戏时清空；
-    /// 程序崩溃/断电时清单会留在磁盘上，下次启动先清一次。
+    /// 子目录按**临时目录**对待：镜像前先按清单删除上一次的镜像；退出程序/换游戏时清空；
+    /// 程序崩溃/断电时清单留在磁盘上，下次启动先清。
+    ///
+    /// 多开：每个进程一份清单 <c>cores\.bios-mirror-&lt;pid&gt;.txt</c>，头部记录 PID + 进程启动时间
+    /// （防 PID 复用误判）。启动时只清“进程已经不在”的清单；退出时只清自己的；
+    /// 删除前还会检查文件是否被**其他活着的实例**引用，避免把另一个窗口正在用的镜像删掉。
     /// 清单只记录“本程序复制过去的文件”，所以用户在子目录里自己放的文件不会被删。
     /// </summary>
     internal static class BiosMirror
@@ -34,14 +39,36 @@ namespace RetroTool
         };
 
         private static readonly object Lock = new object();
+        private static string _ownManifest;
+        private const string LegacyManifestName = ".bios-mirror.txt";
+        private const string ManifestPrefix = ".bios-mirror-";
 
-        /// <summary>镜像清单（绝对路径，一行一个）。只记录本程序复制到子目录的文件。</summary>
-        private static string ManifestPath
+        private sealed class InstanceInfo
         {
-            get { return Path.Combine(StorageLayout.CoresRoot, ".bios-mirror.txt"); }
+            public int Pid;
+            public long StartTicks;
         }
 
-        /// <summary>把某机种的根 BIOS 复制到核心子目录（先清理上一次的镜像）。</summary>
+        private static string CoresRoot
+        {
+            get { return StorageLayout.CoresRoot; }
+        }
+
+        /// <summary>当前进程自己的清单（每进程一份，支持多开）。</summary>
+        private static string OwnManifest
+        {
+            get
+            {
+                if (_ownManifest == null)
+                {
+                    Process p = Process.GetCurrentProcess();
+                    _ownManifest = Path.Combine(CoresRoot, ManifestPrefix + p.Id + ".txt");
+                }
+                return _ownManifest;
+            }
+        }
+
+        /// <summary>把某机种的根 BIOS 复制到核心子目录（先清理自己的上一次镜像）。</summary>
         public static void Mirror(string platformId)
         {
             lock (Lock)
@@ -86,7 +113,7 @@ namespace RetroTool
             }
         }
 
-        /// <summary>删除清单里记录的所有镜像文件（退出/换游戏/启动时调用）。</summary>
+        /// <summary>删除自己清单里的镜像文件（退出/换游戏）。</summary>
         public static void CleanAll()
         {
             lock (Lock)
@@ -95,17 +122,53 @@ namespace RetroTool
             }
         }
 
+        /// <summary>启动时清理“进程已经不在了”的清单（崩溃/断电/旧版本留下的）。</summary>
+        public static void CleanStale()
+        {
+            lock (Lock)
+            {
+                string own = OwnManifest;
+                List<string> manifests = ListManifests();
+                /* 先收集所有“活着的其他实例”引用的文件，清理时跳过。 */
+                var liveRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string m in manifests)
+                {
+                    if (string.Equals(m, own, StringComparison.OrdinalIgnoreCase)) continue;
+                    InstanceInfo info;
+                    List<string> paths = ReadManifest(m, out info);
+                    if (info == null || !IsLive(info)) continue;
+                    foreach (string p in paths) liveRefs.Add(p);
+                }
+                foreach (string m in manifests)
+                {
+                    bool isOwn = string.Equals(m, own, StringComparison.OrdinalIgnoreCase);
+                    InstanceInfo info;
+                    List<string> paths = ReadManifest(m, out info);
+                    bool liveOther = !isOwn && info != null && IsLive(info);
+                    if (liveOther) continue;
+                    foreach (string p in paths)
+                    {
+                        if (liveRefs.Contains(p)) continue;
+                        try { if (File.Exists(p)) File.Delete(p); } catch { }
+                    }
+                    try { File.Delete(m); } catch { }
+                }
+            }
+        }
+
         private static void CleanAllLocked()
         {
             try
             {
-                if (!File.Exists(ManifestPath)) return;
-                string[] lines = File.ReadAllLines(ManifestPath);
+                string own = OwnManifest;
+                if (!File.Exists(own)) return;
+                InstanceInfo info;
+                List<string> paths = ReadManifest(own, out info);
+                var liveRefs = CollectOtherLiveRefs(own);
                 var remain = new List<string>();
-                foreach (string raw in lines)
+                foreach (string p in paths)
                 {
-                    string p = (raw ?? "").Trim();
-                    if (p.Length == 0 || p.StartsWith("#")) continue;
+                    if (liveRefs.Contains(p)) continue;   // 另一个活着的实例也在用这份镜像，留给它清
                     try
                     {
                         if (File.Exists(p)) File.Delete(p);
@@ -118,28 +181,125 @@ namespace RetroTool
                 }
                 if (remain.Count == 0)
                 {
-                    try { File.Delete(ManifestPath); } catch { }
+                    try { File.Delete(own); } catch { }
                 }
                 else
                 {
-                    try { File.WriteAllLines(ManifestPath, remain); } catch { }
+                    WriteManifestLines(own, remain);
                 }
             }
             catch { }
         }
 
+        private static HashSet<string> CollectOtherLiveRefs(string exclude)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string m in ListManifests())
+            {
+                if (string.Equals(m, exclude, StringComparison.OrdinalIgnoreCase)) continue;
+                InstanceInfo info;
+                List<string> paths = ReadManifest(m, out info);
+                if (info == null || !IsLive(info)) continue;
+                foreach (string p in paths) set.Add(p);
+            }
+            return set;
+        }
+
+        private static List<string> ListManifests()
+        {
+            var list = new List<string>();
+            try
+            {
+                if (!Directory.Exists(CoresRoot)) return list;
+                foreach (string f in Directory.GetFiles(CoresRoot, ManifestPrefix + "*.txt")) list.Add(f);
+                /* 旧版本的单文件清单：视为上次运行留下的，按过期处理。 */
+                string legacy = Path.Combine(CoresRoot, LegacyManifestName);
+                if (File.Exists(legacy)) list.Add(legacy);
+            }
+            catch { }
+            return list;
+        }
+
         private static void WriteManifest(List<KeyValuePair<string, string>> pairs)
+        {
+            var paths = new List<string>();
+            foreach (KeyValuePair<string, string> pair in pairs) paths.Add(pair.Value);
+            WriteManifestLines(OwnManifest, paths);
+        }
+
+        private static void WriteManifestLines(string path, List<string> paths)
         {
             try
             {
+                Process p = Process.GetCurrentProcess();
                 var lines = new List<string>();
-                lines.Add("# RetroTool BIOS mirror - generated, safe to delete");
-                foreach (KeyValuePair<string, string> pair in pairs) lines.Add(pair.Value);
-                File.WriteAllLines(ManifestPath, lines);
+                lines.Add("# RetroTool BIOS mirror manifest");
+                lines.Add("# pid=" + p.Id);
+                lines.Add("# start=" + p.StartTime.ToUniversalTime().Ticks);
+                lines.AddRange(paths);
+                File.WriteAllLines(path, lines);
             }
             catch
             {
                 /* 清单写不出来：仍然复制，但这次的文件下次可能清不掉（会被覆盖）。 */
+            }
+        }
+
+        /// <summary>读清单；info 为 null 表示旧格式/没有头部（无法判断存活）。</summary>
+        private static List<string> ReadManifest(string path, out InstanceInfo info)
+        {
+            info = null;
+            var list = new List<string>();
+            try
+            {
+                foreach (string raw in File.ReadAllLines(path))
+                {
+                    string line = (raw ?? "").Trim();
+                    if (line.Length == 0) continue;
+                    if (line.StartsWith("#"))
+                    {
+                        if (line.StartsWith("# pid="))
+                        {
+                            int pid;
+                            if (int.TryParse(line.Substring(6).Trim(), out pid))
+                            {
+                                if (info == null) info = new InstanceInfo();
+                                info.Pid = pid;
+                            }
+                        }
+                        else if (line.StartsWith("# start="))
+                        {
+                            long t;
+                            if (long.TryParse(line.Substring(8).Trim(), out t))
+                            {
+                                if (info == null) info = new InstanceInfo();
+                                info.StartTicks = t;
+                            }
+                        }
+                        continue;
+                    }
+                    list.Add(line);
+                }
+            }
+            catch { }
+            if (info != null && (info.Pid <= 0 || info.StartTicks <= 0)) info = null;
+            return list;
+        }
+
+        private static bool IsLive(InstanceInfo info)
+        {
+            if (info == null || info.Pid <= 0) return false;
+            try
+            {
+                Process p = Process.GetProcessById(info.Pid);
+                if (p.HasExited) return false;
+                long start = p.StartTime.ToUniversalTime().Ticks;
+                /* 同 PID 但启动时间差太多 = PID 被复用，旧清单已失效。 */
+                return Math.Abs(start - info.StartTicks) <= TimeSpan.FromSeconds(5).Ticks;
+            }
+            catch
+            {
+                return false;
             }
         }
 
