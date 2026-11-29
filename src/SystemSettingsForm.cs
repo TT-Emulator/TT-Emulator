@@ -2251,14 +2251,9 @@ namespace RetroTool
                 newCard.SetBounds(12, 388, 100, 26);
                 page.Controls.Add(newCard);
 
-                Button manage = new Button();
-                manage.Text = "记忆卡管理器…";
-                manage.SetBounds(118, 388, 130, 26);
-                page.Controls.Add(manage);
-
                 Label cardNote = new Label();
-                cardNote.Text = "A1 = 1P 扩展槽（VMU）；改卡后重开游戏生效。";
-                cardNote.SetBounds(256, 392, 440, 22);
+                cardNote.Text = "A1 = 1P 扩展槽（VMU）；改卡后重开游戏生效。插卡/导出/删除存档请用 工具 → 记忆卡管理器…";
+                cardNote.SetBounds(118, 392, 578, 22);
                 cardNote.ForeColor = Color.FromArgb(90, 96, 106);
                 page.Controls.Add(cardNote);
 
@@ -2344,15 +2339,6 @@ namespace RetroTool
                     {
                         MessageBox.Show(this, ex.Message, "新建空卡失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
                     }
-                };
-
-                manage.Click += delegate
-                {
-                    using (MemoryCardManagerForm form = new MemoryCardManagerForm(slotCard))
-                    {
-                        form.ShowDialog(this);
-                    }
-                    refresh();
                 };
 
                 refresh();
@@ -2660,23 +2646,17 @@ namespace RetroTool
             browse2.SetBounds(524, 361, 70, 26);
             browse2.Click += delegate { BrowsePsCard2(); };
             page.Controls.Add(browse2);
-            Button manager = new Button();
-            manager.Text = "记忆卡管理器…";
-            manager.SetBounds(214, 398, 140, 26);
-            manager.Click += delegate
-            {
-                using (MemoryCardManagerForm form = new MemoryCardManagerForm(_psCardBox.Text.Trim()))
-                {
-                    form.ShowDialog(this);
-                }
-            };
-            page.Controls.Add(manager);
-
             Button create = new Button();
             create.Text = "新建 128KB";
             create.SetBounds(12, 398, 110, 26);
             create.Click += delegate { NewPsCard(); };
             page.Controls.Add(create);
+
+            Label psManagerHint = new Label();
+            psManagerHint.Text = "插拔/导出/删除存档请用 工具 → 记忆卡管理器…";
+            psManagerHint.SetBounds(214, 402, 400, 22);
+            psManagerHint.ForeColor = Color.FromArgb(90, 96, 106);
+            page.Controls.Add(psManagerHint);
 
             Button clear = new Button();
             clear.Text = "清空";

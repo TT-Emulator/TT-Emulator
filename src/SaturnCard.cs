@@ -135,6 +135,20 @@ namespace RetroTool
             return s;
         }
 
+        /// <summary>删除存档：首块与链上所有块清零（Saturn 的空闲块就是全 0）。</summary>
+        public static byte[] DeleteSave(byte[] data, SaturnSave save)
+        {
+            Geo g = Geometry(data);
+            if (g == null || save == null) return data;
+            byte[] copy = (byte[])data.Clone();
+            foreach (int b in save.Chain)
+            {
+                if (b < 2 || b >= g.Blocks) continue;
+                Array.Clear(copy, b * g.Block, g.Block);
+            }
+            return copy;
+        }
+
         public static byte[] ExportBup(byte[] data, SaturnSave save)
         {
             Geo g = Geometry(data);

@@ -1366,6 +1366,9 @@ internal sealed class MainForm : Form
 			OpenMemorySearch();
 		};
 		toolStripMenuItem10.DropDownItems.Add(_miMemory);
+		ToolStripMenuItem miMemCard = new ToolStripMenuItem("记忆卡管理器…");
+		miMemCard.Click += delegate { OpenMemoryCardManager(); };
+		toolStripMenuItem10.DropDownItems.Add(miMemCard);
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		_miLink = new ToolStripMenuItem("联机（GBA 联机线）…");
 		_miLink.Click += delegate
@@ -2202,9 +2205,12 @@ internal sealed class MainForm : Form
 	}
 	private void PreparePsMemoryCard(RetroPlatform platform, string gameName)
 	{
+		/* 每次载入游戏先清空“卡占用”登记，再按本次机种登记。 */
+		CardUsage.Clear();
 		if (platform == RetroPlatform.PS)
 		{
 			_psMemoryCardPath = StorageLayout.EnsureCard(platform, out bool _);
+			CardUsage.Mark(_psMemoryCardPath, "PS1 核心");
 		}
 		if (platform == RetroPlatform.Dreamcast)
 		{
@@ -2214,7 +2220,25 @@ internal sealed class MainForm : Form
 				DcVmuTool.CreateBlank(card);
 			}
 			_psMemoryCardPath = card;
+			CardUsage.Mark(card, "Flycast 核心（DC）");
 			SyncDcCardToCore();
+		}
+	}
+
+	/// <summary>工具 → 记忆卡管理器…（独立窗口，游戏运行中会以只读模式打开正在用的卡）。</summary>
+	private void OpenMemoryCardManager()
+	{
+		string initial = null;
+		try
+		{
+			if (_platform == RetroPlatform.PS) initial = _psMemoryCardPath;
+			else if (_platform == RetroPlatform.Dreamcast) initial = StorageLayout.CardPath(RetroPlatform.Dreamcast);
+			else if (_platform == RetroPlatform.SS || _platform == RetroPlatform.PceCd) initial = _sramPath;
+		}
+		catch { }
+		using (MemoryCardManagerForm form = new MemoryCardManagerForm(initial))
+		{
+			form.ShowDialog(this);
 		}
 	}
 
@@ -2291,6 +2315,7 @@ internal sealed class MainForm : Form
 			}
 			bool created;
 			_sramPath = StorageLayout.EnsureCard(_platform, out created);
+			CardUsage.Mark(_sramPath, Platforms.Name(_platform) + " 核心");
 			return;
 		}
 		if (_platform == RetroPlatform.PSP || _platform == RetroPlatform.ThreeDS)
@@ -3678,6 +3703,10 @@ internal sealed class MainForm : Form
 			FitMainForDualStack();
 			AlignAndFitBottom();
 			UpdateBottomMenuState();
+		}
+		if (Environment.GetEnvironmentVariable("RETROTOOL_OPEN_MEMCARD") == "1")
+		{
+			BeginInvoke((MethodInvoker)delegate { OpenMemoryCardManager(); });
 		}
 		if (!_smoke)
 		{
@@ -9649,6 +9678,7 @@ private void PressButton(int id, bool down)
 	protected override void OnFormClosing(FormClosingEventArgs e)
 	{
 		LoadTrace("closing begin " + _platform);
+		CardUsage.Clear();
 		if (_platform == RetroPlatform.GameCube || _platform == RetroPlatform.Wii)
 		{
 			/* Dolphin 的 GL 线程在进程收尾时会和 NVIDIA 驱动打架（nvoglv64.dll 0xC0000005）。

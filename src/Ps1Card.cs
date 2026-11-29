@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -94,6 +94,68 @@ namespace RetroTool
                 if (data[EntryOffset(b)] == 0xA0) n++;
             }
             return n;
+        }
+
+        /// <summary>
+        /// 把 PS1 存档的 16×16 图标（首块 0x80 起的 4bpp 帧 + 0x60 的 16 色 CLUT）画成 bitmap。
+        /// scale=4 → 64×64。没有 SC/图标时返回 null。
+        /// </summary>
+        public static System.Drawing.Bitmap IconBitmap(byte[] card, Ps1Save save, int scale)
+        {
+            try
+            {
+                if (card == null || save == null || save.FirstBlock < 1 || save.FirstBlock > Blocks) return null;
+                int off = save.FirstBlock * BlockSize;
+                if (card[off] != 0x53 || card[off + 1] != 0x43) return null;   // "SC"
+                int frames = card[off + 2] & 0x0F;
+                if (frames <= 0) return null;
+                int pal = off + 0x60;
+                int frame = off + 0x80;
+                if (scale < 1) scale = 1;
+                System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(16 * scale, 16 * scale);
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp))
+                {
+                    g.Clear(System.Drawing.Color.Transparent);
+                    for (int y = 0; y < 16; y++)
+                    {
+                        for (int x = 0; x < 16; x++)
+                        {
+                            int b = card[frame + y * 8 + (x / 2)];
+                            int idx = (x % 2 == 0) ? (b & 0x0F) : (b >> 4);
+                            if (idx == 0) continue;   // 0 = 透明
+                            int c = card[pal + idx * 2] | (card[pal + idx * 2 + 1] << 8);
+                            int r = ((c & 0x1F) * 255) / 31;
+                            int gg = (((c >> 5) & 0x1F) * 255) / 31;
+                            int bb = (((c >> 10) & 0x1F) * 255) / 31;
+                            using (System.Drawing.SolidBrush br = new System.Drawing.SolidBrush(
+                                System.Drawing.Color.FromArgb(r, gg, bb)))
+                            {
+                                g.FillRectangle(br, x * scale, y * scale, scale, scale);
+                            }
+                        }
+                    }
+                }
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>删除存档：链上所有目录项置 0xA0，数据块清零。</summary>
+        public static byte[] DeleteSave(byte[] card, Ps1Save save)
+        {
+            byte[] copy = (byte[])card.Clone();
+            foreach (int b in save.Chain)
+            {
+                if (b < 1 || b > Blocks) continue;
+                int e = EntryOffset(b);
+                Array.Clear(copy, e, 128);
+                copy[e] = 0xA0;
+                Array.Clear(copy, b * BlockSize, BlockSize);
+            }
+            return copy;
         }
 
         /// <summary>导出单个存档为 .mcs（128 B 目录项 + 数据块）。</summary>

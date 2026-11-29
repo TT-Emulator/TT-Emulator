@@ -21,14 +21,25 @@ namespace RetroTool
         private const string BlankZlibBase64 =
             "eNrt0ztOQlEQBuCfBC1ILCgpjCVbYBdWFnYULIQFUJhYSGnBUizYDg95XJDjzU1sLKwokHzf5C9mpjuZ85FZ8vgWAAAAAADg/Np17ie3ecmsySCvTTKcJu8dDwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFysY1HXXVVZZJlV1vnMJtvssk+VQ46p6t3TL61SyuiPe+lNu/3kuf3TlyantPKVu9xknod6Mvax/olvdxkG7w==";
 
+        /// <summary>工具目录；测试探针可用 RETROTOOL_TOOLS_DIR 覆盖（正常运行时就是 &lt;exe&gt;\tools）。</summary>
+        private static string ToolsDir
+        {
+            get
+            {
+                string env = Environment.GetEnvironmentVariable("RETROTOOL_TOOLS_DIR");
+                if (!string.IsNullOrEmpty(env)) return env;
+                return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools");
+            }
+        }
+
         public static string ToolPath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "dcvmu-tool.exe"); }
+            get { return Path.Combine(ToolsDir, "dcvmu-tool.exe"); }
         }
 
         public static string BlankTemplatePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "vmu-blank.bin"); }
+            get { return Path.Combine(ToolsDir, "vmu-blank.bin"); }
         }
 
         /// <summary>
@@ -111,6 +122,130 @@ namespace RetroTool
         public static string List(string path)
         {
             return Run(path, "-ls");
+        }
+
+        /// <summary>VMU 里的一个文件（dcvmu-tool -ls 的一行）。</summary>
+        internal sealed class DcSave
+        {
+            public string Name;
+            public string Type;
+            public int Blocks;
+            public string DateText;
+            public string Description;
+        }
+
+        public static System.Collections.Generic.List<DcSave> ListSaves(string path)
+        {
+            var list = new System.Collections.Generic.List<DcSave>();
+            string output = Run(path, "-ls");
+            foreach (string raw in output.Replace("\r", "").Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("DCVMU-TOOL") || line.StartsWith("Filename")) continue;
+                if (line.StartsWith("*")) continue;
+                string[] parts = line.Split('|');
+                if (parts.Length < 4) continue;
+                var s = new DcSave
+                {
+                    Name = parts[0].Trim(),
+                    Type = parts[1].Trim(),
+                    DateText = parts[3].Trim(),
+                    Description = parts.Length > 4 ? parts[4].Trim() : "",
+                };
+                int blocks;
+                if (int.TryParse(parts[2].Trim(), out blocks)) s.Blocks = blocks;
+                if (s.Name.Length > 0) list.Add(s);
+            }
+            return list;
+        }
+
+        /// <summary>导出 DCI（单文件，PC/模拟器通用）。</summary>
+        public static bool ExportDci(string card, string name, string outPath)
+        {
+            RunOk(card, "--dci-export", name, outPath);
+            return File.Exists(outPath) && new FileInfo(outPath).Length > 0;
+        }
+
+        /// <summary>导出 VMI + VMS（basename 不带扩展名）。</summary>
+        public static bool ExportVmi(string card, string name, string baseName)
+        {
+            RunOk(card, "--vmi-export", name, baseName);
+            return File.Exists(baseName + ".VMS") || File.Exists(baseName + ".vms");
+        }
+
+        public static bool ImportFile(string card, string file)
+        {
+            return RunOk(card, "--import", file);
+        }
+
+        public static bool Remove(string card, string name)
+        {
+            return RunOk(card, "--remove", name);
+        }
+
+        /// <summary>导出文件图标（工具在临时目录写 PNG），失败返回 null。</summary>
+        public static System.Drawing.Bitmap Icon(string card, string name)
+        {
+            string dir = null;
+            try
+            {
+                dir = Path.Combine(Path.GetTempPath(), "retrotool-vmu-icon-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                ProcessStartInfo psi = new ProcessStartInfo(ToolPath,
+                    "\"" + card + "\" --icons " + name);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.StandardOutputEncoding = Encoding.UTF8;
+                psi.WorkingDirectory = dir;
+                using (Process p = Process.Start(psi))
+                {
+                    p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    p.WaitForExit(8000);
+                }
+                string[] pngs = Directory.GetFiles(dir, "*.png");
+                if (pngs.Length == 0) return null;
+                using (System.Drawing.Image img = System.Drawing.Image.FromFile(pngs[0]))
+                {
+                    return new System.Drawing.Bitmap(img);
+                }
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                try { if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static bool RunOk(string card, string command, string arg1, string arg2 = null)
+        {
+            try
+            {
+                string args = "\"" + card + "\" " + command + " \"" + arg1 + "\"";
+                if (arg2 != null) args += " \"" + arg2 + "\"";
+                ProcessStartInfo psi = new ProcessStartInfo(ToolPath, args);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.StandardOutputEncoding = Encoding.UTF8;
+                using (Process p = Process.Start(psi))
+                {
+                    p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    p.WaitForExit(15000);
+                    return p.ExitCode == 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static string Run(string card, string args)

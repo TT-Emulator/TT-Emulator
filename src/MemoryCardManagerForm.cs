@@ -7,122 +7,294 @@ using System.Windows.Forms;
 namespace RetroTool
 {
     /// <summary>
-    /// 记忆卡管理器：识别卡类型、查看 PS1 存档、导出/导入单个 .mcs、整卡备份/恢复。
-    /// 容量按 PS1 的 15 个 8 KB 块计算；同名存档拒绝覆盖。
+    /// 记忆卡管理器（独立工具，工具菜单打开）：
+    ///   - 打开任意记忆卡文件，自动识别 PS1 / Saturn / Dreamcast VMU / PCE / PS2；
+    ///   - 列出卡里的存档、块数/大小/时间、缩略图（PS1 图标、DC VMU 图标）；
+    ///   - 导出、导入、复制到另一张卡、删除；整卡备份/恢复/新建空卡；
+    ///   - 卡正在被某个核心占用（或文件只读）时自动进入只读模式。
+    /// 布局按 96 DPI 设计，最后 Dpi.ScaleForm(this) 统一放大（支持 300%）。
     /// </summary>
     internal sealed class MemoryCardManagerForm : Form
     {
+        private enum CardKind { Unknown, Ps1, Saturn, DcVmu, PceCd, Ps2 }
+
+        private sealed class CardSave
+        {
+            public string Name;
+            public string Detail;
+            public int Blocks;
+            public long Bytes;
+            public string TimeText;
+            public object Handle;       // Ps1Save / SaturnSave / DcVmuTool.DcSave
+            public Bitmap Icon;
+        }
+
+
+
         private readonly ComboBox _cards = new ComboBox();
-        private readonly Label _info = new Label();
-        private readonly ListBox _saves = new ListBox();
-        private readonly Button _exportSave = new Button();
-        private readonly Button _importSave = new Button();
+        private readonly Label _typeInfo = new Label();
+        private readonly Label _stateInfo = new Label();
+        private readonly ListView _list = new ListView();
+        private readonly PictureBox _preview = new PictureBox();
+        private readonly Label _saveInfo = new Label();
+        private readonly Label _status = new Label();
+        private readonly ImageList _thumbs = new ImageList();
+        private readonly Button _open = new Button();
+        private readonly Button _refresh = new Button();
+        private readonly Button _export = new Button();
+        private readonly Button _import = new Button();
+        private readonly Button _copy = new Button();
+        private readonly Button _delete = new Button();
+        private readonly Button _backup = new Button();
+        private readonly Button _restore = new Button();
+        private readonly Button _newCard = new Button();
+        private readonly Dictionary<string, Bitmap> _iconCache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+
         private string _path;
         private byte[] _data;
-        private List<Ps1Save> _list = new List<Ps1Save>();
-        private List<SaturnSave> _satList = new List<SaturnSave>();
+        private CardKind _kind;
+        private readonly List<CardSave> _saves = new List<CardSave>();
+        private bool _readOnly;
+        private string _readOnlyWhy;
 
         public MemoryCardManagerForm(string initialCard)
         {
             Text = "记忆卡管理器";
             StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(720, 480);
+            ClientSize = new Size(1000, 690);
+            MinimumSize = new Size(860, 620);
             Font = new Font("Microsoft YaHei UI", 9f);
 
-            Label l1 = new Label { Text = "记忆卡：", Bounds = new Rectangle(14, 16, 60, 22) };
+            /* 第一行：卡文件 + 打开/刷新 */
+            Label l1 = new Label();
+            l1.Text = "记忆卡：";
+            l1.SetBounds(14, 17, 70, 22);
             Controls.Add(l1);
-            _cards.SetBounds(76, 14, 480, 24);
+
+            _cards.SetBounds(84, 14, 690, 26);
             _cards.DropDownStyle = ComboBoxStyle.DropDown;
+            _cards.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _cards.SelectedIndexChanged += delegate
+            {
+                if (_cards.SelectedIndex >= 0 && !_loadingKnown) LoadCard(_cards.SelectedItem as string);
+            };
             Controls.Add(_cards);
-            Button browse = new Button { Text = "浏览…", Bounds = new Rectangle(562, 13, 70, 26) };
-            browse.Click += delegate { Browse(); };
-            Controls.Add(browse);
-            Button refresh = new Button { Text = "刷新", Bounds = new Rectangle(638, 13, 68, 26) };
-            refresh.Click += delegate { LoadCard(_cards.Text); };
-            Controls.Add(refresh);
 
-            _info.SetBounds(14, 46, 692, 40);
-            _info.ForeColor = Color.FromArgb(60, 66, 76);
-            Controls.Add(_info);
+            _open.Text = "打开记忆卡…";
+            _open.SetBounds(782, 13, 120, 28);
+            _open.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _open.Click += delegate { BrowseCard(); };
+            Controls.Add(_open);
 
-            _saves.SetBounds(14, 92, 520, 300);
-            _saves.Font = new Font("Consolas", 9f);
-            Controls.Add(_saves);
+            _refresh.Text = "刷新";
+            _refresh.SetBounds(910, 13, 80, 28);
+            _refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _refresh.Click += delegate { LoadCard(_cards.Text); };
+            Controls.Add(_refresh);
 
-            _exportSave.Text = "导出所选存档…";
-            _exportSave.SetBounds(548, 92, 160, 28);
-            _exportSave.Click += delegate { ExportSave(); };
-            Controls.Add(_exportSave);
 
-            _importSave.Text = "导入存档到卡…";
-            _importSave.SetBounds(548, 126, 160, 28);
-            _importSave.Click += delegate { ImportSave(); };
-            Controls.Add(_importSave);
 
-            Button backup = new Button { Text = "整卡备份…", Bounds = new Rectangle(548, 176, 160, 28) };
-            backup.Click += delegate { BackupCard(); };
-            Controls.Add(backup);
-            Button restore = new Button { Text = "整卡恢复…", Bounds = new Rectangle(548, 210, 160, 28) };
-            restore.Click += delegate { RestoreCard(); };
-            Controls.Add(restore);
-            Button newCard = new Button { Text = "新建空卡", Bounds = new Rectangle(548, 244, 160, 28) };
-            newCard.Click += delegate { NewCard(); };
-            Controls.Add(newCard);
+            _typeInfo.SetBounds(14, 48, 972, 24);
+            _typeInfo.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
+            _typeInfo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _typeInfo.AutoEllipsis = true;
+            Controls.Add(_typeInfo);
 
-            Button close = new Button { Text = "关闭", Bounds = new Rectangle(620, 436, 80, 28), DialogResult = DialogResult.OK };
+            _stateInfo.SetBounds(14, 74, 972, 22);
+            _stateInfo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(_stateInfo);
+
+            /* 存档列表 */
+            _list.SetBounds(14, 104, 656, 540);
+            _list.View = View.Details;
+            _list.FullRowSelect = true;
+            _list.MultiSelect = false;
+            _list.HideSelection = false;
+            _list.SmallImageList = _thumbs;
+            _thumbs.ImageSize = new Size(32, 32);
+            _thumbs.ColorDepth = ColorDepth.Depth32Bit;
+            _list.Columns.Add("存档名", 0);
+            _list.Columns.Add("类型 / 说明", 0);
+            _list.Columns.Add("块数", 0);
+            _list.Columns.Add("大小", 0);
+            _list.Columns.Add("时间", 0);
+            _list.SizeChanged += delegate { LayoutColumns(); };
+            _list.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _list.SelectedIndexChanged += delegate { UpdateSelection(); };
+            Controls.Add(_list);
+
+            /* 右侧：缩略图 + 详情 + 操作 */
+            _preview.SetBounds(684, 104, 300, 170);
+            _preview.BorderStyle = BorderStyle.FixedSingle;
+            _preview.SizeMode = PictureBoxSizeMode.Zoom;
+            _preview.BackColor = Color.FromArgb(246, 247, 249);
+            _preview.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Controls.Add(_preview);
+
+            _saveInfo.SetBounds(684, 276, 300, 58);
+            _saveInfo.ForeColor = Color.FromArgb(70, 76, 86);
+            _saveInfo.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Controls.Add(_saveInfo);
+
+            _export.Text = "导出存档…";
+            _export.SetBounds(684, 340, 300, 34);
+            _export.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _export.Click += delegate { ExportSave(); };
+            Controls.Add(_export);
+
+            _import.Text = "导入存档到卡…";
+            _import.SetBounds(684, 380, 300, 34);
+            _import.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _import.Click += delegate { ImportSave(); };
+            Controls.Add(_import);
+
+            _copy.Text = "复制到另一张卡…";
+            _copy.SetBounds(684, 420, 300, 34);
+            _copy.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _copy.Click += delegate { CopySave(); };
+            Controls.Add(_copy);
+
+            _delete.Text = "删除存档";
+            _delete.SetBounds(684, 460, 300, 34);
+            _delete.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _delete.Click += delegate { DeleteSave(); };
+            Controls.Add(_delete);
+
+            Label sep = new Label();
+            sep.BorderStyle = BorderStyle.Fixed3D;
+            sep.SetBounds(684, 498, 300, 2);
+            sep.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Controls.Add(sep);
+
+            _backup.Text = "整卡备份…";
+            _backup.SetBounds(684, 506, 300, 34);
+            _backup.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _backup.Click += delegate { BackupCard(); };
+            Controls.Add(_backup);
+
+            _restore.Text = "整卡恢复…";
+            _restore.SetBounds(684, 546, 300, 34);
+            _restore.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _restore.Click += delegate { RestoreCard(); };
+            Controls.Add(_restore);
+
+            _newCard.Text = "新建空卡…";
+            _newCard.SetBounds(684, 586, 300, 34);
+            _newCard.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _newCard.Click += delegate { NewCard(); };
+            Controls.Add(_newCard);
+
+            _status.SetBounds(14, 652, 660, 24);
+            _status.ForeColor = Color.FromArgb(70, 76, 86);
+            _status.AutoEllipsis = true;
+            _status.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(_status);
+
+            Button close = new Button();
+            close.Text = "关闭";
+            close.SetBounds(890, 648, 96, 32);
+            close.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            close.DialogResult = DialogResult.OK;
             Controls.Add(close);
             AcceptButton = close;
+            CancelButton = close;
 
-            LoadCards();
+            Dpi.ScaleForm(this);
+            LayoutColumns();
+
+            LoadKnownCards();
             if (!string.IsNullOrEmpty(initialCard))
             {
-                _cards.Text = initialCard;
+                SelectKnownOrLoad(initialCard);
             }
             else if (_cards.Items.Count > 0)
             {
                 _cards.SelectedIndex = 0;
             }
-            LoadCard(_cards.Text);
+            UpdateButtons();
         }
 
-        private static string PsDir { get { return StorageLayout.PlatformSaveRoot(RetroPlatform.PS); } }
-
-        private void LoadCards()
+        /// <summary>列表列宽按当前客户区宽度按比例分配（DPI 缩放/拉窗口都不会挤压或出横向滚动条）。</summary>
+        private void LayoutColumns()
         {
-            _cards.Items.Clear();
-            try
+            if (_list.Columns.Count != 5) return;
+            int w = _list.ClientSize.Width;
+            if (w <= 0) return;
+            int[] pct = new int[] { 33, 18, 9, 11, 27 };
+            for (int i = 0; i < 5; i++)
             {
-                AddCards(PsDir, "*.mcd", "*.mcr");
-                AddCards(StorageLayout.PlatformSaveRoot(RetroPlatform.SS), "memorycard*.sav", "*.bcr");
-                AddCards(StorageLayout.PlatformSaveRoot(RetroPlatform.PceCd), "memorycard*.sav");
-                AddCards(Path.Combine(StorageLayout.SavesRoot, "SONY_PLAYSTATION_2"), "memorycard*.mcd");
-                AddCards(StorageLayout.PlatformSaveRoot(RetroPlatform.Dreamcast), "*.vmu");
+                _list.Columns[i].Width = Math.Max(Dpi.S(30), w * pct[i] / 100);
             }
-            catch { }
+        }
+
+        /* ------------------------------------------------------------------ 载入 */
+
+        private static string PsDir { get { return StorageLayout.PlatformSaveRoot(RetroPlatform.PS); } }
+        private static string SsDir { get { return StorageLayout.PlatformSaveRoot(RetroPlatform.SS); } }
+        private static string DcDir { get { return StorageLayout.PlatformSaveRoot(RetroPlatform.Dreamcast); } }
+        private static string PceDir { get { return StorageLayout.PlatformSaveRoot(RetroPlatform.PceCd); } }
+        private static string Ps2Dir { get { return Path.Combine(StorageLayout.SavesRoot, "SONY_PLAYSTATION_2"); } }
+
+        private bool _loadingKnown;
+
+        private void LoadKnownCards()
+        {
+            _loadingKnown = true;
+            string selected = _cards.Text;
+            _cards.Items.Clear();
+            AddCards(PsDir, "*.mcd", "*.mcr");
+            AddCards(SsDir, "*.sav", "*.bcr");
+            AddCards(DcDir, "*.vmu");
+            AddCards(PceDir, "memorycard*.sav");
+            AddCards(Ps2Dir, "memorycard*.mcd");
+            _loadingKnown = false;
+            if (!string.IsNullOrEmpty(selected)) _cards.Text = selected;
         }
 
         private void AddCards(string dir, params string[] patterns)
         {
-            if (!Directory.Exists(dir)) return;
-            foreach (string pat in patterns)
+            try
             {
-                foreach (string f in Directory.GetFiles(dir, pat))
+                if (!Directory.Exists(dir)) return;
+                foreach (string pat in patterns)
                 {
-                    if (!_cards.Items.Contains(f)) _cards.Items.Add(f);
+                    foreach (string f in Directory.GetFiles(dir, pat))
+                    {
+                        if (!_cards.Items.Contains(f)) _cards.Items.Add(f);
+                    }
                 }
             }
+            catch { }
         }
-        private void Browse()
+
+        private void SelectKnownOrLoad(string path)
+        {
+            for (int i = 0; i < _cards.Items.Count; i++)
+            {
+                if (string.Equals(_cards.Items[i] as string, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cards.SelectedIndex = i;
+                    return;
+                }
+            }
+            _cards.Text = path;
+            LoadCard(path);
+        }
+
+        private void BrowseCard()
         {
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
-                dlg.Title = "选择记忆卡";
-                dlg.Filter = "记忆卡|*.mcd;*.mcr;*.sav;*.vmu|所有文件|*.*";
-                if (dlg.ShowDialog(this) == DialogResult.OK) LoadCard(dlg.FileName);
+                dlg.Title = "打开记忆卡文件";
+                dlg.Filter = "记忆卡文件|*.mcd;*.mcr;*.sav;*.bcr;*.vmu;*.bin;*.dcm|所有文件|*.*";
+                if (!string.IsNullOrEmpty(_path)) dlg.InitialDirectory = Path.GetDirectoryName(_path);
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                _cards.Text = dlg.FileName;
+                LoadCard(dlg.FileName);
             }
         }
 
@@ -130,173 +302,488 @@ namespace RetroTool
         {
             _path = path == null ? "" : path.Trim();
             _data = null;
-            _list = new List<Ps1Save>();
-            _satList = new List<SaturnSave>();
-            _saves.Items.Clear();
-            _exportSave.Enabled = false;
-            _importSave.Enabled = false;
-            if (!File.Exists(_path))
+            _kind = CardKind.Unknown;
+            _saves.Clear();
+            _list.Items.Clear();
+            _thumbs.Images.Clear();
+            _preview.Image = null;
+            _saveInfo.Text = "";
+            _readOnly = false;
+            _readOnlyWhy = null;
+
+            if (string.IsNullOrEmpty(_path) || !File.Exists(_path))
             {
-                _info.Text = "文件不存在。";
+                _typeInfo.Text = "没有打开记忆卡";
+                _stateInfo.Text = "点“打开记忆卡…”选择一个文件（PS1 .mcd/.mcr、Saturn .sav/.bcr、DC .vmu…）";
+                _stateInfo.ForeColor = Color.FromArgb(90, 96, 106);
+                UpdateButtons();
                 return;
             }
+
             try
             {
                 _data = File.ReadAllBytes(_path);
             }
             catch (Exception ex)
             {
-                _info.Text = "读取失败：" + ex.Message;
+                _typeInfo.Text = "读取失败";
+                _stateInfo.Text = ex.Message;
+                _stateInfo.ForeColor = Color.Firebrick;
+                UpdateButtons();
                 return;
             }
-            if (SaturnCard.IsSaturn(_data))
+
+            _kind = DetectKind(_data);
+            string owner;
+            _readOnly = CardUsage.IsInUse(_path, out owner);
+            _readOnlyWhy = _readOnly ? "正在被 " + owner + " 使用" : null;
+            try
             {
-                _satList = SaturnCard.ListSaves(_data);
-                foreach (SaturnSave s in _satList) _saves.Items.Add(s);
-                var geo = SaturnCard.Geometry(_data);
-                _info.Text = string.Format("Saturn 后备内存（{0} B，{1} B/块）：{2} 个存档，空闲 {3} 块。",
-                    _data.Length, geo.Block, _satList.Count, geo.Free(_data, _satList));
-                _exportSave.Enabled = _satList.Count > 0;
-                _importSave.Enabled = true;
-                _cards.Text = _path;
-                return;
-            }
-            string type = DetectType(_data);
-            if (type == "DC VMU")
-            {
-                /* Dreamcast VMU：根块 0x1FE00 以 0x55 开头；文件/块信息交给随附的 dcvmu-tool。 */
-                string info = DcVmuTool.Info(_path);
-                foreach (string line in info.Replace("\r", "").Split('\n'))
+                if ((File.GetAttributes(_path) & FileAttributes.ReadOnly) != 0)
                 {
-                    string s = line.Trim();
-                    if (s.Length > 0 && !s.StartsWith("DCVMU-TOOL") && !s.StartsWith("Dreamcast VMU Information"))
-                    {
-                        _saves.Items.Add(s);
-                    }
+                    _readOnly = true;
+                    _readOnlyWhy = _readOnlyWhy == null ? "文件属性为只读" : _readOnlyWhy + "、文件属性为只读";
                 }
-                string free = "?";
-                foreach (string line in info.Replace("\r", "").Split('\n'))
+            }
+            catch { }
+
+            switch (_kind)
+            {
+                case CardKind.Ps1: LoadPs1(); break;
+                case CardKind.Saturn: LoadSaturn(); break;
+                case CardKind.DcVmu: LoadDc(); break;
+                case CardKind.PceCd: LoadInfoOnly("PC Engine CD 备份内存", "2 KB BRAM；按游戏导出/导入暂不支持，可整卡备份/恢复。"); break;
+                case CardKind.Ps2: LoadInfoOnly("PS2 记忆卡（8 MB）", "PS2 卡目录结构暂未解析，只能整卡备份/恢复。"); break;
+                default: LoadInfoOnly("未知记忆卡", "无法识别的记忆卡格式（" + _data.Length + " B）。可以整卡备份，或检查文件是否选错。"); break;
+            }
+            _stateInfo.Text = _readOnly
+                ? "只读模式：" + _readOnlyWhy + "（可导出/整卡备份，不能修改）"
+                : "可读写";
+            _stateInfo.ForeColor = _readOnly ? Color.Firebrick : Color.FromArgb(36, 110, 66);
+            _status.Text = "已载入：" + _path;
+            UpdateButtons();
+        }
+
+        private static CardKind DetectKind(byte[] data)
+        {
+            if (data == null) return CardKind.Unknown;
+            if (SaturnCard.IsSaturn(data)) return CardKind.Saturn;
+            /* PS2 卡（8/16/32/64 MB）头部是 "Sony PS2 Memory Card Format" */
+            if (data.Length >= 8 * 1024 * 1024 && data[0] == (byte)'S' && data[1] == (byte)'o' &&
+                data[2] == (byte)'n' && data[3] == (byte)'y')
+            {
+                return CardKind.Ps2;
+            }
+            if (data.Length == Ps1Card.CardSize)
+            {
+                if (data.Length >= 2 && data[0] == (byte)'M' && data[1] == (byte)'C') return CardKind.Ps1;
+                if (data[0x1FE00] == 0x55) return CardKind.DcVmu;
+            }
+            if (data.Length == 2 * 1024) return CardKind.PceCd;
+            return CardKind.Unknown;
+        }
+
+        private void LoadPs1()
+        {
+            List<Ps1Save> ps = Ps1Card.ListSaves(_data);
+            int i = 0;
+            foreach (Ps1Save s in ps)
+            {
+                var cs = new CardSave
                 {
-                    if (line.Contains("Blocks")) free = line.Trim();
-                }
-                _info.Text = "Dreamcast VMU（128 KB）—— " + free + "\r\n整卡备份/恢复可用；游戏内存档后点“刷新”查看文件列表。";
-                _exportSave.Enabled = false;
-                _importSave.Enabled = false;
-                _cards.Text = _path;
+                    Name = s.Name,
+                    Detail = "PS1 存档",
+                    Blocks = s.Blocks,
+                    Bytes = s.Size,
+                    TimeText = "",
+                    Handle = s,
+                    Icon = Ps1Card.IconBitmap(_data, s, 4),
+                };
+                _saves.Add(cs);
+                AddRow(cs, i++);
+            }
+            _typeInfo.Text = string.Format("PS1 记忆卡（128 KB） · 15 块，已用 {0} 块，空闲 {1} 块",
+                15 - Ps1Card.FreeBlocks(_data), Ps1Card.FreeBlocks(_data));
+        }
+
+        private void LoadSaturn()
+        {
+            SaturnCard.Geo g = SaturnCard.Geometry(_data);
+            List<SaturnSave> list = SaturnCard.ListSaves(_data);
+            int i = 0;
+            foreach (SaturnSave s in list)
+            {
+                var cs = new CardSave
+                {
+                    Name = s.Name,
+                    Detail = string.IsNullOrEmpty(s.Comment) ? "Saturn 存档" : s.Comment,
+                    Blocks = s.Blocks,
+                    Bytes = s.Size,
+                    TimeText = "",
+                    Handle = s,
+                };
+                _saves.Add(cs);
+                AddRow(cs, i++);
+            }
+            _typeInfo.Text = string.Format("Saturn 后备内存（{0} KB，{1} B/块） · {2} 块，空闲 {3} 块",
+                _data.Length / 1024, g.Block, g.Blocks, g.Free(_data, list));
+        }
+
+        private void LoadDc()
+        {
+            var list = DcVmuTool.ListSaves(_path);
+            int i = 0;
+            foreach (DcVmuTool.DcSave s in list)
+            {
+                var cs = new CardSave
+                {
+                    Name = s.Name,
+                    Detail = s.Description.Length > 0 ? s.Type + " · " + s.Description : s.Type,
+                    Blocks = s.Blocks,
+                    Bytes = s.Blocks * 512L,
+                    TimeText = s.DateText,
+                    Handle = s,
+                };
+                _saves.Add(cs);
+                AddRow(cs, i++);
+            }
+            string free = "";
+            foreach (string line in DcVmuTool.Info(_path).Replace("\r", "").Split('\n'))
+            {
+                if (line.Contains("Blocks")) free = line.Trim();
+            }
+            _typeInfo.Text = "Dreamcast VMU（128 KB）" + (free.Length > 0 ? " · " + free : "");
+        }
+
+        private void LoadInfoOnly(string title, string note)
+        {
+            _typeInfo.Text = title + "（" + _data.Length + " B） · " + note;
+        }
+
+        private void AddRow(CardSave cs, int index)
+        {
+            ListViewItem item = new ListViewItem(cs.Name);
+            item.SubItems.Add(cs.Detail);
+            item.SubItems.Add(cs.Blocks > 0 ? cs.Blocks.ToString() : "-");
+            item.SubItems.Add(cs.Bytes > 0 ? ((cs.Bytes + 1023) / 1024) + " KB" : "-");
+            item.SubItems.Add(string.IsNullOrEmpty(cs.TimeText) ? "-" : cs.TimeText);
+            item.Tag = cs;
+            if (cs.Icon != null)
+            {
+                _thumbs.Images.Add(cs.Icon);
+                item.ImageIndex = _thumbs.Images.Count - 1;
+            }
+            _list.Items.Add(item);
+        }
+
+        private CardSave SelectedSave()
+        {
+            if (_list.SelectedItems.Count == 0) return null;
+            return _list.SelectedItems[0].Tag as CardSave;
+        }
+
+        private void UpdateSelection()
+        {
+            CardSave cs = SelectedSave();
+            if (cs == null)
+            {
+                _preview.Image = null;
+                _saveInfo.Text = "";
+                UpdateButtons();
                 return;
             }
-            if (type == "PS1")
+            Bitmap icon = cs.Icon;
+            if (icon == null && _kind == CardKind.DcVmu)
             {
-                _list = Ps1Card.ListSaves(_data);
-                foreach (Ps1Save s in _list) _saves.Items.Add(s);
-                _info.Text = string.Format("PS1 记忆卡（128 KB）：{0} 个存档，空闲 {1}/15 块。",
-                    _list.Count, Ps1Card.FreeBlocks(_data));
-                _exportSave.Enabled = _list.Count > 0;
-                _importSave.Enabled = true;
+                string key = cs.Name;
+                if (!_iconCache.TryGetValue(key, out icon))
+                {
+                    icon = DcVmuTool.Icon(_path, cs.Name);
+                    _iconCache[key] = icon;
+                }
+                cs.Icon = icon;
+                if (icon != null)
+                {
+                    _thumbs.Images.Add(icon);
+                    if (_list.SelectedItems.Count > 0)
+                        _list.SelectedItems[0].ImageIndex = _thumbs.Images.Count - 1;
+                }
             }
-            else
-            {
-                _info.Text = type + "（" + _data.Length + " B）：按游戏导出/导入暂不支持，只能整卡备份/恢复。";
-            }
-            _cards.Text = _path;
+            _preview.Image = icon;
+            _saveInfo.Text = string.Format("{0}\r\n{1} · {2} 块 · {3} KB · {4}",
+                cs.Name, cs.Detail, cs.Blocks, (cs.Bytes + 1023) / 1024,
+                string.IsNullOrEmpty(cs.TimeText) ? "-" : cs.TimeText);
+            UpdateButtons();
         }
 
-        private static string DetectType(byte[] data)
+        private void UpdateButtons()
         {
-            int size = data.Length;
-            if (size == DcVmuTool.CardSize)
-            {
-                /* PS1 卡头是 "MC"；VMU 的根块（0x1FE00）以 0x55 开头。 */
-                bool ps1 = data.Length >= 2 && data[0] == (byte)'M' && data[1] == (byte)'C';
-                if (!ps1 && data[0x1FE00] == 0x55) return "DC VMU";
-                if (ps1) return "PS1";
-            }
-            if (size == 32 * 1024) return "SEGA SATURN（后备内存）";
-            if (size == 2 * 1024) return "NEC PC ENGINE CD（备份内存）";
-            if (size == 8 * 1024 * 1024) return "PS2（8 MB）";
-            return "未知记忆卡";
+            bool loaded = _data != null;
+            bool canWrite = loaded && !_readOnly;
+            bool hasSel = SelectedSave() != null;
+            _export.Enabled = hasSel;
+            _import.Enabled = canWrite && (_kind == CardKind.Ps1 || _kind == CardKind.Saturn || _kind == CardKind.DcVmu);
+            _copy.Enabled = hasSel && canWrite && _kind != CardKind.Unknown;
+            _delete.Enabled = hasSel && canWrite;
+            _backup.Enabled = loaded;
+            _restore.Enabled = canWrite;
+            _newCard.Enabled = canWrite;
+            _open.Enabled = true;
+            _refresh.Enabled = loaded;
         }
 
-        private Ps1Save SelectedSave()
-        {
-            int i = _saves.SelectedIndex;
-            return (i >= 0 && i < _list.Count) ? _list[i] : null;
-        }
+        /* ------------------------------------------------------------------ 导出 / 导入 / 复制 / 删除 */
 
-        private SaturnSave SelectedSaturn()
-        {
-            int i = _saves.SelectedIndex;
-            return (i >= 0 && i < _satList.Count) ? _satList[i] : null;
-        }
         private void ExportSave()
         {
-            SaturnSave sat = SelectedSaturn();
-            if (sat != null)
+            CardSave cs = SelectedSave();
+            if (cs == null) return;
+            try
             {
-                using (SaveFileDialog dlg = new SaveFileDialog())
+                if (_kind == CardKind.Ps1)
                 {
-                    dlg.Title = "导出 Saturn 存档";
-                    dlg.Filter = "Saturn 单存档 (*.BUP)|*.BUP";
-                    dlg.FileName = SafeName(sat.Name) + ".BUP";
-                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                    File.WriteAllBytes(dlg.FileName, SaturnCard.ExportBup(_data, sat));
-                    MessageBox.Show(this, "已导出：" + dlg.FileName, "记忆卡");
+                    using (SaveFileDialog dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "导出 PS1 存档";
+                        dlg.Filter = "PS1 单存档 (*.mcs)|*.mcs";
+                        dlg.FileName = SafeName(cs.Name) + ".mcs";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        File.WriteAllBytes(dlg.FileName, Ps1Card.ExportMcs(_data, (Ps1Save)cs.Handle));
+                        _status.Text = "已导出：" + dlg.FileName;
+                    }
+                    return;
                 }
-                return;
+                if (_kind == CardKind.Saturn)
+                {
+                    using (SaveFileDialog dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "导出 Saturn 存档";
+                        dlg.Filter = "Saturn 单存档 (*.BUP)|*.BUP";
+                        dlg.FileName = SafeName(cs.Name) + ".BUP";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        File.WriteAllBytes(dlg.FileName, SaturnCard.ExportBup(_data, (SaturnSave)cs.Handle));
+                        _status.Text = "已导出：" + dlg.FileName;
+                    }
+                    return;
+                }
+                if (_kind == CardKind.DcVmu)
+                {
+                    using (SaveFileDialog dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "导出 Dreamcast 存档";
+                        dlg.Filter = "DCI 单文件 (*.dci)|*.dci|VMI+VMS (*.vmi)|*.vmi";
+                        dlg.FileName = SafeName(cs.Name) + ".dci";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        bool ok;
+                        if (dlg.FilterIndex == 2 || dlg.FileName.EndsWith(".vmi", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string basename = Path.Combine(Path.GetDirectoryName(dlg.FileName),
+                                Path.GetFileNameWithoutExtension(dlg.FileName));
+                            ok = DcVmuTool.ExportVmi(_path, cs.Name, basename);
+                        }
+                        else
+                        {
+                            ok = DcVmuTool.ExportDci(_path, cs.Name, dlg.FileName);
+                        }
+                        _status.Text = ok ? "已导出：" + dlg.FileName : "导出失败（工具返回错误）";
+                        if (!ok) MessageBox.Show(this, "导出失败：dcvmu-tool 没有写出文件。", "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
             }
-            Ps1Save s = SelectedSave();
-            if (s == null) { MessageBox.Show(this, "先在列表里选一个存档。", "记忆卡"); return; }
-            using (SaveFileDialog dlg = new SaveFileDialog())
+            catch (Exception ex)
             {
-                dlg.Title = "导出 PS1 存档";
-                dlg.Filter = "PS1 单存档 (*.mcs)|*.mcs";
-                dlg.FileName = SafeName(s.Name) + ".mcs";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                File.WriteAllBytes(dlg.FileName, Ps1Card.ExportMcs(_data, s));
-                MessageBox.Show(this, "已导出：" + dlg.FileName, "记忆卡");
+                MessageBox.Show(this, "导出失败：" + ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
         private void ImportSave()
         {
-            if (_data != null && SaturnCard.IsSaturn(_data))
+            if (_data == null) return;
+            try
             {
-                using (OpenFileDialog dlg = new OpenFileDialog())
+                if (_kind == CardKind.Ps1)
                 {
-                    dlg.Title = "导入 Saturn 存档到卡";
-                    dlg.Filter = "Saturn 单存档 (*.BUP)|*.BUP|所有文件|*.*";
-                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                    byte[] result; string msg;
-                    if (!SaturnCard.ImportBup(_data, File.ReadAllBytes(dlg.FileName), out result, out msg))
+                    using (OpenFileDialog dlg = new OpenFileDialog())
                     {
-                        MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
+                        dlg.Title = "导入 PS1 存档到卡";
+                        dlg.Filter = "PS1 单存档 (*.mcs)|*.mcs|所有文件|*.*";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        byte[] result;
+                        string msg;
+                        if (!Ps1Card.ImportMcs(_data, File.ReadAllBytes(dlg.FileName), out result, out msg))
+                        {
+                            MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        WriteCard(result);
+                        _status.Text = msg;
+                        LoadCard(_path);
                     }
-                    WriteCard(result);
-                    MessageBox.Show(this, msg, "记忆卡");
-                    LoadCard(_path);
-                }
-                return;
-            }
-            if (_data == null || !Ps1Card.IsPs1Card(_data)) return;
-            using (OpenFileDialog dlg = new OpenFileDialog())
-            {
-                dlg.Title = "导入 PS1 存档到卡";
-                dlg.Filter = "PS1 单存档 (*.mcs)|*.mcs|所有文件|*.*";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                byte[] mcs = File.ReadAllBytes(dlg.FileName);
-                byte[] result;
-                string msg;
-                if (!Ps1Card.ImportMcs(_data, mcs, out result, out msg))
-                {
-                    MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                WriteCard(result);
-                MessageBox.Show(this, msg, "记忆卡");
-                LoadCard(_path);
+                if (_kind == CardKind.Saturn)
+                {
+                    using (OpenFileDialog dlg = new OpenFileDialog())
+                    {
+                        dlg.Title = "导入 Saturn 存档到卡";
+                        dlg.Filter = "Saturn 单存档 (*.BUP)|*.BUP|所有文件|*.*";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        byte[] result;
+                        string msg;
+                        if (!SaturnCard.ImportBup(_data, File.ReadAllBytes(dlg.FileName), out result, out msg))
+                        {
+                            MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        WriteCard(result);
+                        _status.Text = msg;
+                        LoadCard(_path);
+                    }
+                    return;
+                }
+                if (_kind == CardKind.DcVmu)
+                {
+                    using (OpenFileDialog dlg = new OpenFileDialog())
+                    {
+                        dlg.Title = "导入 Dreamcast 存档到卡";
+                        dlg.Filter = "DC 存档 (*.dci;*.vmi;*.vms)|*.dci;*.vmi;*.vms|所有文件|*.*";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        BackupBeforeWrite();
+                        bool ok = DcVmuTool.ImportFile(_path, dlg.FileName);
+                        _status.Text = ok ? "已导入：" + Path.GetFileName(dlg.FileName) : "导入失败（工具返回错误）";
+                        if (!ok) MessageBox.Show(this, "导入失败：dcvmu-tool 返回错误（同名或空间不足）。", "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        LoadCard(_path);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "导入失败：" + ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+
+        private void CopySave()
+        {
+            CardSave cs = SelectedSave();
+            if (cs == null || _data == null) return;
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择目标记忆卡（同类型）";
+                dlg.Filter = _kind == CardKind.Ps1 ? "PS1 记忆卡 (*.mcd;*.mcr)|*.mcd;*.mcr"
+                    : _kind == CardKind.Saturn ? "Saturn 后备内存 (*.sav;*.bcr)|*.sav;*.bcr"
+                    : "Dreamcast VMU (*.vmu)|*.vmu";
+                dlg.InitialDirectory = Path.GetDirectoryName(_path);
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                string target = dlg.FileName;
+                if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(_path), StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show(this, "目标卡就是当前卡。复制请选另一张卡。", "复制存档", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string owner;
+                if (CardUsage.IsInUse(target, out owner))
+                {
+                    MessageBox.Show(this, "目标卡正在被 " + owner + " 使用，不能写入。", "复制存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                try
+                {
+                    if (_kind == CardKind.Ps1)
+                    {
+                        byte[] targetData = File.ReadAllBytes(target);
+                        if (!Ps1Card.IsPs1Card(targetData))
+                        {
+                            MessageBox.Show(this, "目标不是 128 KB PS1 记忆卡。", "复制存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        byte[] result;
+                        string msg;
+                        if (!Ps1Card.ImportMcs(targetData, Ps1Card.ExportMcs(_data, (Ps1Save)cs.Handle), out result, out msg))
+                        {
+                            MessageBox.Show(this, msg, "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        File.Copy(target, target + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        File.WriteAllBytes(target, result);
+                        _status.Text = "已复制到 " + target;
+                    }
+                    else if (_kind == CardKind.Saturn)
+                    {
+                        byte[] targetData = File.ReadAllBytes(target);
+                        if (!SaturnCard.IsSaturn(targetData))
+                        {
+                            MessageBox.Show(this, "目标不是 Saturn 后备内存卷。", "复制存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        byte[] result;
+                        string msg;
+                        if (!SaturnCard.ImportBup(targetData, SaturnCard.ExportBup(_data, (SaturnSave)cs.Handle), out result, out msg))
+                        {
+                            MessageBox.Show(this, msg, "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        File.Copy(target, target + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        File.WriteAllBytes(target, result);
+                        _status.Text = "已复制到 " + target;
+                    }
+                    else if (_kind == CardKind.DcVmu)
+                    {
+                        string tmp = Path.Combine(Path.GetTempPath(), "retrotool-vmu-" + Guid.NewGuid().ToString("N") + ".dci");
+                        if (!DcVmuTool.ExportDci(_path, cs.Name, tmp))
+                        {
+                            MessageBox.Show(this, "从源卡导出失败（FAT 链可能损坏）。", "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        File.Copy(target, target + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        bool ok = DcVmuTool.ImportFile(target, tmp);
+                        try { File.Delete(tmp); } catch { }
+                        _status.Text = ok ? "已复制到 " + target : "复制失败（目标卡同名/空间不足）";
+                        if (!ok) MessageBox.Show(this, "复制失败：目标卡可能已有同名文件或空间不足。", "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "复制失败：" + ex.Message, "复制存档", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void DeleteSave()
+        {
+            CardSave cs = SelectedSave();
+            if (cs == null || _data == null) return;
+            if (MessageBox.Show(this, "删除存档“" + cs.Name + "”？\r\n（会先自动备份整张卡）", "删除存档",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            try
+            {
+                if (_kind == CardKind.Ps1)
+                {
+                    WriteCard(Ps1Card.DeleteSave(_data, (Ps1Save)cs.Handle));
+                }
+                else if (_kind == CardKind.Saturn)
+                {
+                    WriteCard(SaturnCard.DeleteSave(_data, (SaturnSave)cs.Handle));
+                }
+                else if (_kind == CardKind.DcVmu)
+                {
+                    BackupBeforeWrite();
+                    bool ok = DcVmuTool.Remove(_path, cs.Name);
+                    if (!ok)
+                    {
+                        MessageBox.Show(this, "删除失败：dcvmu-tool 返回错误。", "删除存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                }
+                _status.Text = "已删除：" + cs.Name;
+                LoadCard(_path);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "删除失败：" + ex.Message, "删除存档", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        /* ------------------------------------------------------------------ 整卡操作 */
 
         private void BackupCard()
         {
@@ -304,10 +791,11 @@ namespace RetroTool
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
                 dlg.Title = "整卡备份";
-                dlg.Filter = "记忆卡镜像|*.mcd;*.bin|所有文件|*.*";
+                dlg.Filter = "记忆卡镜像|*.mcd;*.bin;*.sav;*.vmu|所有文件|*.*";
                 dlg.FileName = Path.GetFileNameWithoutExtension(_path) + "-backup" + Path.GetExtension(_path);
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 File.WriteAllBytes(dlg.FileName, _data);
+                _status.Text = "已备份：" + dlg.FileName;
             }
         }
 
@@ -316,13 +804,18 @@ namespace RetroTool
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
                 dlg.Title = "整卡恢复（覆盖当前卡，先自动备份）";
-                dlg.Filter = "记忆卡镜像|*.mcd;*.mcr;*.sav;*.bin|所有文件|*.*";
+                dlg.Filter = "记忆卡镜像|*.mcd;*.mcr;*.sav;*.bcr;*.vmu;*.bin|所有文件|*.*";
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 byte[] src = File.ReadAllBytes(dlg.FileName);
                 if (_data != null && src.Length != _data.Length)
                 {
                     MessageBox.Show(this, "大小不一致：当前卡 " + _data.Length + " B，文件 " + src.Length + " B。",
                         "整卡恢复", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (DetectKind(src) != _kind)
+                {
+                    MessageBox.Show(this, "格式与当前卡不一致，已拒绝。", "整卡恢复", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 WriteCard(src);
@@ -333,33 +826,39 @@ namespace RetroTool
         private void NewCard()
         {
             if (_data == null) return;
-            if (MessageBox.Show(this, "新建空卡会清空当前卡内容（先自动备份），继续？", "新建空卡",
+            if (MessageBox.Show(this, "新建空卡会清空当前卡（先自动备份），继续？", "新建空卡",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            if (_data.Length == DcVmuTool.CardSize)
+            BackupBeforeWrite();
+            try
             {
-                try
+                if (_kind == CardKind.DcVmu)
                 {
-                    if (File.Exists(_path)) File.Copy(_path, _path + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                    if (!DcVmuTool.CreateBlank(_path)) File.WriteAllBytes(_path, EmbeddedBlankOrZeros());
                 }
-                catch { }
-                if (!DcVmuTool.CreateBlank(_path)) WriteCard(new byte[_data.Length]);
+                else
+                {
+                    File.WriteAllBytes(_path, new byte[_data.Length]);
+                }
+                LoadCard(_path);
             }
-            else
+            catch (Exception ex)
             {
-                WriteCard(new byte[_data.Length]);
+                MessageBox.Show(this, "新建失败：" + ex.Message, "新建空卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-            LoadCard(_path);
+        }
+
+        private static byte[] EmbeddedBlankOrZeros()
+        {
+            /* DC 空白卡由 DcVmuTool.CreateBlank 负责；这里只兜底成零卡，调用方会提示不可用。 */
+            return new byte[DcVmuTool.CardSize];
         }
 
         private void WriteCard(byte[] data)
         {
-            if (string.IsNullOrEmpty(_path)) return;
+            if (string.IsNullOrEmpty(_path) || data == null) return;
             try
             {
-                if (File.Exists(_path))
-                {
-                    File.Copy(_path, _path + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
-                }
+                BackupBeforeWrite();
                 File.WriteAllBytes(_path, data);
                 _data = data;
             }
@@ -369,8 +868,21 @@ namespace RetroTool
             }
         }
 
+        private void BackupBeforeWrite()
+        {
+            try
+            {
+                if (File.Exists(_path))
+                {
+                    File.Copy(_path, _path + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                }
+            }
+            catch { }
+        }
+
         private static string SafeName(string s)
         {
+            if (string.IsNullOrEmpty(s)) return "save";
             foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
             return s.Trim();
         }

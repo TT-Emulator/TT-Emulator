@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**718,848 B**，SHA-256 `94425782A6D42025662F704AB2C5A7FA0CF0938186281E79CA6F04B4FAC69A36`；
-> 构建时间 2026-11-29 21:58:11；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**732,672 B**，SHA-256 `C902144D2A4AE912E609277D4518995BDA2A5E848B5C99306A3DDDE92DB8FE5D`；
+> 构建时间 2026-11-29 22:20:17；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `0f18542`（2026-11-29 22:00，源码/交接档/VMU 空白卡模板同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -76,6 +76,21 @@
 >   A1 mtime 被游戏更新、关窗后 `memorycard1.vmu` 与 A1 哈希一致（回写成功）；
 >   删掉全部卡后重跑自动新建合法卡（`dc-vmu-new`）；把 0x1FE40 清零模拟坏卡后重跑自动修复（`dc-vmu-invalid`）。
 >   注：2P 端口会额外生成 `bios\dc\vmu_save_B1.bin`（未纳入前端卡管理器）。
+> - **记忆卡管理器独立 + 300% DPI（第八十七轮，2026-11-29）**：按用户要求从设置搬到 `工具 → 记忆卡管理器…`，
+>   功能重做为“打开任意卡 → 自动识别机种 → 列出存档/缩略图/占用状态 → 导出/导入/复制/删除”。
+>   识别：PS1（128KB+`MC`）、Saturn（`BackUpRam Format`，32KB~4MB）、DC VMU（128KB+0x1FE00=0x55）、
+>   PCE CD（2KB）、PS2（8MB）；未知卡也可整卡备份。缩略图：PS1 用首块 0x60 CLUT + 0x80 的 4bpp 帧渲染
+>   （`Ps1Card.IconBitmap`），DC 用 `dcvmu-tool --icons` 导 PNG。操作：导出（.mcs/.BUP/.DCI 或 VMI+VMS）、
+>   导入、复制到另一张卡（同机种/目标占用校验）、删除（PS1/Saturn 新增 `DeleteSave`，DC 用 `--remove`）、
+>   整卡备份/恢复/新建；写前自动 `.bak_时间戳`。
+>   **占用检测**：新增 `CardUsage` 进程内登记表，载入游戏时 Mark（PS1/Saturn/PCE/DC 全局卡），关窗 Clear；
+>   管理器打开正在用的卡 → 红色“只读模式：正在被 XX 核心 使用”，只允许导出/整卡备份。
+>   **300% DPI**：整窗按 96 DPI 布局 + `Dpi.ScaleForm`，列宽按客户区百分比分配（原来固定 720×480 硬坐标，
+>   300% 下全挤在一起）；实测 dpi=3 窗口 2620×1886，按钮/列全部可见
+>   （`screenshots\memcard-dc-dpi.png`、`memcard-ps1-dpi.png`、`memcard-ro-dpi.png`、`memcard-ss-dpi.png`），
+>   真实 exe 打开同一窗口无崩溃（`screenshots\memcard-real-app.png`）。
+>   数据结构回归 `tools\bin\MemCardTest.exe`：PS1 导入/列表/图标/导出/复制/删除、Saturn 列表/导出/删除、
+>   DC 注入/列表/导出 DCI/删除/导入/新建空白卡、CardUsage —— **ALL PASS**。
 > - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 3 分钟长跑稳定
 >   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4~29.5 / maxGap 34.5ms**；
 >   音频稳态 **1.003~1.005 倍实时**（整段 dump 的 1.04 是启动+BIOS→游戏切模式的补偿，不是时钟漂移），
