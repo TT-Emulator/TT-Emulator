@@ -17,7 +17,7 @@ namespace RetroTool
     /// </summary>
     internal sealed class MemoryCardManagerForm : Form
     {
-        private enum CardKind { Unknown, Ps1, Saturn, DcVmu, PceCd, Ps2 }
+        private enum CardKind { Unknown, Ps1, Saturn, DcVmu, Ps2, PceCd }
 
         private sealed class CardSave
         {
@@ -592,174 +592,294 @@ namespace RetroTool
         {
             CardSave cs = SelectedSave();
             if (cs == null) return;
-            try
+            string nativeFilter;
+            switch (_kind)
             {
-                if (_kind == CardKind.Ps1)
+                case CardKind.Ps1: nativeFilter = "PS1 单存档 (*.mcs)|*.mcs"; break;
+                case CardKind.Saturn: nativeFilter = "Saturn 单存档 (*.BUP)|*.BUP"; break;
+                case CardKind.DcVmu: nativeFilter = "DCI 单文件 (*.dci)|*.dci|VMI+VMS (*.vmi)|*.vmi"; break;
+                case CardKind.Ps2: nativeFilter = "PS2 存档目录 ZIP (*.zip)|*.zip"; break;
+                default: nativeFilter = "所有文件|*.*"; break;
+            }
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Title = "导出单存档（默认 .rtsave 统一格式）";
+                dlg.Filter = "RetroTool 统一存档 (*.rtsave)|*.rtsave|" + nativeFilter;
+                dlg.FileName = SafeName(cs.Name) + SaveContainer.Extension;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                bool unified = dlg.FilterIndex == 1 ||
+                    dlg.FileName.EndsWith(SaveContainer.Extension, StringComparison.OrdinalIgnoreCase);
+                try
                 {
-                    using (SaveFileDialog dlg = new SaveFileDialog())
+                    if (unified)
                     {
-                        dlg.Title = "导出 PS1 存档";
-                        dlg.Filter = "PS1 单存档 (*.mcs)|*.mcs";
-                        dlg.FileName = SafeName(cs.Name) + ".mcs";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        File.WriteAllBytes(dlg.FileName, Ps1Card.ExportMcs(_data, (Ps1Save)cs.Handle));
-                        _status.Text = "已导出：" + dlg.FileName;
-                    }
-                    return;
-                }
-                if (_kind == CardKind.Saturn)
-                {
-                    using (SaveFileDialog dlg = new SaveFileDialog())
-                    {
-                        dlg.Title = "导出 Saturn 存档";
-                        dlg.Filter = "Saturn 单存档 (*.BUP)|*.BUP";
-                        dlg.FileName = SafeName(cs.Name) + ".BUP";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        File.WriteAllBytes(dlg.FileName, SaturnCard.ExportBup(_data, (SaturnSave)cs.Handle));
-                        _status.Text = "已导出：" + dlg.FileName;
-                    }
-                    return;
-                }
-                if (_kind == CardKind.DcVmu)
-                {
-                    using (SaveFileDialog dlg = new SaveFileDialog())
-                    {
-                        dlg.Title = "导出 Dreamcast 存档";
-                        dlg.Filter = "DCI 单文件 (*.dci)|*.dci|VMI+VMS (*.vmi)|*.vmi";
-                        dlg.FileName = SafeName(cs.Name) + ".dci";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        bool ok;
-                        if (dlg.FilterIndex == 2 || dlg.FileName.EndsWith(".vmi", StringComparison.OrdinalIgnoreCase))
+                        SaveBlob blob = BuildBlob(cs);
+                        if (blob == null)
                         {
-                            string basename = Path.Combine(Path.GetDirectoryName(dlg.FileName),
-                                Path.GetFileNameWithoutExtension(dlg.FileName));
-                            ok = DcVmuTool.ExportVmi(_path, cs.Name, basename);
+                            MessageBox.Show(this, "这个存档类型还不能打包成 .rtsave。", "导出存档",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
                         }
-                        else
-                        {
-                            ok = DcVmuTool.ExportDci(_path, cs.Name, dlg.FileName);
-                        }
-                        _status.Text = ok ? "已导出：" + dlg.FileName : "导出失败（工具返回错误）";
-                        if (!ok) MessageBox.Show(this, "导出失败：dcvmu-tool 没有写出文件。", "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        blob.SourceCard = Path.GetFileName(_path);
+                        SaveContainer.Write(dlg.FileName, blob);
+                        _status.Text = "已导出统一存档：" + dlg.FileName;
+                        return;
                     }
-                    return;
+                    ExportNative(cs, dlg.FileName);
                 }
-                if (_kind == CardKind.Ps2)
+                catch (Exception ex)
                 {
-                    using (SaveFileDialog dlg = new SaveFileDialog())
-                    {
-                        dlg.Title = "导出 PS2 存档（ZIP，解压后就是该存档目录）";
-                        dlg.Filter = "PS2 存档 (*.zip)|*.zip";
-                        dlg.FileName = SafeName(cs.Name) + ".zip";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        ExportPs2Zip((Ps2Save)cs.Handle, dlg.FileName);
-                        _status.Text = "已导出：" + dlg.FileName;
-                    }
+                    MessageBox.Show(this, "导出失败：" + ex.Message, "导出存档", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
-            catch (Exception ex)
+        }
+
+        private SaveBlob BuildBlob(CardSave cs)
+        {
+            var b = new SaveBlob { Kind = (int)_kind, Name = cs.Name, RawId = cs.Name, Time = DateTime.Now };
+            switch (_kind)
             {
-                MessageBox.Show(this, "导出失败：" + ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                case CardKind.Ps1:
+                    b.Payload = Ps1Card.ExportMcs(_data, (Ps1Save)cs.Handle);
+                    break;
+                case CardKind.Saturn:
+                    b.Payload = SaturnCard.ExportBup(_data, (SaturnSave)cs.Handle);
+                    break;
+                case CardKind.DcVmu:
+                    string tmp = Path.Combine(Path.GetTempPath(), "retrotool-vmu-" + Guid.NewGuid().ToString("N") + ".dci");
+                    if (!DcVmuTool.ExportDci(_path, cs.Name, tmp))
+                    {
+                        throw new InvalidOperationException("从 VMU 导出失败（FAT 链可能损坏）。");
+                    }
+                    b.Payload = File.ReadAllBytes(tmp);
+                    try { File.Delete(tmp); } catch { }
+                    break;
+                case CardKind.Ps2:
+                    b.Payload = SaveContainer.PackFileSet(((Ps2Save)cs.Handle).Files);
+                    b.PayloadIsFileSet = true;
+                    break;
+                default:
+                    return null;
             }
+            return b;
+        }
+
+        private void ExportNative(CardSave cs, string path)
+        {
+            switch (_kind)
+            {
+                case CardKind.Ps1:
+                    File.WriteAllBytes(path, Ps1Card.ExportMcs(_data, (Ps1Save)cs.Handle));
+                    break;
+                case CardKind.Saturn:
+                    File.WriteAllBytes(path, SaturnCard.ExportBup(_data, (SaturnSave)cs.Handle));
+                    break;
+                case CardKind.DcVmu:
+                    bool ok;
+                    if (path.EndsWith(".vmi", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string basename = Path.Combine(Path.GetDirectoryName(path), Path.GetFileNameWithoutExtension(path));
+                        ok = DcVmuTool.ExportVmi(_path, cs.Name, basename);
+                    }
+                    else
+                    {
+                        ok = DcVmuTool.ExportDci(_path, cs.Name, path);
+                    }
+                    if (!ok) throw new InvalidOperationException("dcvmu-tool 没有写出文件。");
+                    break;
+                case CardKind.Ps2:
+                    ExportPs2Zip((Ps2Save)cs.Handle, path);
+                    break;
+            }
+            _status.Text = "已导出：" + path;
         }
 
         private void ImportSave()
         {
             if (_data == null) return;
-            try
+            using (OpenFileDialog dlg = new OpenFileDialog())
             {
-                if (_kind == CardKind.Ps1)
+                dlg.Title = "导入单存档（.rtsave 会自动识别主机）";
+                dlg.Filter = "RetroTool 统一存档 (*.rtsave)|*.rtsave|原生存档 (*.mcs;*.BUP;*.dci;*.vmi;*.vms;*.zip)|*.mcs;*.BUP;*.dci;*.vmi;*.vms;*.zip|所有文件|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
                 {
-                    using (OpenFileDialog dlg = new OpenFileDialog())
+                    byte[] raw = File.ReadAllBytes(dlg.FileName);
+                    if (SaveContainer.IsContainer(raw))
                     {
-                        dlg.Title = "导入 PS1 存档到卡";
-                        dlg.Filter = "PS1 单存档 (*.mcs)|*.mcs|所有文件|*.*";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        byte[] result;
-                        string msg;
-                        if (!Ps1Card.ImportMcs(_data, File.ReadAllBytes(dlg.FileName), out result, out msg))
+                        SaveBlob blob;
+                        string err;
+                        if (!SaveContainer.TryParse(raw, out blob, out err))
                         {
-                            MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show(this, err, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
-                        WriteCard(result);
-                        _status.Text = msg;
-                        LoadCard(_path);
-                    }
-                    return;
-                }
-                if (_kind == CardKind.Saturn)
-                {
-                    using (OpenFileDialog dlg = new OpenFileDialog())
-                    {
-                        dlg.Title = "导入 Saturn 存档到卡";
-                        dlg.Filter = "Saturn 单存档 (*.BUP)|*.BUP|所有文件|*.*";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        byte[] result;
-                        string msg;
-                        if (!SaturnCard.ImportBup(_data, File.ReadAllBytes(dlg.FileName), out result, out msg))
+                        if (blob.Kind != (int)_kind)
                         {
-                            MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show(this, "这个文件是 " + SaveContainer.KindName(blob.Kind) +
+                                " 存档，当前打开的是 " + SaveContainer.KindName((int)_kind) + " 卡，不能导入。",
+                                "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
-                        WriteCard(result);
-                        _status.Text = msg;
-                        LoadCard(_path);
-                    }
-                    return;
-                }
-                if (_kind == CardKind.DcVmu)
-                {
-                    using (OpenFileDialog dlg = new OpenFileDialog())
-                    {
-                        dlg.Title = "导入 Dreamcast 存档到卡";
-                        dlg.Filter = "DC 存档 (*.dci;*.vmi;*.vms)|*.dci;*.vmi;*.vms|所有文件|*.*";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        BackupBeforeWrite();
-                        bool ok = DcVmuTool.ImportFile(_path, dlg.FileName);
-                        _status.Text = ok ? "已导入：" + Path.GetFileName(dlg.FileName) : "导入失败（工具返回错误）";
-                        if (!ok) MessageBox.Show(this, "导入失败：dcvmu-tool 返回错误（同名或空间不足）。", "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        LoadCard(_path);
-                    }
-                    return;
-                }
-                if (_kind == CardKind.Ps2)
-                {
-                    if (_ps2 == null)
-                    {
-                        MessageBox.Show(this, "PS2 卡未格式化，先点“新建空卡”。", "导入存档", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        ImportBlob(blob);
                         return;
                     }
-                    using (OpenFileDialog dlg = new OpenFileDialog())
-                    {
-                        dlg.Title = "导入 PS2 存档（ZIP）";
-                        dlg.Filter = "PS2 存档 (*.zip)|*.zip|所有文件|*.*";
-                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                        Ps2Save save = ReadPs2Zip(dlg.FileName);
-                        if (save == null) return;
-                        foreach (Ps2Save s in _ps2.Saves)
-                        {
-                            if (string.Equals(s.Name, save.Name, StringComparison.OrdinalIgnoreCase))
-                            {
-                                MessageBox.Show(this, "卡里已有同名存档“" + save.Name + "”。", "导入失败",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                return;
-                            }
-                        }
-                        var list = new List<Ps2Save>(_ps2.Saves);
-                        list.Add(save);
-                        byte[] built;
-                        try { built = Ps2Card.Build(list, _ps2.CapacityBytes, _ps2.HadSpare); }
-                        catch (Exception ex) { MessageBox.Show(this, ex.Message, "空间不足", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-                        WriteCard(built);
-                        _status.Text = "已导入 PS2 存档：" + save.Name;
-                        LoadCard(_path);
-                    }
+                    ImportNative(dlg.FileName, raw);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "导入失败：" + ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
-            catch (Exception ex)
+        }
+
+        private void ImportBlob(SaveBlob blob)
+        {
+            if (blob == null || blob.Payload == null) return;
+            switch (_kind)
             {
-                MessageBox.Show(this, "导入失败：" + ex.Message, "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                case CardKind.Ps1:
+                {
+                    byte[] result;
+                    string msg;
+                    if (!Ps1Card.ImportMcs(_data, blob.Payload, out result, out msg))
+                    {
+                        MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    WriteCard(result);
+                    _status.Text = msg;
+                    LoadCard(_path);
+                    break;
+                }
+                case CardKind.Saturn:
+                {
+                    byte[] result;
+                    string msg;
+                    if (!SaturnCard.ImportBup(_data, blob.Payload, out result, out msg))
+                    {
+                        MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    WriteCard(result);
+                    _status.Text = msg;
+                    LoadCard(_path);
+                    break;
+                }
+                case CardKind.DcVmu:
+                {
+                    string tmp = Path.Combine(Path.GetTempPath(), "retrotool-vmu-" + Guid.NewGuid().ToString("N") + ".dci");
+                    File.WriteAllBytes(tmp, blob.Payload);
+                    BackupBeforeWrite();
+                    bool ok = DcVmuTool.ImportFile(_path, tmp);
+                    try { File.Delete(tmp); } catch { }
+                    _status.Text = ok ? "已导入：" + blob.Name : "导入失败（工具返回错误）";
+                    if (!ok)
+                    {
+                        MessageBox.Show(this, "导入失败：dcvmu-tool 返回错误（同名或空间不足）。", "导入失败",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    LoadCard(_path);
+                    break;
+                }
+                case CardKind.Ps2:
+                {
+                    if (_ps2 == null) return;
+                    string name = SafeName(blob.Name);
+                    if (string.IsNullOrEmpty(name)) name = "PS2SAVE";
+                    if (name.Length > 32) name = name.Substring(0, 32);
+                    foreach (Ps2Save s in _ps2.Saves)
+                    {
+                        if (string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            MessageBox.Show(this, "卡里已有同名存档“" + name + "”。", "导入失败",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                    }
+                    var save = new Ps2Save { Name = name, Files = SaveContainer.UnpackFileSet(blob.Payload) };
+                    var list = new List<Ps2Save>(_ps2.Saves);
+                    list.Add(save);
+                    byte[] built;
+                    try { built = Ps2Card.Build(list, _ps2.CapacityBytes, _ps2.HadSpare); }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, "空间不足", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    WriteCard(built);
+                    _status.Text = "已导入 PS2 存档：" + name;
+                    LoadCard(_path);
+                    break;
+                }
+            }
+        }
+
+        private void ImportNative(string path, byte[] raw)
+        {
+            switch (_kind)
+            {
+                case CardKind.Ps1:
+                {
+                    byte[] result;
+                    string msg;
+                    if (!Ps1Card.ImportMcs(_data, raw, out result, out msg))
+                    {
+                        MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    WriteCard(result);
+                    _status.Text = msg;
+                    LoadCard(_path);
+                    break;
+                }
+                case CardKind.Saturn:
+                {
+                    byte[] result;
+                    string msg;
+                    if (!SaturnCard.ImportBup(_data, raw, out result, out msg))
+                    {
+                        MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    WriteCard(result);
+                    _status.Text = msg;
+                    LoadCard(_path);
+                    break;
+                }
+                case CardKind.DcVmu:
+                {
+                    BackupBeforeWrite();
+                    bool ok = DcVmuTool.ImportFile(_path, path);
+                    _status.Text = ok ? "已导入：" + Path.GetFileName(path) : "导入失败（工具返回错误）";
+                    if (!ok)
+                    {
+                        MessageBox.Show(this, "导入失败：dcvmu-tool 返回错误（同名或空间不足）。", "导入失败",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    LoadCard(_path);
+                    break;
+                }
+                case CardKind.Ps2:
+                {
+                    Ps2Save save = ReadPs2Zip(path);
+                    if (save == null) return;
+                    if (_ps2 == null) return;
+                    foreach (Ps2Save s in _ps2.Saves)
+                    {
+                        if (string.Equals(s.Name, save.Name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            MessageBox.Show(this, "卡里已有同名存档“" + save.Name + "”。", "导入失败",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                    }
+                    var list = new List<Ps2Save>(_ps2.Saves);
+                    list.Add(save);
+                    byte[] built;
+                    try { built = Ps2Card.Build(list, _ps2.CapacityBytes, _ps2.HadSpare); }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, "空间不足", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    WriteCard(built);
+                    _status.Text = "已导入 PS2 存档：" + save.Name;
+                    LoadCard(_path);
+                    break;
+                }
             }
         }
 
