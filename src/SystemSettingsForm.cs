@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
 using System.IO;
+using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -892,12 +893,12 @@ namespace RetroTool
             }
             if (platformId == "nes")
             {
-                return "FDS BIOS（cores\\<机种>\\biosdisksys.rom）：" + BiosStatus(platformId, "disksys.rom") +
+                return "FDS BIOS（cores\\NINTENDO_ENTERTAINMENT_SYSTEM\\bios\\disksys.rom）：" + BiosStatus(platformId, "disksys.rom") +
                     "\r\n普通 .nes 不需要；磁碟机 .fds 才需要。";
             }
             if (platformId == "pce")
             {
-                return "PCE CD BIOS（cores\\<机种>\\biossyscard3.pce）：" + BiosStatus(platformId, "syscard3.pce") +
+                return "PCE CD BIOS（cores\\NEC_PC_ENGINE\\bios\\syscard3.pce）：" + BiosStatus(platformId, "syscard3.pce") +
                     "\r\nHuCard（.pce）不需要；CD-ROM²/Super CD-ROM² 需要。";
             }
             if (platformId == "ps")
@@ -927,13 +928,13 @@ namespace RetroTool
             }
             if (platformId == "x68000")
             {
-                return "X68000 BIOS（cores\\SHARP_X68000\\bios，自动镜像到 keropi\\）：iplrom.dat " + BiosStatus(platformId, "iplrom.dat") +
+                return "X68000 BIOS（cores\\SHARP_X68000\\bios，镜像到 keropi\\ 子目录；子目录临时）：iplrom.dat " + BiosStatus(platformId, "iplrom.dat") +
                     " · cgrom.dat " + BiosStatus(platformId, "cgrom.dat") +
                     "\r\nPX68K 只认 keropi\\ 子目录；iplrom30.dat 等可选 BIOS 也可用，但 cgrom.dat 必需。";
             }
             if (platformId == "dc")
             {
-                return "Dreamcast BIOS（cores\\SEGA_DREAMCAST\\bios，可选；会自动镜像到 bios\\dc\\）：dc_boot.bin " + BiosStatus(platformId, "dc_boot.bin") +
+                return "Dreamcast BIOS（cores\\SEGA_DREAMCAST\\bios，可选；镜像到 bios\\dc\\ 子目录，子目录临时）：dc_boot.bin " + BiosStatus(platformId, "dc_boot.bin") +
                     " · dc_flash.bin " + BiosStatus(platformId, "dc_flash.bin") +
                     "\r\n没有 BIOS 时自动用 Flycast 的 HLE BIOS。";
             }
@@ -971,13 +972,17 @@ namespace RetroTool
 
         private static string XboxFilesStatusText()
         {
-            string dir = Path.Combine(StorageLayout.BiosDir("xbox"), "xemu");
+            string root = StorageLayout.BiosDir("xbox");
+            string dir = Path.Combine(root, "xemu");
             string mcpx = Path.Combine(dir, "mcpx_1.0.bin");
             string flash = Path.Combine(dir, "Complex_4627v1.03.bin");
             string hdd = Path.Combine(dir, "xbox_hdd.qcow2");
-            return "xemu 文件（" + dir + "）：\r\n" +
-                "mcpx_1.0.bin " + (File.Exists(mcpx) ? "✔ " + new FileInfo(mcpx).Length + " B" : "✘ 缺（自备）") +
-                " · Complex_4627v1.03.bin " + (File.Exists(flash) ? "✔ " + new FileInfo(flash).Length + " B" : "✘ 缺（自备）") +
+            /* 装到根目录也算（载入时镜像到 xemu\；xemu\ 里的文件也算）。 */
+            bool hasMcpx = File.Exists(mcpx) || File.Exists(Path.Combine(root, "mcpx_1.0.bin"));
+            bool hasFlash = File.Exists(flash) || File.Exists(Path.Combine(root, "Complex_4627v1.03.bin"));
+            return "xemu 文件（根目录 " + root + "，镜像到 xemu\\）：\r\n" +
+                "mcpx_1.0.bin " + (hasMcpx ? "✔ " + new FileInfo(File.Exists(mcpx) ? mcpx : Path.Combine(root, "mcpx_1.0.bin")).Length + " B" : "✘ 缺（自备）") +
+                " · Complex_4627v1.03.bin " + (hasFlash ? "✔ " : "✘ 缺（自备）") +
                 " · xbox_hdd.qcow2 " + (File.Exists(hdd) ? "✔ 已随附" : "✘ 缺");
         }
         private static string DolphinSysStatusText()
@@ -1005,24 +1010,113 @@ namespace RetroTool
                 using (OpenFileDialog dlg = new OpenFileDialog())
                 {
                     dlg.Title = "选择 " + CoreRegistry.FullName(platformId) + " 的 BIOS 文件";
-                    dlg.Filter = "BIOS / 固件 (*.bin;*.rom;*.fw)|*.bin;*.rom;*.fw|所有文件 (*.*)|*.*";
+                    dlg.Filter = "BIOS / 固件 (*.bin;*.rom;*.pce;*.dat;*.fw)|*.bin;*.rom;*.pce;*.dat;*.fw|所有文件 (*.*)|*.*";
                     if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
-                    CoreRegistry.BiosSlot slot;
-                    string msg;
-                    if (!CoreRegistry.InstallBios(platformId, dlg.FileName, out slot, out msg))
+                    try
                     {
-                        MessageBox.Show(this, "审核未通过：\r\n" + msg, "添加 BIOS",
-                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
+                        FileInfo fi = new FileInfo(dlg.FileName);
+                        List<CoreRegistry.BiosSlot> candidates =
+                            CoreRegistry.SlotsForFile(platformId, fi.Length, fi.Name);
+                        if (candidates.Count == 0)
+                        {
+                            CoreRegistry.BiosSlot ignored;
+                            string why;
+                            CoreRegistry.InstallBios(platformId, dlg.FileName, out ignored, out why);
+                            MessageBox.Show(this, "审核未通过：\r\n" + why, "添加 BIOS",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        CoreRegistry.BiosSlot slot = candidates[0];
+                        if (candidates.Count > 1)
+                        {
+                            slot = ChooseBiosSlot(platformId, dlg.FileName, candidates);
+                            if (slot == null) return;
+                        }
+                        CoreRegistry.BiosSlot installed;
+                        string msg;
+                        if (!CoreRegistry.InstallBios(platformId, dlg.FileName, slot, out installed, out msg))
+                        {
+                            MessageBox.Show(this, "审核未通过：\r\n" + msg, "添加 BIOS",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        Control status = page.Controls["biosStatus"];
+                        if (status != null) status.Text = BiosStatusText(platformId);
+                        MessageBox.Show(this, msg + "\r\n\r\n重新打开 ROM 后生效。", "添加 BIOS",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
-                    Control status = page.Controls["biosStatus"];
-                    if (status != null) status.Text = BiosStatusText(platformId);
-                    MessageBox.Show(this, msg + "\r\n\r\n重新打开 ROM 后生效。", "添加 BIOS",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "添加 BIOS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
                 }
             };
             page.Controls.Add(b);
+        }
+
+        /// <summary>同尺寸/同关键字有多个槽位时，让用户明确选一个（不再静默落到第一个）。</summary>
+        private CoreRegistry.BiosSlot ChooseBiosSlot(string platformId, string path,
+            List<CoreRegistry.BiosSlot> candidates)
+        {
+            using (Form dlg = new Form())
+            {
+                dlg.Text = "选择 BIOS 槽位";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.ShowInTaskbar = false;
+                dlg.ClientSize = new Size(520, 300);
+                dlg.Font = new Font("Microsoft YaHei UI", 9f);
+
+                Label tip = new Label();
+                tip.Text = "文件：" + Path.GetFileName(path) + "（" + new FileInfo(path).Length + " B）\r\n" +
+                    "这个大小/名字对应多个槽位，请选择要安装到哪一个：";
+                tip.SetBounds(12, 10, 496, 44);
+                dlg.Controls.Add(tip);
+
+                ListBox list = new ListBox();
+                list.SetBounds(12, 58, 496, 180);
+                foreach (CoreRegistry.BiosSlot s in candidates)
+                {
+                    list.Items.Add(s.Label + "  →  " + s.FileName + "（" + s.Size + " B）");
+                }
+                list.SelectedIndex = 0;
+                dlg.Controls.Add(list);
+
+                Button ok = new Button();
+                ok.Text = "安装";
+                ok.SetBounds(316, 250, 90, 30);
+                ok.DialogResult = DialogResult.OK;
+                dlg.Controls.Add(ok);
+                Button cancel = new Button();
+                cancel.Text = "取消";
+                cancel.SetBounds(416, 250, 90, 30);
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.Controls.Add(cancel);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                Dpi.ScaleForm(dlg);
+                if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+                int i = list.SelectedIndex;
+                return i >= 0 && i < candidates.Count ? candidates[i] : null;
+            }
+        }
+
+        /// <summary>打开资源管理器到指定目录（不存在先创建）。</summary>
+        private void OpenFolder(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "打开文件夹失败：" + ex.Message, "打开文件夹",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         /// <summary>PS2 记忆卡槽：显示固定路径、插入现成卡、新建格式化空卡。</summary>
@@ -1751,7 +1845,7 @@ namespace RetroTool
             lblBios.SetBounds(12, 124, 640, 22);
             page.Controls.Add(lblBios);
 
-            AddHelp(page, 544, 17, "机型：\r\n按卡带自动 = GB 卡用 DMG、GBC 卡用 CGB（默认）；\r\n强制 Super Game Boy 会输出 256×224（带边框），需要 system\\sgb_bios.bin 才有 SGB 增强。\r\n这些选项在载入 ROM 时读取，改完需要重新打开 ROM 生效。");
+            AddHelp(page, 544, 17, "机型：\r\n按卡带自动 = GB 卡用 DMG、GBC 卡用 CGB（默认）；\r\n强制 Super Game Boy 会输出 256×224（带边框），需要 cores\\NINTENDO_GAME_BOY\\bios\\sgb_bios.bin 才有 SGB 增强。\r\n这些选项在载入 ROM 时读取，改完需要重新打开 ROM 生效。");
             AddHelp(page, 382, 53, "调色板只影响“非彩色”的 GB 卡；GBC 卡用游戏自带的彩色调色板。");
             AddBiosButton(page, "gbc", 12, 152);
         }
@@ -1759,13 +1853,13 @@ namespace RetroTool
         private void BuildGbaTab(TabPage page, PlatformDef def)
         {
             _bootAnimBox = new CheckBox();
-            _bootAnimBox.Text = "播放开机画面（GBA BIOS 动画；需要 system\\gba_bios.bin）";
+            _bootAnimBox.Text = "播放开机画面（GBA BIOS 动画；需要 cores\\NINTENDO_GAME_BOY_ADVANCE\\bios\\gba_bios.bin）";
             _bootAnimBox.Checked = _bootAnimation;
             _bootAnimBox.SetBounds(12, 20, 620, 24);
             page.Controls.Add(_bootAnimBox);
 
             AddBiosButton(page, "gba", 12, 56);
-            AddHelp(page, 640, 20, "开机画面：需要 system\\gba_bios.bin（版权 BIOS 自备）。没有它也能玩，只是没有开机动画。\r\nGBA 专属能力（联机线、单卡下载）在“工具”菜单。");
+            AddHelp(page, 640, 20, "开机画面：需要 cores\\NINTENDO_GAME_BOY_ADVANCE\\bios\\gba_bios.bin（版权 BIOS 自备）。没有它也能玩，只是没有开机动画。\r\nGBA 专属能力（联机线、单卡下载）在“工具”菜单。");
         }
 
         private void BuildNdsTab(TabPage page, PlatformDef def)
@@ -1957,7 +2051,7 @@ namespace RetroTool
             AddHelp(page, 686, 53, "控制台模式：DS 兼容性最好；DSi 需要对应 BIOS/固件。");
             AddHelp(page, 656, 91, "屏幕呈现：\r\n自由布局 = 双窗口：主窗口只显示上屏，下屏是独立窗口（可拖到第二台/触摸显示器），\r\n两屏初始按真机上下对齐；鼠标点下屏窗口就是触摸。");
             AddBiosButton(page, "nds", 380, 152);
-            AddHelp(page, 504, 152, "BIOS：bios7.bin（16 KB）、bios9.bin（4 KB）、firmware.bin（256 KB），可选，缺了用 FreeBIOS。\r\n点“添加 BIOS”选择文件，程序会按大小/内容审核后再复制到 system\\。");
+            AddHelp(page, 504, 152, "BIOS：bios7.bin（16 KB）、bios9.bin（4 KB）、firmware.bin（256 KB），可选，缺了用 FreeBIOS。\r\n点“添加 BIOS”选择文件，程序会按大小/内容审核后再复制到 cores\\NINTENDO_DS\\bios\\。");
             AddHelp(page, 680, 188, "Slot-2：选一张 GBA ROM 后重新打开 NDS 游戏，核心会按“双卡”启动\r\n（苍月的十字架识别到晓月圆舞曲会给游戏内奖励）；GBA 卡的存档在 NDS 游戏目录下。\r\n倒带：NDS 状态约 6.5 MB/次，暂时禁用；即时存档/读档不受影响。");
         }
 
@@ -2453,7 +2547,8 @@ namespace RetroTool
                 page.Controls.Add(bios);
                 AddBiosButton(page, "ps2", 12, 256);
                 Label note = new Label();
-                note.Text = "PS2 BIOS 会同时镜像到 cores\\SONY_PLAYSTATION_2\\bios\\pcsx2\\bios\\（PCSX2 只在这个子目录里找 BIOS）。\r\n" +
+                note.Text = "PS2 BIOS 会临时镜像到 cores\\SONY_PLAYSTATION_2\\bios\\pcsx2\\bios\\（PCSX2 只在这个子目录里找 BIOS；\r\n" +
+                    "退出/换游戏时清理，memcards 和 .nvm/.mec 不受影响）。\r\n" +
                     "推荐用 scph39001.bin（美版 1.60）；日版游戏可放 scph10000.bin。";
                 note.SetBounds(12, 292, 660, 60);
                 note.ForeColor = Color.FromArgb(70, 76, 86);
@@ -2471,11 +2566,13 @@ namespace RetroTool
                 sys.SetBounds(12, 206, 660, 60);
                 page.Controls.Add(sys);
                 Label note = new Label();
-                note.Text = "需要自备（版权文件，本程序不提供）：mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB），\r\n" +
-                    "放到 cores\\MICROSOFT_XBOX\\bios\\xemu\\。硬盘镜像 xbox_hdd.qcow2 已随附。";
-                note.SetBounds(12, 272, 660, 66);
+                note.Text = "需要自备（版权文件，本程序不提供）：mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB）。\r\n" +
+                    "点“添加 BIOS…”导入（装到 cores\\MICROSOFT_XBOX\\bios\\，载入时镜像到 xemu\\，子目录临时）；也可手动放到 bios\\xemu\\。\r\n" +
+                    "硬盘镜像 xbox_hdd.qcow2 已随附。";
+                note.SetBounds(12, 272, 660, 74);
                 note.ForeColor = Color.FromArgb(70, 76, 86);
                 page.Controls.Add(note);
+                AddBiosButton(page, "xbox", 12, 356);
             }
         }
 
@@ -2588,10 +2685,28 @@ namespace RetroTool
             page.Controls.Add(applyPreset);
 
             Label status = new Label();
-            status.SetBounds(12, 490, 480, 34);
+            status.SetBounds(12, 484, 480, 30);
             status.AutoEllipsis = true;
             status.ForeColor = Color.FromArgb(70, 76, 86);
             page.Controls.Add(status);
+
+            Button addCore = new Button();
+            addCore.Text = "添加核心…";
+            addCore.SetBounds(12, 518, 110, 26);
+            addCore.Click += delegate { AddCoreFromFile(def.Id, box, status); };
+            page.Controls.Add(addCore);
+
+            Button openCore = new Button();
+            openCore.Text = "打开核心文件夹";
+            openCore.SetBounds(128, 518, 130, 26);
+            openCore.Click += delegate { OpenFolder(StorageLayout.CoreDir(def.Id)); };
+            page.Controls.Add(openCore);
+
+            Button openBios = new Button();
+            openBios.Text = "打开 BIOS 文件夹";
+            openBios.SetBounds(264, 518, 130, 26);
+            openBios.Click += delegate { OpenFolder(StorageLayout.BiosDir(def.Id)); };
+            page.Controls.Add(openBios);
 
             _coreBoxes[def.Id] = box;
             _coreStatus[def.Id] = status;
@@ -2620,6 +2735,40 @@ namespace RetroTool
                 _coreLastGood[def.Id] = box.SelectedIndex;
                 status.Text = "当前：" + c.FileName;
             };
+        }
+
+        /// <summary>“添加核心…”：按内容识别用户选的 DLL，复制成规范文件名并刷新下拉。</summary>
+        private void AddCoreFromFile(string platformId, ComboBox box, Label status)
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择要添加的核心 DLL（文件名不限，按内容识别）";
+                dlg.Filter = "核心 DLL (*.dll)|*.dll|所有文件 (*.*)|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                string msg;
+                Cursor previous = Cursor;
+                Cursor = Cursors.WaitCursor;
+                UseWaitCursor = true;
+                try
+                {
+                    if (!CoreRegistry.ImportCore(dlg.FileName, platformId, out msg))
+                    {
+                        MessageBox.Show(this, msg, "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    CoreRegistry.RescanAll();
+                    string canonical = CoreRegistry.CanonicalCoreFile(platformId);
+                    if (!string.IsNullOrEmpty(canonical)) _coreSelections[platformId] = canonical;
+                    FillCoreBox(platformId, box, status, false);
+                    MessageBox.Show(this, msg + "\r\n\r\n重新打开 ROM 后生效。", "添加核心",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                finally
+                {
+                    UseWaitCursor = false;
+                    Cursor = previous;
+                }
+            }
         }
 
         /// <summary>

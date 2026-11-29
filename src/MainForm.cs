@@ -3130,6 +3130,8 @@ internal sealed class MainForm : Form
 
 	private bool EnsureCore(RetroPlatform platform, string saveDir)
 	{
+		/* 换游戏先清掉上一次镜像到核心子目录的 BIOS（子目录是临时的）。 */
+		BiosMirror.CleanAll();
 		if (platform == RetroPlatform.PS)
 		{
 			bool hasBios = File.Exists(CoreRegistry.BiosPath("ps", "scph5500.bin")) ||
@@ -3138,7 +3140,7 @@ internal sealed class MainForm : Form
 			if (!hasBios)
 			{
 				MessageBox.Show(
-					"PS1 需要 BIOS：system\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）。\r\n\r\n" +
+					"PS1 需要 BIOS：cores\\SONY_PLAYSTATION\\bios\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）。\r\n\r\n" +
 					"请到 设置 → PS → 添加 BIOS… 安装后重试。",
 					"缺少 PS1 BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return false;
@@ -3148,7 +3150,7 @@ internal sealed class MainForm : Form
 			!File.Exists(CoreRegistry.BiosPath("pce", "syscard3.pce")))
 		{
 			MessageBox.Show(
-				"PCE CD 需要 Super CD-ROM² BIOS：system\\syscard3.pce（256 KB）。\r\n\r\n" +
+				"PCE CD 需要 Super CD-ROM² BIOS：cores\\NEC_PC_ENGINE\\bios\\syscard3.pce（256 KB）。\r\n\r\n" +
 				"请到 设置 → PCE/CD → 添加 BIOS… 安装后重试；\r\n" +
 				"HuCard（.pce）不需要 BIOS。",
 				"缺少 PCE CD BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
@@ -3161,7 +3163,7 @@ internal sealed class MainForm : Form
 			if (!hasSsBios)
 			{
 				MessageBox.Show(
-					"SS（世嘉土星）需要 BIOS：system\\sega_101.bin（日版）或 system\\mpr-17933.bin（美/欧版），各 512 KB。\r\n\r\n" +
+					"SS（世嘉土星）需要 BIOS：cores\\SEGA_SATURN\\bios\\sega_101.bin（日版）或 mpr-17933.bin（美/欧版），各 512 KB。\r\n\r\n" +
 					"请到 设置 → SS → 添加 BIOS… 安装后重试。\r\n" +
 					"（SSF 的 SEGA101[...].BIN 可以直接用，名字改成 sega_101.bin。）",
 					"缺少 SS BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
@@ -3185,22 +3187,8 @@ internal sealed class MainForm : Form
 					"缺少 PS2 BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return false;
 			}
-			/* PCSX2 会在 system_dir\pcsx2\bios 下找 BIOS 和 .nvm；把前端 BIOS 目录镜像过去。 */
-			string pcsx2Bios = Path.Combine(biosDir, "pcsx2", "bios");
-			Directory.CreateDirectory(pcsx2Bios);
-			foreach (string name in candidates)
-			{
-				string src = Path.Combine(biosDir, name);
-				string dst = Path.Combine(pcsx2Bios, name);
-				try
-				{
-					if (File.Exists(src) && (!File.Exists(dst) || new FileInfo(dst).Length != new FileInfo(src).Length))
-					{
-						File.Copy(src, dst, true);
-					}
-				}
-				catch { }
-			}
+			/* PCSX2 只认 pcsx2\bios\；镜像过去（pcsx2\bios 里的 .nvm/.mec 不归镜像管，保留）。 */
+			BiosMirror.Mirror("ps2");
 		}
 		if (platform == RetroPlatform.MSX)
 		{
@@ -3219,74 +3207,35 @@ internal sealed class MainForm : Form
 		}
 		if (platform == RetroPlatform.X68000)
 		{
-			/* PX68K 只认 <system>\keropi\ 子目录（实测：放 bios 根目录会报
-			   “BIOS ROM image can't be found”）；这里自动把根目录的文件镜像进 keropi\。 */
+			/* PX68K 只认 <system>\keropi\ 子目录；根目录的 BIOS 镜像过去（子目录临时，退出/换游戏清理）。 */
 			string dir = StorageLayout.BiosDir("x68000");
+			BiosMirror.Mirror("x68000");
 			string keropi = Path.Combine(dir, "keropi");
-			Directory.CreateDirectory(keropi);
-			foreach (string name in new[] { "iplrom.dat", "iplrom30.dat", "iplromco.dat", "iplromxv.dat", "cgrom.dat" })
-			{
-				string src = Path.Combine(dir, name);
-				string dst = Path.Combine(keropi, name);
-				try
-				{
-					if (File.Exists(src) && !File.Exists(dst)) File.Copy(src, dst, true);
-					if (File.Exists(dst) && !File.Exists(src)) File.Copy(dst, src, true);
-				}
-				catch { }
-			}
 			bool hasIpl = File.Exists(Path.Combine(keropi, "iplrom.dat")) ||
 				File.Exists(Path.Combine(keropi, "iplrom30.dat"));
 			bool hasCg = File.Exists(Path.Combine(keropi, "cgrom.dat"));
 			if (!hasIpl || !hasCg)
 			{
 				MessageBox.Show(
-					"X68000 需要 BIOS（PX68K 只认 bios\\keropi\\ 子目录，程序会自动镜像）：\r\n" +
-					"  keropi\\iplrom.dat（128 KB，MD5 7fd4caabac1d9169e289f0f7bbf71d8e）\r\n" +
-					"  keropi\\cgrom.dat（768 KB，MD5 cb0a5cfcf7247a7eab74bb2716260269）\r\n" +
+					"X68000 需要 BIOS（cores\\SHARP_X68000\\bios，程序会自动镜像到 keropi\\，子目录是临时的）：\r\n" +
+					"  iplrom.dat（128 KB，MD5 7fd4caabac1d9169e289f0f7bbf71d8e）\r\n" +
+					"  cgrom.dat（768 KB，MD5 cb0a5cfcf7247a7eab74bb2716260269）\r\n" +
 					"iplrom30.dat 等可选 BIOS 也能用，但 cgrom.dat 是必需的。\r\n\r\n" +
-					"请把文件放到 cores\\SHARP_X68000\\bios\\ 后重试（根目录或 keropi\\ 都行）。",
+					"请到 设置 → X68000 → 添加 BIOS…，或把文件放到 cores\\SHARP_X68000\\bios\\。",
 					"缺少 X68000 BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return false;
 			}
 		}
 		if (platform == RetroPlatform.Dreamcast)
 		{
-			/* Flycast 只在 <system>\dc\ 下找 BIOS；用户通常把 dc_boot.bin/dc_flash.bin 放在 bios 根目录，
-			   这里自动镜像到 dc\ 子目录（实测只放根目录时核心加载失败）。 */
-			string dir = StorageLayout.BiosDir("dc");
-			string dcDir = Path.Combine(dir, "dc");
-			Directory.CreateDirectory(dcDir);
-			foreach (string name in new[] { "dc_boot.bin", "dc_flash.bin", "dc_flash_wb.bin" })
-			{
-				string src = Path.Combine(dir, name);
-				string dst = Path.Combine(dcDir, name);
-				try
-				{
-					if (File.Exists(src) && !File.Exists(dst)) File.Copy(src, dst, true);
-				}
-				catch { }
-			}
+			/* Flycast 只在 <system>\dc\ 下找 BIOS；根目录的 BIOS 镜像过去（子目录临时）。 */
+			BiosMirror.Mirror("dc");
 		}
 		if (platform == RetroPlatform.Xbox)
 		{
-			string biosRoot = StorageLayout.BiosDir("xbox");
-			string xemuDir = Path.Combine(biosRoot, "xemu");
-			Directory.CreateDirectory(xemuDir);
-			/* 设置页“添加 BIOS”装到 bios 根目录；xemu 只认 <system>\xemu\，这里镜像过去。 */
-			foreach (string name in new[] { "mcpx_1.0.bin", "Complex_4627v1.03.bin", "xbox_eeprom.bin" })
-			{
-				string src = Path.Combine(biosRoot, name);
-				string dst = Path.Combine(xemuDir, name);
-				try
-				{
-					if (File.Exists(src) && !File.Exists(dst)) File.Copy(src, dst, true);
-					/* 反向：用户若把文件直接放进 xemu\（xemu 的默认布局），也复制回 bios 根目录，
-					   这样设置页的 BIOS 槽位状态和“添加 BIOS”都能看到。 */
-					if (File.Exists(dst) && !File.Exists(src)) File.Copy(dst, src, true);
-				}
-				catch { }
-			}
+			/* xemu 只认 <system>\xemu\；根目录的两个引导文件镜像过去（子目录临时）。 */
+			BiosMirror.Mirror("xbox");
+			string xemuDir = Path.Combine(StorageLayout.BiosDir("xbox"), "xemu");
 			bool hasMcpx = File.Exists(Path.Combine(xemuDir, "mcpx_1.0.bin"));
 			bool hasFlash = File.Exists(Path.Combine(xemuDir, "Complex_4627v1.03.bin"));
 			bool hasHdd = File.Exists(Path.Combine(xemuDir, "xbox_hdd.qcow2"));
@@ -9765,6 +9714,8 @@ private void PressButton(int id, bool down)
 	{
 		LoadTrace("closing begin " + _platform);
 		CardUsage.Clear();
+		/* 镜像到核心子目录的 BIOS 是临时的：退出时清掉（崩溃/断电留下的清单下次启动清）。 */
+		BiosMirror.CleanAll();
 		if (_platform == RetroPlatform.GameCube || _platform == RetroPlatform.Wii)
 		{
 			/* Dolphin 的 GL 线程在进程收尾时会和 NVIDIA 驱动打架（nvoglv64.dll 0xC0000005）。

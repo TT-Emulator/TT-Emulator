@@ -170,6 +170,8 @@ namespace RetroTool
                之后第一次打开系统设置也不用再 LoadLibrary 65 个 DLL（含 108MB 的 RPCS3），
                设置页从 ~1.5s 降到 ~0.5s。必须在 new MainForm 之前，避免和游戏核心的初始化并发。 */
             CoreRegistry.WarmInfoCacheIfCold();
+            /* 上次崩溃/断电可能把镜像的 BIOS 留在核心子目录里，启动先按清单清一次。 */
+            BiosMirror.CleanAll();
             try
             {
                 Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort, false, ndsLinkRole, ndsLinkPort, ndsLinkToken, ndsLinkPeer));

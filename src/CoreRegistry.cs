@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 
@@ -7,7 +8,7 @@ namespace RetroTool
 {
     /// <summary>
     /// 机种全称 + 核心/BIOS 安装与校验。
-    /// 设置页只显示这里判定为“有核心”的机种；机种由程序更新，不再给用户“添加核心”。
+    /// 设置页显示这里判定为“有核心”的机种；用户可通过“添加核心…”导入任意文件名的核心 DLL（按内容识别）。
     /// </summary>
     internal static class CoreRegistry
     {
@@ -200,6 +201,7 @@ namespace RetroTool
                     new BiosSlot { Id = "scph5500", FileName = "scph5500.bin", Label = "PS1 BIOS（日版）", Size = 524288, Kind = 1 },
                     new BiosSlot { Id = "scph5501", FileName = "scph5501.bin", Label = "PS1 BIOS（美版）", Size = 524288, Kind = 1 },
                     new BiosSlot { Id = "scph5502", FileName = "scph5502.bin", Label = "PS1 BIOS（欧版）", Size = 524288, Kind = 1 },
+                    new BiosSlot { Id = "psxonpsp660", FileName = "psxonpsp660.bin", Label = "PS1 BIOS（PSP 版 psxonpsp660，可选）", Size = 524288, Kind = 1 },
                 },
             });
             Add(new CoreEntry
@@ -254,6 +256,8 @@ namespace RetroTool
                     new BiosSlot { Id = "msx2p", FileName = "MSX2P.ROM", Label = "MSX2+ BIOS", Size = 32768, Kind = 1 },
                     new BiosSlot { Id = "disk", FileName = "DISK.ROM", Label = "MSX 磁盘 BIOS", Size = 16384, Kind = 1 },
                     new BiosSlot { Id = "fmpac", FileName = "FMPAC.ROM", Label = "FM-PAC", Size = 16384, Kind = 1 },
+                    new BiosSlot { Id = "msx2ext", FileName = "MSX2EXT.ROM", Label = "MSX2 扩展 BIOS（可选）", Size = 16384, Kind = 1 },
+                    new BiosSlot { Id = "msx2pext", FileName = "MSX2PEXT.ROM", Label = "MSX2+ 扩展 BIOS（可选）", Size = 16384, Kind = 1 },
                 },
             });
             Add(new CoreEntry
@@ -264,6 +268,13 @@ namespace RetroTool
                 {
                     new BiosSlot { Id = "iplrom", FileName = "iplrom.dat", Label = "X68000 IPL ROM", Size = 131072, Kind = 1 },
                     new BiosSlot { Id = "cgrom", FileName = "cgrom.dat", Label = "X68000 CG ROM", Size = 786432, Kind = 1 },
+                    new BiosSlot { Id = "iplrom30", FileName = "iplrom30.dat", Label = "X68000 IPL ROM 1.0（可选）", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "iplromco", FileName = "iplromco.dat", Label = "X68000 IPL ROM Compact（可选）", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "iplromxv", FileName = "iplromxv.dat", Label = "X68000 IPL ROM XV（可选）", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "iplromxvi", FileName = "iplromxvi.dat", Label = "X68000 IPL ROM XVI（可选）", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "rom30", FileName = "rom30.dat", Label = "X68000 ROM 3.0（可选）", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "scsiexrom", FileName = "scsiexrom.dat", Label = "X68000 SCSI EX ROM（可选）", Size = 8192, Kind = 1 },
+                    new BiosSlot { Id = "scsiinrom", FileName = "scsiinrom.dat", Label = "X68000 SCSI IN ROM（可选）", Size = 8192, Kind = 1 },
                 },
             });
             Add(new CoreEntry
@@ -314,6 +325,7 @@ namespace RetroTool
                 {
                     new BiosSlot { Id = "dcboot", FileName = "dc_boot.bin", Label = "Dreamcast BIOS", Size = 2097152, Kind = 1 },
                     new BiosSlot { Id = "dcflash", FileName = "dc_flash.bin", Label = "Dreamcast Flash", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "dcflashwb", FileName = "dc_flash_wb.bin", Label = "Dreamcast Flash 写回（可选）", Size = 131072, Kind = 1 },
                 },
             });
         }
@@ -616,6 +628,12 @@ namespace RetroTool
             return e.DisplayName + "（版本未缓存）";
         }
 
+        public static string CanonicalCoreFile(string id)
+        {
+            CoreEntry e = Get(id);
+            return e == null || e.CoreFiles == null || e.CoreFiles.Length == 0 ? null : e.CoreFiles[0] + ".dll";
+        }
+
         public static string CorePath(string id)
         {
             CoreEntry e = Get(id);
@@ -718,24 +736,62 @@ namespace RetroTool
             }
         }
 
-        /// <summary>BIOS 槽位：先按文件名关键字匹配，再按大小匹配（GB/GBC 的 256 字节槽位靠文件名区分）。</summary>
+        /// <summary>文件名归一化：小写、去掉 - _ 空格 点，让 "mpr-17933.bin" 能匹配槽位 "mpr-17933.bin" 和 "mpr17933"。</summary>
+        private static string NormalizeName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            StringBuilder sb = new StringBuilder(name.Length);
+            foreach (char c in name.ToLowerInvariant())
+            {
+                if (c == '-' || c == '_' || c == ' ' || c == '.') continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 一个 BIOS 文件的候选槽位，顺序：文件名精确匹配（忽略 -_ 空格/大小写）→ 关键字（长 Id 优先）→ 大小。
+        /// 返回多个表示“同尺寸/同关键字无法区分”，设置页会让用户选槽位。
+        /// </summary>
+        public static List<BiosSlot> SlotsForFile(string id, long size, string fileName)
+        {
+            var result = new List<BiosSlot>();
+            CoreEntry e = Get(id);
+            if (e == null) return result;
+            string norm = NormalizeName(fileName);
+            string baseNorm = NormalizeName(Path.GetFileNameWithoutExtension(fileName ?? ""));
+            foreach (BiosSlot s in e.Bios)
+            {
+                if (NormalizeName(s.FileName) == norm ||
+                    NormalizeName(Path.GetFileNameWithoutExtension(s.FileName)) == baseNorm)
+                {
+                    result.Add(s);
+                    return result;
+                }
+            }
+            if (baseNorm.Contains("dmg"))
+            {
+                foreach (BiosSlot s in e.Bios) if (s.Id == "gb") { result.Add(s); return result; }
+            }
+            var byId = new List<BiosSlot>(e.Bios);
+            byId.Sort(delegate(BiosSlot a, BiosSlot b) { return b.Id.Length.CompareTo(a.Id.Length); });
+            foreach (BiosSlot s in byId)
+            {
+                string key = NormalizeName(s.Id);
+                if (key.Length >= 3 && baseNorm.Contains(key)) { result.Add(s); return result; }
+            }
+            foreach (BiosSlot s in e.Bios)
+            {
+                if (SizeMatches(s, size)) result.Add(s);
+            }
+            return result;
+        }
+
+        /// <summary>唯一匹配时返回槽位；同名同尺寸有多解时返回 null（由 UI 让用户选）。</summary>
         public static BiosSlot SlotForSize(string id, long size, string fileName)
         {
-            CoreEntry e = Get(id);
-            if (e == null) return null;
-            string name = (fileName ?? "").ToLowerInvariant();
-            foreach (BiosSlot s in e.Bios)
-            {
-                if (!SizeMatches(s, size)) continue;
-                string key = s.Id.ToLowerInvariant();
-                if (name.Contains(key)) return s;
-                if (key == "gb" && name.Contains("dmg")) return s;
-            }
-            foreach (BiosSlot s in e.Bios)
-            {
-                if (SizeMatches(s, size)) return s;
-            }
-            return null;
+            List<BiosSlot> list = SlotsForFile(id, size, fileName);
+            return list.Count == 1 ? list[0] : null;
         }
 
         private static bool SizeMatches(BiosSlot s, long size)
@@ -751,17 +807,15 @@ namespace RetroTool
             return e == null ? new BiosSlot[0] : e.Bios;
         }
 
-        /// <summary>
-        /// 审核 BIOS 文件：大小必须精确匹配某个槽位，且内容不能是全 0/全 FF。
-        /// </summary>
+        /// <summary>审核 BIOS 文件：大小必须精确匹配某个槽位，且内容不能是全 0/全 FF。</summary>
         public static bool ValidateBios(string id, string path, out BiosSlot slot, out string message)
         {
             slot = null;
             message = null;
             FileInfo fi = new FileInfo(path);
             if (!fi.Exists) { message = "文件不存在。"; return false; }
-            BiosSlot s = SlotForSize(id, fi.Length, fi.Name);
-            if (s == null)
+            List<BiosSlot> list = SlotsForFile(id, fi.Length, fi.Name);
+            if (list.Count == 0)
             {
                 StringBuilder sizes = new StringBuilder();
                 foreach (BiosSlot b in BiosSlots(id))
@@ -770,6 +824,25 @@ namespace RetroTool
                     sizes.Append(b.Label + "=" + b.Size + "B");
                 }
                 message = "大小 " + fi.Length + " 字节，不符合该机种 BIOS 要求（" + sizes + "）。";
+                return false;
+            }
+            if (list.Count > 1)
+            {
+                message = "同名同尺寸有多个槽位，请在设置页选择要安装到哪个槽位。";
+                return false;
+            }
+            return ValidateBiosForSlot(id, path, list[0], out message);
+        }
+
+        /// <summary>按指定槽位审核 BIOS（大小 + 内容）。</summary>
+        public static bool ValidateBiosForSlot(string id, string path, BiosSlot s, out string message)
+        {
+            message = null;
+            FileInfo fi = new FileInfo(path);
+            if (!fi.Exists) { message = "文件不存在。"; return false; }
+            if (s == null || !SizeMatches(s, fi.Length))
+            {
+                message = "文件大小 " + fi.Length + " B 与槽位 " + (s == null ? "?" : s.Label + "=" + s.Size + "B") + " 不符。";
                 return false;
             }
 
@@ -803,7 +876,6 @@ namespace RetroTool
                 }
             }
 
-            slot = s;
             message = "校验通过：" + s.Label + "（" + fi.Length + " 字节）。";
             return true;
         }
@@ -836,11 +908,45 @@ namespace RetroTool
         }
         public static bool InstallBios(string id, string srcPath, out BiosSlot slot, out string message)
         {
-            slot = null;
+            return InstallBios(id, srcPath, null, out slot, out message);
+        }
+
+        /// <summary>把 BIOS 装到指定槽位（slot 为 null 时要求文件唯一匹配）。</summary>
+        public static bool InstallBios(string id, string srcPath, BiosSlot slot, out BiosSlot installed, out string message)
+        {
+            installed = null;
             message = null;
-            BiosSlot s;
+            FileInfo fi = new FileInfo(srcPath);
+            if (!fi.Exists) { message = "文件不存在。"; return false; }
+            List<BiosSlot> candidates = SlotsForFile(id, fi.Length, fi.Name);
+            BiosSlot s = slot;
+            if (s == null)
+            {
+                if (candidates.Count == 0)
+                {
+                    StringBuilder sizes = new StringBuilder();
+                    foreach (BiosSlot b in BiosSlots(id))
+                    {
+                        if (sizes.Length > 0) sizes.Append(" / ");
+                        sizes.Append(b.Label + "=" + b.Size + "B");
+                    }
+                    message = "大小 " + fi.Length + " 字节，不符合该机种 BIOS 要求（" + sizes + "）。";
+                    return false;
+                }
+                if (candidates.Count > 1)
+                {
+                    message = "同名同尺寸有多个槽位，请选择要安装到哪个槽位。";
+                    return false;
+                }
+                s = candidates[0];
+            }
+            else if (candidates.Count > 0 && !candidates.Contains(s))
+            {
+                message = "文件大小/名字与所选槽位 " + s.Label + " 不符。";
+                return false;
+            }
             string why;
-            if (!ValidateBios(id, srcPath, out s, out why))
+            if (!ValidateBiosForSlot(id, srcPath, s, out why))
             {
                 message = why;
                 return false;
@@ -855,13 +961,125 @@ namespace RetroTool
                     File.Copy(dest, dest + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
                 }
                 File.Copy(srcPath, dest, true);
-                slot = s;
-                message = "已添加 " + s.Label + " → system\\" + s.FileName;
+                installed = s;
+                message = "已添加 " + s.Label + " → cores\\" + StorageLayout.CoreFolder(id) + "\\bios\\" + s.FileName;
                 return true;
             }
             catch (Exception ex)
             {
                 message = "复制失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 导入一个核心 DLL：按内容识别（library_name/version），复制并改名为该机种的规范文件名。
+        /// 设置页可能在游戏运行中打开，这时用 CoreInfoProbe.exe 子进程探测，绝不在本进程 LoadLibrary。
+        /// </summary>
+        public static bool ImportCore(string srcPath, string platformId, out string message)
+        {
+            message = null;
+            if (string.IsNullOrEmpty(srcPath) || !File.Exists(srcPath))
+            {
+                message = "文件不存在。";
+                return false;
+            }
+            CoreEntry e = Get(platformId);
+            if (e == null || !e.Integrated)
+            {
+                message = "这个机种还没有接入，不能添加核心。";
+                return false;
+            }
+            string name, version;
+            if (!ProbeCoreName(srcPath, out name, out version))
+            {
+                message = "读不到核心信息：不是可用的 libretro 核心，或缺少 tools\\bin\\CoreInfoProbe.exe。";
+                return false;
+            }
+            string id = IdentifyId(name);
+            if (id == null)
+            {
+                message = "无法识别这个核心属于哪个机种（library_name=" + name + "）。";
+                return false;
+            }
+            if (!CoreMatchesPlatform(id, platformId))
+            {
+                message = "这个核心是 " + FullName(id) + " 的，当前页面是 " + FullName(platformId) + "，不能装到这里。";
+                return false;
+            }
+            try
+            {
+                string coreDir = StorageLayout.CoreDir(platformId);
+                Directory.CreateDirectory(coreDir);
+                string canonical = e.CoreFiles[0] + ".dll";
+                string dest = Path.Combine(coreDir, canonical);
+                if (string.Equals(Path.GetFullPath(srcPath), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                {
+                    message = "这个文件已经是当前核心：" + canonical;
+                    return true;
+                }
+                if (File.Exists(dest))
+                {
+                    File.Copy(dest, dest + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                }
+                File.Copy(srcPath, dest, true);
+                message = "已添加核心：" + name + (string.IsNullOrEmpty(version) ? "" : " " + version) +
+                    "\r\n→ cores\\" + StorageLayout.CoreFolder(platformId) + "\\core\\" + canonical;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                message = "复制失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>核心识别出的机种是否可用于该设置页（mGBA 服务 GB/GBC，Genesis Plus GX 服务 MD/GG/SMS）。</summary>
+        private static bool CoreMatchesPlatform(string coreId, string platformId)
+        {
+            if (string.Equals(coreId, platformId, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(coreId, "gba", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(platformId, "gbc", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(coreId, "md", StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(platformId, "gg", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(platformId, "sms", StringComparison.OrdinalIgnoreCase))) return true;
+            return false;
+        }
+
+        private static bool ProbeCoreName(string path, out string name, out string version)
+        {
+            name = null;
+            version = null;
+            if (!LibretroCore.ActiveCoreLoaded && LibretroCore.PeekSystemInfo(path, out name, out version))
+            {
+                return !string.IsNullOrEmpty(name);
+            }
+            string tool = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "bin", "CoreInfoProbe.exe");
+            if (!File.Exists(tool)) tool = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "CoreInfoProbe.exe");
+            if (!File.Exists(tool)) return false;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(tool, "\"" + path + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    p.WaitForExit(15000);
+                    foreach (string raw in output.Replace("\r", "").Split('\n'))
+                    {
+                        string line = raw.Trim();
+                        if (line.StartsWith("name=")) name = line.Substring(5).Trim();
+                        else if (line.StartsWith("version=")) version = line.Substring(8).Trim();
+                    }
+                }
+                return !string.IsNullOrEmpty(name);
+            }
+            catch
+            {
                 return false;
             }
         }

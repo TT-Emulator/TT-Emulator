@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**761,344 B**，SHA-256 `83216A4EEEA0B0B84B8109FC56BA6D854E730B1113C107432A31F00CBCCED062`；
-> 构建时间 2026-11-29 22:49:53；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**771,584 B**，SHA-256 `E7535C2412A1C3486B89BA52B1183FDAC10FC3844D5C024DEF88A6EF180C3A27`；
+> 构建时间 2026-11-29 23:40:54；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `a56789e`（2026-11-29 22:51，记忆卡管理器/300% DPI/VMU/PS2 McFS/.rtsave/PCE BRAM/PS2 图标同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -121,6 +121,26 @@
 >   `.rtsave`、导入、删除、复制到另一张 BRAM。回归 `tools\bin\PceCardTest.exe` ALL PASS
 >   （空卡/追加/校验/删除/两条目）；管理器截图 `screenshots\memcard-pce-dpi.png`。
 >   边界：条目没有时间戳/缩略图；原生 BRAM 没有单存档标准，导入原生仍走整卡恢复。
+> - **核心/BIOS 管理（第八十八轮，2026-11-29）**：以前只有“添加 BIOS”，核心只能手工放。
+>   现在每个机种页都有 **添加核心… / 打开核心文件夹 / 打开 BIOS 文件夹**；Xbox 页补了“添加 BIOS…”。
+>   1) 添加核心：任意文件名，先按内容识别（`library_name`/`version`）；设置页可能在游戏运行中打开，
+>   所以走 `tools\bin\CoreInfoProbe.exe` **子进程**探测，绝不在本进程 LoadLibrary（RPCS3 等会 fatal）。
+>   mGBA（GB/GBC）与 Genesis Plus GX（MD/GG/SMS）做了别名兼容；识别成功后复制成规范名
+>   `cores\<机种>\core\<CoreFiles[0]>.dll`，旧核心先 `.bak_时间戳`。
+>   2) BIOS 镜像改为**临时目录 + 清单**：清单 `cores\.bios-mirror.txt` 在复制**之前**写入，
+>   记录本程序复制到 `bios\dc\`、`bios\pcsx2\bios\`、`bios\keropi\`、`bios\xemu\` 的文件；
+>   启动、退出、换游戏都按清单清理。只删清单里的文件，`dc_nvmem`/VMU、PCSX2 的 `.nvm/.mec`/memcards、
+>   X68000 的 `sram.dat/config`、xemu 的 `xbox_hdd.qcow2`/eeprom 都保留。
+>   崩溃/断电时清单留在磁盘上，**下次启动先清**（实测：强杀进程后重启，子目录 BIOS 被清、根目录保留）。
+>   3) 槽位匹配重写：文件名归一化（去 `-_`/空格、大小写）**精确匹配** → 长 Id 关键字 → 大小；
+>   同尺寸多解时弹窗让用户选槽位，不再静默落到第一个。修掉 SGB→GB、MSX2/2+→MSX、mpr-17933→sega_101、
+>   SCPH-5501→scph5500、dc_flash_wb→dc_flash、iplrom30→iplrom 等串位；补了 dc_flash_wb、X68000 的
+>   iplrom30/co/xv/xvi、rom30、SCSI ROM、MSX2EXT/2PEXT、PS1 psxonpsp660 等可选槽。
+>   4) 旧文案 `system\...` 全部改成 `cores\<机种>\bios\...`（设置页帮助、缺 BIOS 弹窗、成功提示），
+>   修掉 `biosdisksys.rom`/`biossyscard3.pce` 两处笔误；Xbox 状态同时看根目录。
+>   证据：DC/PS2 真实游戏跑起+关窗后子目录 BIOS 被清、NVME/VMU/memcards 保留；强杀→重启清理通过；
+>   `screenshots\settings-dc-buttons.png` / `settings-gbc-buttons.png` / `settings-ps2-buttons.png` /
+>   `settings-xbox-buttons.png`（300% 无重叠）；`DcSettingsOpenTest` 游戏运行中开设置 758ms PASS。
 > - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 3 分钟长跑稳定
 >   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4~29.5 / maxGap 34.5ms**；
 >   音频稳态 **1.003~1.005 倍实时**（整段 dump 的 1.04 是启动+BIOS→游戏切模式的补偿，不是时钟漂移），

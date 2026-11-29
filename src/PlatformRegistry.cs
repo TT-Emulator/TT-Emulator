@@ -80,7 +80,7 @@ namespace RetroTool
                 "手柄：十字键 + A/B（2 键）+ Start/Select（MSX 摇杆 1/2）。"),
             new PlatformDef("x68000",  "X68000",     "Sharp X68000",                   true,
                 "X68000 用 PX68K 核心（cores\\SHARP_X68000\\core\\px68k_libretro.dll）。\r\n" +
-                "BIOS：cores\\SHARP_X68000\\bios\\iplrom.dat + cgrom.dat（需自备；缺了核心会拒绝启动）。\r\n" +
+                "BIOS：cores\\SHARP_X68000\\bios\\iplrom.dat + cgrom.dat（需自备；缺了核心会拒绝启动）；载入时临时镜像到 keropi\\，退出清理（sram.dat 保留）。\r\n" +
                 "镜像：.xdf / .hdm / .hdf / .d88 / .2hd（软盘/硬盘）；键盘游戏为主，手柄映射按 2 键。"),
             new PlatformDef("neogeo",  "NEOGEO",     "SNK NeoGeo (AES/MVS) + NeoGeo CD", true,
                 "NEOGEO 用 FBNeo 核心（cores\\SNK_NEO_GEO\\core\\fbneo_libretro.dll）。\r\n" +
@@ -153,13 +153,13 @@ namespace RetroTool
                 "Wii 目前按 GC 手柄/经典手柄方式映射，Wiimote 体感/指针尚未接入。"),
             new PlatformDef(Ps2Id,     "PS2",        "Sony PlayStation 2",             true,
                 "PS2 用 PCSX2（ParaLLEl PS2）核心，备用 Play!；默认 OpenGL 硬件渲染（也可在专业核心选项里改 Software）。\r\n" +
-                "需要 PS2 BIOS（4 MB）：cores\\SONY_PLAYSTATION_2\\bios\\pcsx2\\bios\\scph39001.bin（美）/ scph50003.bin（欧）/ scph10000.bin（日）。\r\n" +
+                "需要 PS2 BIOS（4 MB）：cores\\SONY_PLAYSTATION_2\\bios\\scph39001.bin（美）/ scph50003.bin（欧）/ scph10000.bin（日）；载入时临时镜像到 pcsx2\\bios\\。\r\n" +
                 "镜像：.iso / .cso / .zso / .chd / .cue；.iso 按 SYSTEM.CNF 里的 BOOT2 判 PS2（不会再误判成 PS1）。\r\n" +
                 "手柄：DualShock 2 —— ○×△□ + L1/R1/L2/R2/L3/R3 + 十字键 + 左右双摇杆；1P/2P。\r\n" +
                 "即时存档约 46 MB/份；倒带关闭。"),
             new PlatformDef(XboxId,    "XBOX",       "Microsoft Xbox（初代）",          true,
                 "初代 Xbox 用 xemu 核心（cores\\MICROSOFT_XBOX\\core\\xemu_libretro.dll），默认 OpenGL 渲染。\r\n" +
-                "必须自备（版权文件）：cores\\MICROSOFT_XBOX\\bios\\xemu\\mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB）。\r\n" +
+                "必须自备（版权文件）：cores\\MICROSOFT_XBOX\\bios\\mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB）；设置页“添加 BIOS…”可导入，载入时临时镜像到 xemu\\。\r\n" +
                 "硬盘镜像 xbox_hdd.qcow2 已随附（xemu 官方 1.0 镜像，稀疏文件）。\r\n" +
                 "镜像：.iso / .xiso；手柄：A/B/X/Y + White/Black + 左右扳机 + 十字键 + 左右摇杆 + Start/Back。\r\n" +
                 "缺 MCPX/BIOS 时核心会拒绝载入，设置页会显示缺哪个文件。"),
@@ -189,7 +189,7 @@ namespace RetroTool
                 "画面是上下双屏（上屏 400×240、下屏 320×240），触摸点下屏。"),
             new PlatformDef("dc",      "DC",         "Sega Dreamcast",                 true,
                 "Dreamcast 用 Flycast 核心（cores\\SEGA_DREAMCAST\\core\\flycast_libretro.dll），默认 OpenGL。\r\n" +
-                "BIOS（可选）：cores\\SEGA_DREAMCAST\\bios\\dc_boot.bin（2 MB）+ dc_flash.bin（128 KB）；\r\n" +
+                "BIOS（可选）：cores\\SEGA_DREAMCAST\\bios\\dc_boot.bin（2 MB）+ dc_flash.bin（128 KB）；载入时临时镜像到 bios\\dc\\，退出清理。\r\n" +
                 "没有 BIOS 时自动改用核心的 HLE BIOS（兼容性略差，但能跑 homebrew/部分游戏）。\r\n" +
                 "镜像：.gdi / .cdi / .cue（GD-ROM）；手柄：A/B/X/Y + L/R 扳机 + 十字键 + 摇杆；1P/2P。"),
             new PlatformDef("ws",      "WS/C",       "Bandai WonderSwan / Color",      false, Planned),

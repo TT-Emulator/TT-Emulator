@@ -17,13 +17,14 @@ namespace RetroTool
         {
             try { SetThreadDpiAwarenessContext((IntPtr)(-4)); } catch { }
             string outPath = args.Length > 0 ? args[0] : "settings-ps2.png";
+            string tabId = args.Length > 1 ? args[1] : "ps2";
             Application.EnableVisualStyles();
             try
             {
                 using (SystemSettingsForm f = new SystemSettingsForm(
                     ScaleMode.Fit, InactiveMode.None, 100, "", true,
                     "Auto", "Grayscale", true, true,
-                    "ps2", "Top/Bottom", 0, "Touch", "DS", true, "Split", "", false, "Cubic",
+                    tabId, "Top/Bottom", 0, "Touch", "DS", true, "Split", "", false, "Cubic",
                     false, false, false, false, false, false, "Off", 100,
                     false, "Auto", "", false, "", 1f, 1f))
                 {
@@ -35,6 +36,15 @@ namespace RetroTool
                     f.Refresh();
                     Console.WriteLine("dpi=" + Dpi.Factor + " size=" + f.Width + "x" + f.Height +
                         " tabs=" + f.TabCount);
+                    if (f.Tabs != null)
+                    {
+                        Console.WriteLine("tabctl=" + f.Tabs.Bounds + " page=" + (f.Tabs.SelectedTab == null ? "null" : f.Tabs.SelectedTab.ClientSize.ToString()));
+                        foreach (Control fc in f.Controls)
+                        {
+                            if (fc is Label || fc is Button || fc is CheckBox)
+                                Console.WriteLine("form " + fc.GetType().Name + " [" + fc.Text + "] " + fc.Bounds);
+                        }
+                    }
                     if (f.Tabs != null && f.Tabs.SelectedTab != null)
                     {
                         foreach (Control c in f.Tabs.SelectedTab.Controls)
