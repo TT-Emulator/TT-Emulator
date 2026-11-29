@@ -1,8 +1,8 @@
-﻿# RetroTool 交接文档（索引）
+# RetroTool 交接文档（索引）
 
-> **项目状态：2026-11-29 当前版本（SS 世嘉土星接入）**
-> 当前 `RetroTool.exe`：**649,216 B**，SHA-256 `4CAE733FD0BE5BFF606C444B4E01429BE289DCBD21C628E1AE7DCE0969033D83`；
-> 构建时间 2026-11-29 13:29:43；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
+> 当前 `RetroTool.exe`：**710,656 B**，SHA-256 `906D36E4DB073931143CA7D6F05D2C1B37A1B28AEFF05B236B4E912E890E7D54`；
+> 构建时间 2026-11-29 20:09:08；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `e0537d2`（2026-11-29，源码/交接档同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -20,6 +20,110 @@
 >   `.cue/.iso/.ccd/.m3u`（`.chd` 先转 CUE），`.mdx` 打开时先问是否转换；真实主窗口跑《恶魔城月下夜想曲》日版
 >   **59.8fps / 0 长帧**、到标题与存档选择；1P/2P、即时存档、倒带快照、32KB 后备内存、设置页都验过；
 >   一键 `tools\SsAcceptance.ps1` PASS。详见 [3.8-SS.md](handover/3.8-SS.md)。
+> - **N64 接入 + NGC/Wii 接入**（2026-11-29 第七十四轮）：N64 用 Mupen64Plus-Next（备用 ParaLLEl N64）+
+>   **Angrylion 软件渲染**（`mupen64plus-rdp-plugin=angrylion`），《恶魔城默示录外传》日版真实主窗口
+>   **avg_fps 59.8 / maxGap 17.2 ms / 0 长帧**，4:3 画面、即时存档 16.8 MB；**倒带关闭**（序列化 ~100 ms/次，
+>   开着会掉到 55fps + 每秒 100 ms 长帧）。
+>   NGC/Wii 用 Dolphin 核心 + 随附 `cores\NINTENDO_GAMECUBE\bios\dolphin-emu\Sys`（2,283 文件 / 5.33 MB）：
+>   **NGC《仙乐传说》汉化 Disc 1 真实主窗口 22 秒 avg_fps 60.0 / maxGap 17.3 ms / 0 长帧**（开场动画）；
+>   **Wii《黄昏公主》日版 25 秒**安全带提示 → A 键 → 开场骑马画面，常态 59~60fps、中途 1 次约 1 秒读盘停顿。
+>   已知：Dolphin 对 **Swiss homebrew** 会在第 96 帧（约 1.6 s）100% CPU 空转卡死（真实游戏没有）；
+>   NGC/Wii 关窗用 TerminateProcess（Dolphin teardown 会崩 nvoglv64），存档由核心先落盘。
+>   另修掉一个框架级坑：**mupen/Dolphin 必须在“将来跑 retro_run”的线程上 init/load**，
+>   否则 mupen 直接 0xC0000005（libco 跨线程）；N64/GC/Wii 因此改成“渲染线程启动时先建核心”。
+> - **N64/GC/Wii 第二轮（同日晚）**：N64 1P/2P（`TwoPlayerTest n64` PASS）；NGC 1P/2P + **3P/4P 端口 2/3 通路**
+>   （`TwoPlayerTest gc` PASS，手柄走 XInput 2/3）；**NGC 双盘换盘已验**（F9 → 标题“换到第 2/2 张盘”，
+>   游戏出现“正在检查光盘”）；**Wii 红外指针已接**（`dolphin_ir_mode=2` + 鼠标 → `RETRO_DEVICE_POINTER`，
+>   核心 150 帧查询 pointer 1,700 次）；Wii 90 秒长测 `avg_fps=59.8`，偶发 70~141 ms 停顿（非周期），
+>   `fast_disc_speed` 反而更差（996 ms/10 次 vs 338 ms/4 次），保持默认关闭；
+>   **N64 GLideN64 三次尝试均失败**（第 43~44 帧堆损坏 0xC0000374 / ThreadedRenderer 第 2 帧阻塞 /
+>   load 内联建上下文死锁），继续用软件渲染。
+>   详见 [3.9-N64-GC-Wii.md](handover/3.9-N64-GC-Wii.md)。
+> - **PS2 / Xbox（初代）接入**（2026-11-29 第七十五轮）：
+>   **PS2 ✅ 真实游戏跑通**——PCSX2（ParaLLEl PS2，备用 Play!）+ 4 MB BIOS（scph39001/50003/10000）；
+>   用户提供的《恶魔城 无罪者的叹息》日版 `.mdx` 经内置转换器转 CUE/BIN（数据轨 1,483,184 扇区 MODE1/2048，
+>   bin 3,037,560,832 B），真实主窗口 40 秒 **avg_fps 59.8 / maxGap 17.2 ms / 长帧 0**，过 BIOS 到开场旁白；
+>   倒带关闭（状态 46.5 MB）。
+>   **Xbox ✅ 真实游戏跑通（2026-11-29 第八十轮）**——用户给了 1.03 GB 带 dashboard 的 HDD 和
+>   《Dead or Alive 3》体验版 redump ISO（7,825,162,240 B，XDVDFS 魔数在 `0x18310000`）。
+>   前端对 >4 GB 的 `.iso` 加了最多 512 MB 的深层扫描（约 1.5 s）；
+>   xemu 用 `offset=405798912` 挂载后正常启动，真实主窗口 40 秒
+>   **avg_fps 59.9 / maxGap 41.8 ms / 长帧 1，PASS**，截图 `screenshots\xbox-soak\t040.png`。
+>   之前“纯深蓝”是因为没有可启动内容，不是 HDD/BIOS/渲染问题。
+>   **DC 真实游戏已启动，记忆卡已接入，性能已修（2026-11-29 第八十一/八十六轮）**：
+>   卡文件 `saves\SEGA_DREAMCAST\memorycard1.vmu`（128 KB）↔ `cores\SEGA_DREAMCAST\bios\dc\vmu_save_A1.bin`
+>   自动同步；**设置 → DC 页新增“记忆卡（A1 扩展槽）”**：下拉选卡/浏览插入/新建空卡/打开管理器
+>   （截图 `screenshots\dc-settings.png`），核心下发 `reicast_device_port1_slot1=VMU`；
+>   记忆卡管理器支持 `*.vmu`（按根块 0x55 与 PS1 的 `MC` 区分），块/文件信息用 `tools\dcvmu-tool.exe`，
+>   新建空卡用 `tools\vmu-blank.bin`（实测删掉 system 卡后能自动复制过去）。
+>   **真 BIOS 已验证（第八十二轮）**：用户 `FlyCast\data` 的 `dc_boot.bin`（MD5 `E10C53C2F8B90BAB96EAD2D368858623`）
+>   和 `dc_flash.bin`（MD5 `0A93F7940C455905BEA6E392DFDE92A4`）都能用；Flycast 只认 `bios\dc\` 子目录，
+>   前端现在自动镜像（实测删掉子目录后可补回），真实主窗口能看到 DC 红螺旋开机 logo
+>   （`screenshots\dc-mirror\t010.png`）。
+>   `dc_flash_wb.bin` 可选、`dc_nvmem.bin` 核心自生成、`fsca-table.bin` 是 NAOMI 用的。
+>   **VMU 仍未被游戏识别**：即使 A1 放了格式化好的卡，游戏仍提示“需要 11 格空卡”，
+>   且核心不会自动创建 `vmu_save_A1.bin` —— 下一步对照 Flycast 自己的 VMU 生成方式。
+> - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 30 秒
+>   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4 / maxGap 34.5ms，音频 1.04 倍实时、稳态欠载 0/丢样 0**：
+>   ① **倒带快照**：Flycast 状态 36 MB，serialize 19ms + Deflate 157ms，原来每 12 帧（≈0.36s）在渲染线程同步做，
+>   每 0.36s 卡 180ms → 33fps 且整机变慢（实测游戏只跑到 0.73 倍实时）。现在 DC 与 PS/SS/NDS/3DS/PSP 一样
+>   **压缩交给后台线程**，快照 1/s，并用两块 36MB 缓冲区轮换（`SerializeInto`）避免每秒 36MB 的 LOH GC；
+>   ② **30fps 游戏排帧**：RE:CV 过 BIOS 后核心把 `timing.fps` 报成 29.97（`reicast_detect_vsync_swap_interval=enabled`），
+>   旧版 RunLoop 只在启动读一次 fps，仍按 60Hz 调用 → 游戏/音频 2 倍速、每 240ms 丢音频。
+>   现在 RunLoop 每帧核对 `timing.fps` 并重排帧。附带修掉两个真 bug：`ApplyRewindFor` 用 `TryGetValue(id, out on)`
+>   把“没存过设置”的机种倒带静默关掉；`_rewindEnabled` 之前根本没被 `AddSnapshotLocked` 读取。
+>   倒带回归 `tools\bin\DcRewindTest.exe` PASS（10 张快照、回退 59 帧、步进、取消、恢复 30fps），
+>   倒带/即时存档的状态操作改走渲染线程（Flycast 的 unserialize 会碰 GL，UI 线程直接调会崩）。
+>   详见 [3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md §3.5](handover/3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md)，
+>   证据 `notes\dc-accept.txt`、`notes\perf.log`、`screenshots\dc-accept\`。
+> - **资产审计（第八十三轮，PASS）**：用户定规矩“所有用过的核心/BIOS 必须物理放在项目内，不许外链”，
+>   新增 `tools\AuditAssets.ps1`：主核心缺失 0、备用/别名缺失 0、必需 BIOS 缺失 0、指向项目外的链接 0、
+>   源码外部绝对路径 0；8 个 `tools\bin\*` 链接都指向项目自身；Xbox BIOS 增加根目录↔`xemu\` 双向镜像。
+>   **本轮补装**：`citra`/`nestopia`/`yabause`/`kronos`/`openmsx`/`fbalpha2012_neogeo` 六个候选核心，
+>   以及 GBA `gba_bios.bin`、NDS `bios7/bios9/firmware`（从本机副本复制进项目）；
+>   `beetle_pce`/`saturn` 上游不存在已从候选表删除；GB/FDS 可选 BIOS 与 X68000 待补 BIOS 都放了 README。
+>   详见 [资产审计.md](handover/资产审计.md)。
+> - **X68000 CD 核心改造：技术准备完成（第八十四轮）**：用 w64devkit（GCC 16.2）已成功基线编译
+>   px68k 源码（`px68k_libretro.dll` 4,639,947 B，CoreInfoProbe 认 `PX68K 0.15+`）；
+>   确认 `libretro.c` 的 `CDROM_Init()` 被 `#if 0` 关掉、仓库无 cdrom.c，
+>   且 `x68k/scsi.c` 注明“SCSI 启动不支持”；已拿到 WinX68k 的 `win32/cdrom.c`（SCSI IOCS 命令层）作为移植参考。
+>   路线 A：SCSI IOCS + 虚拟 CD 设备（cue/bin 后端）；路线 B：内置 0xE96000 CD 控制器。
+>   等 `cgrom.dat`/SCSI ROM/软盘版游戏后开工。详见
+>   [3.13-X68000-CD核心改造-技术准备.md](handover/3.13-X68000-CD核心改造-技术准备.md)。
+>   性能：主窗口 28.8~29.9fps（长帧 16~26/10s），核心级同一 cue 368fps；
+>   `RETROTOOL_LOOP_DIAG=1` 显示主窗口 `retro_run` 15~35ms/帧，关掉回读/音频/绘制/输入/选项/线程均无改善，
+>   去掉排帧（`RETROTOOL_NO_PACE=1`）能到 48~51fps。下一步做同进程最小复现对比。
+>   **X68000 ✅ 真实游戏跑通（2026-11-29 第八十五轮）**：用户补齐 `Iplrom.dat`（MD5 `7fd4caab…`）、
+>   `Iplrom30.dat`（可选）、`Cgrom.dat`（768 KB，`cb0a5cfc…`），全部校验通过，放进
+>   `cores\SHARP_X68000\bios\` 与 `bios\keropi\`（PX68K 只认 `keropi\`，前端已自动镜像）。
+>   《悪魔城ドラキュラ》（1993 Konami）两张 `.dim` + m3u 已解压到 `TestRoms\X68000\AkumajouDracula\`；
+>   修了检测 bug（`.dim` 之前不认、m3u 会被判成 SS）：现在 `platform=X68000 tab=x68000`。
+>   核心级启动到“音楽設定モード”并可用 RetroPad 输入进入游戏（`_scratch\x68k-dracula2.png`）；
+>   真实主窗口 15 秒 **avg_fps 52.0 / maxGap 59.7 ms / PASS**（`screenshots\x68k-dracula2\t015.png`）。
+>   **CD 版仍不支持**：px68k 只支持 FDD/HDD 镜像，`.cue` 不挂载；CD 改造计划见
+>   [3.13-X68000-CD核心改造-技术准备.md](handover/3.13-X68000-CD核心改造-技术准备.md)。
+>   **Human68k 启动盘已验证**：`Human 68k v3.02 with WINDVR.dim` 能启动到 `A>` 提示
+>   （截图 `_scratch\human68k.png`），说明 BIOS+软盘+OS 链路通；**SCSIINROM.DAT/SCSIEXROM.DAT 是
+>   X68000 内置/外置 SCSI 接口的固件**（SCSI BIOS/IOCS），CD 版游戏要从 SCSI CD 启动就需要它们，
+>   用户还没找到——不急着要，先用软盘游戏验证。
+> - **其余机种接入**（2026-11-29 第七十六轮）：
+>   **MSX ✅ 真实游戏**（fMSX，《合金装备 2 汉化》`avg_fps 60.0 / maxGap 17.1ms / 0 长帧`）；
+>   **NEOGEO ✅ 真实游戏**（FBNeo，NeoGeo CD《新说 侍魂 武士道列传》中文版 `avg_fps 59.5 / maxGap 33ms`；
+>   FBNeo 需要 cue 以 `neocd_` 开头，前端自动生成轻量副本）；
+>   **GG / SMS（Mark III）✅ 接线**（共用 Genesis Plus GX，本机无 ROM 未跑游戏）；
+>   **NGPC ✅ 接线**（Beetle NeoPop，无 ROM 未跑）；**X68000 🚧 接线**（PX68K，缺 `iplrom.dat/cgrom.dat`，
+>   已做缺文件提示）；
+>   **Wii U / PS3 / Xbox 360 / PSV 🚧 第一版接线**：Cemu / RPCS3 / Xenia-edge / Vita3K 核心都已装，
+>   识别/按键/设置页/渲染线程 init 已通，Cemu（GL 4.5，1280×720）、Xenia（GL 3.3，1280×720）、
+>   Vita3K（960×544）能建上下文；**没有游戏和固件**，未进游戏。设置页现在 27 个选项卡。
+>   **DC（Dreamcast）🚧 接线**：Flycast 核心（22,790,144 B）+ `.gdi/.cdi` 识别 + 无 BIOS 自动 HLE；
+>   本机无 DC 游戏/BIOS，假 gdi 实测优雅失败（`Cannot open track` / loaded=False）。
+>   详见 [3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md](handover/3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md) 与
+>   [3.12-WiiU-PS3-X360-PSV.md](handover/3.12-WiiU-PS3-X360-PSV.md)。
+> - **DC 接入**（2026-11-29 第七十七轮）：Flycast 核心安装、`RetroPlatform.Dreamcast`、
+>   `.gdi/.cdi/.lst/.dat` + IP.BIN `SEGA SEGAKATANA` + SH4 ELF 识别、`SEGA_DREAMCAST` 存储、
+>   按键（A/B/X/Y + L/R 扳机 + 摇杆 + 2P）、无 BIOS 自动 `reicast_hle_bios=enabled`。
+>   本机没有 DC 游戏/BIOS：假 `.gdi` 实测 `Cannot open track` + `loaded=False`（优雅失败，不崩）。
 > - **PS1 2048 数据镜像修复**（第四十二轮）：`.iso` / MODE1/2048 cue 被 PS1 防拷校验拒绝（BIOS 进 CD PLAYER）；
 >   载入时自动展开成 2352 Mode2 缓存 `saves\Cache\PS1\…`，Beetle PSX 不认合成 2352 时本次自动用 PCSX-ReARMed；
 >   Beetle PSX 按 SYSTEM.CNF 产品号选区域 BIOS；PCSX 记忆卡选项值修正为 `libretro`。

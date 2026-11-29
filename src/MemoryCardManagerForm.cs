@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -100,6 +100,7 @@ namespace RetroTool
                 AddCards(StorageLayout.PlatformSaveRoot(RetroPlatform.SS), "memorycard*.sav", "*.bcr");
                 AddCards(StorageLayout.PlatformSaveRoot(RetroPlatform.PceCd), "memorycard*.sav");
                 AddCards(Path.Combine(StorageLayout.SavesRoot, "SONY_PLAYSTATION_2"), "memorycard*.mcd");
+                AddCards(StorageLayout.PlatformSaveRoot(RetroPlatform.Dreamcast), "*.vmu");
             }
             catch { }
         }
@@ -120,7 +121,7 @@ namespace RetroTool
             using (OpenFileDialog dlg = new OpenFileDialog())
             {
                 dlg.Title = "选择记忆卡";
-                dlg.Filter = "记忆卡|*.mcd;*.mcr;*.sav|所有文件|*.*";
+                dlg.Filter = "记忆卡|*.mcd;*.mcr;*.sav;*.vmu|所有文件|*.*";
                 if (dlg.ShowDialog(this) == DialogResult.OK) LoadCard(dlg.FileName);
             }
         }
@@ -160,7 +161,30 @@ namespace RetroTool
                 _cards.Text = _path;
                 return;
             }
-            string type = DetectType(_data.Length);
+            string type = DetectType(_data);
+            if (type == "DC VMU")
+            {
+                /* Dreamcast VMU：根块 0x1FE00 以 0x55 开头；文件/块信息交给随附的 dcvmu-tool。 */
+                string info = DcVmuTool.Info(_path);
+                foreach (string line in info.Replace("\r", "").Split('\n'))
+                {
+                    string s = line.Trim();
+                    if (s.Length > 0 && !s.StartsWith("DCVMU-TOOL") && !s.StartsWith("Dreamcast VMU Information"))
+                    {
+                        _saves.Items.Add(s);
+                    }
+                }
+                string free = "?";
+                foreach (string line in info.Replace("\r", "").Split('\n'))
+                {
+                    if (line.Contains("Blocks")) free = line.Trim();
+                }
+                _info.Text = "Dreamcast VMU（128 KB）—— " + free + "\r\n整卡备份/恢复可用；游戏内存档后点“刷新”查看文件列表。";
+                _exportSave.Enabled = false;
+                _importSave.Enabled = false;
+                _cards.Text = _path;
+                return;
+            }
             if (type == "PS1")
             {
                 _list = Ps1Card.ListSaves(_data);
@@ -177,9 +201,16 @@ namespace RetroTool
             _cards.Text = _path;
         }
 
-        private static string DetectType(int size)
+        private static string DetectType(byte[] data)
         {
-            if (size == Ps1Card.CardSize) return "PS1";
+            int size = data.Length;
+            if (size == DcVmuTool.CardSize)
+            {
+                /* PS1 卡头是 "MC"；VMU 的根块（0x1FE00）以 0x55 开头。 */
+                bool ps1 = data.Length >= 2 && data[0] == (byte)'M' && data[1] == (byte)'C';
+                if (!ps1 && data[0x1FE00] == 0x55) return "DC VMU";
+                if (ps1) return "PS1";
+            }
             if (size == 32 * 1024) return "SEGA SATURN（后备内存）";
             if (size == 2 * 1024) return "NEC PC ENGINE CD（备份内存）";
             if (size == 8 * 1024 * 1024) return "PS2（8 MB）";
@@ -304,7 +335,19 @@ namespace RetroTool
             if (_data == null) return;
             if (MessageBox.Show(this, "新建空卡会清空当前卡内容（先自动备份），继续？", "新建空卡",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            WriteCard(new byte[_data.Length]);
+            if (_data.Length == DcVmuTool.CardSize)
+            {
+                try
+                {
+                    if (File.Exists(_path)) File.Copy(_path, _path + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                }
+                catch { }
+                if (!DcVmuTool.CreateBlank(_path)) WriteCard(new byte[_data.Length]);
+            }
+            else
+            {
+                WriteCard(new byte[_data.Length]);
+            }
             LoadCard(_path);
         }
 

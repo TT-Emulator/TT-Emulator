@@ -128,11 +128,19 @@ namespace RetroTool
                             string keyName;
                             if (KeyAt.TryGetValue(_tick, out keyName))
                             {
+                                if (string.Equals(keyName, "f9", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    Call("NextFdsDisk");
+                                    Log.AppendLine("t=" + _tick + " key=f9 (换盘)");
+                                }
+                                else
+                                {
                                 Keys key;
                                 if (KeyMap.TryGetValue(keyName, out key))
                                 {
                                     Tap(key);
                                     Log.AppendLine("t=" + _tick + " key=" + keyName);
+                                }
                                 }
                             }
 
@@ -176,8 +184,12 @@ namespace RetroTool
                                 t.Stop();
                                 double avgF = _sumFps / Math.Max(1, _samples);
                                 double avgP = _sumPaint / Math.Max(1, _samples);
-                                bool ok = _samples > 0 && _core.HasGame && avgF >= 50.0;
+                                /* 目标帧率取核心最后上报的 timing.fps：DC 的 30fps 游戏会被 Flycast
+                                   报成 29.97（前端据此按 30Hz 排帧），不能拿 50 当硬门槛。 */
+                                double targetF = _core.AvInfo.timing.fps > 1.0 ? _core.AvInfo.timing.fps : 60.0;
+                                bool ok = _samples > 0 && _core.HasGame && avgF >= Math.Min(50.0, targetF * 0.9);
                                 Log.AppendLine("avg_fps=" + avgF.ToString("0.0") + " avg_paint=" + avgP.ToString("0.0") +
+                                    " target_fps=" + targetF.ToString("0.0") +
                                     " maxGapOverall=" + _maxGap.ToString("0.0") + " longRunsTotal=" + _longRuns);
                                 Log.AppendLine("RESULT: " + (ok ? "PASS" : "FAIL"));
                                 File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "psp-soak-report.txt"),

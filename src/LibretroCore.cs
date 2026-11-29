@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -360,6 +360,22 @@ namespace RetroTool
         public IReadOnlyList<CoreOptionDef> CoreOptions { get { return _coreOptionDefs; } }
         private readonly bool[] _buttons = new bool[16];
         private readonly bool[] _buttons2 = new bool[16];
+        /* N64 最多 4 个手柄口、NGC 也是 4 口：port0~3 都保留一套按钮/摇杆。 */
+        private readonly bool[] _buttons3 = new bool[16];
+        private readonly bool[] _buttons4 = new bool[16];
+        private const int MaxPorts = 4;
+
+        private bool[] PadFor(uint port)
+        {
+            switch (port)
+            {
+                case 0: return _buttons;
+                case 1: return _buttons2;
+                case 2: return _buttons3;
+                case 3: return _buttons4;
+                default: return null;
+            }
+        }
         private readonly int[] _inputHits = new int[16];
 
         /// <summary>核心输入回调里看到该按钮为按下的累计次数（诊断用）。</summary>
@@ -397,6 +413,13 @@ namespace RetroTool
         public volatile bool MuteAudio;
         /// <summary>PS1 核心只走软件渲染；拒绝 SET_HW_RENDER，避免 SwanStation 建 GL 后黑屏。</summary>
         public bool AllowHwRender = true;
+        /// <summary>诊断用：硬件渲染核心不回读 FBO（排查“卡在 glReadPixels”时设 true）。</summary>
+        public bool SkipHwReadback;
+        /// <summary>
+        /// 在 SET_HW_RENDER 当次就把 GL 上下文建好并调用 context_reset（RetroArch 的行为）。
+        /// GLideN64 / glsm 在 load 阶段就要用 GL；只在“核心在渲染线程上 load”时开。
+        /// </summary>
+        public bool CreateHwContextInline;
 
         private Bitmap _frame;
         private byte[] _tmp;
@@ -414,6 +437,12 @@ namespace RetroTool
 
         /// <summary>核心是否要求硬件渲染（Citra/Azahar/Panda3DS 都是 true）。</summary>
         public bool HwRenderRequested { get { return _hwRequested; } }
+
+        /// <summary>
+        /// 核心是否只接受路径（need_fullpath）：N64/GC/Wii 这类大内容核心为 true，
+        /// 前端不必（也不应该）把整个镜像读进内存。Init 之后才有值。
+        /// </summary>
+        public bool NeedFullPath { get { return _systemInfo.need_fullpath; } }
 
         /// <summary>GL 上下文信息（诊断用）。</summary>
         public string GlInfo
@@ -1030,6 +1059,31 @@ namespace RetroTool
         {
             _memoryRegions.Clear();
 
+            if (_systemInfo.need_fullpath)
+            {
+                /* N64/GC/Wii 這类核心只吃路径（need_fullpath）：不要把整张镜像读进内存
+                   （GC/Wii ISO 1.4 GB）。RomHash 用“头 1 MB + 尾 1 MB + 文件长度”采样，
+                   足够区分不同镜像，也用于即时存档的 ROM 校验。 */
+                FileInfo fi = new FileInfo(romPath);
+                RomSize = fi.Exists ? fi.Length : 0;
+                /* ≤1 GB 仍用整份 SHA-256（SS/PS 的旧 .rhs 就是整份哈希，不能变）；
+                   GC（1.36 GB）/Wii（4.7 GB）用取样哈希，避免每次载入多花几秒。 */
+                RomHash = (fi.Exists && fi.Length <= 1024L * 1024L * 1024L)
+                    ? StateSlotFile.HashFile(romPath)
+                    : HashFileSampled(romPath, RomSize);
+                _gamePathPtr = StringToHGlobalUtf8(romPath);
+                _gameDataPtr = IntPtr.Zero;
+
+                RetroGameInfo bigInfo = new RetroGameInfo();
+                bigInfo.path = _gamePathPtr;
+                bigInfo.data = IntPtr.Zero;
+                bigInfo.size = UIntPtr.Zero;
+                bigInfo.meta = IntPtr.Zero;
+
+                if (!_loadGame(ref bigInfo)) return false;
+                return AfterLoad();
+            }
+
             byte[] rom = File.ReadAllBytes(romPath);
             RomSize = rom.Length;
             RomHash = StateSlotFile.HashBytes(rom);
@@ -1118,7 +1172,11 @@ namespace RetroTool
 
                     _audio = new AudioPlayer();
                     _audio.GapHeuristics = _audioGapHeuristics;
-                    if (!_audio.Open((int)_av.timing.sample_rate, AudioDeviceId))
+                    if (Environment.GetEnvironmentVariable("RETROTOOL_NO_AUDIO_OPEN") == "1")
+                    {
+                        _audio = null;
+                    }
+                    else if (!_audio.Open((int)_av.timing.sample_rate, AudioDeviceId))
                     {
                         _audio = null;
                     }
@@ -1333,6 +1391,32 @@ namespace RetroTool
             }
         }
 
+        /// <summary>
+        /// 序列化进“可复用缓冲区”。DC（Flycast）状态 36 MB，每秒 new 一次会在 LOH 上制造
+        /// 36 MB/s 垃圾，实测每几秒一次 100~150 ms 的 GC 停顿；复用后就只剩序列化本身的 ~19 ms。
+        /// 调用方负责保证 buffer 不与后台压缩线程共享（前端用两份轮换）。
+        /// </summary>
+        public byte[] SerializeInto(byte[] buffer)
+        {
+            if (!_loaded) return null;
+            UIntPtr size = _serializeSize();
+            long n = (long)size.ToUInt64();
+            if (n <= 0) return null;
+            if (buffer == null || buffer.Length != n) buffer = new byte[n];
+
+            IntPtr buf = Marshal.AllocHGlobal((int)n);
+            try
+            {
+                if (!_serialize(buf, size)) return null;
+                Marshal.Copy(buf, buffer, 0, (int)n);
+                return buffer;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+
         /// <summary>核心 serialize 一份状态需要多少字节（melonDS 约 6.5 MB）。0 = 核心没报。</summary>
         public long SerializeSize
         {
@@ -1340,6 +1424,38 @@ namespace RetroTool
             {
                 if (_serializeSize == null) return 0;
                 return (long)_serializeSize().ToUInt64();
+            }
+        }
+
+        /// <summary>
+        /// need_fullpath 的大镜像取样哈希：头 1 MB + 尾 1 MB + 长度（SHA-256）。
+        /// GC/Wii 的 ISO 有 1.4 GB，整份哈希每次载入要多花 1~2 秒，取样足够做“同 ROM”判断。
+        /// </summary>
+        private static string HashFileSampled(string path, long size)
+        {
+            try
+            {
+                const int chunk = 1024 * 1024;
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    List<byte> buf = new List<byte>(chunk * 2 + 8);
+                    byte[] tmp = new byte[chunk];
+                    int n = fs.Read(tmp, 0, tmp.Length);
+                    for (int i = 0; i < n; i++) buf.Add(tmp[i]);
+                    if (size > chunk * 2)
+                    {
+                        fs.Seek(-chunk, SeekOrigin.End);
+                        n = fs.Read(tmp, 0, tmp.Length);
+                        for (int i = 0; i < n; i++) buf.Add(tmp[i]);
+                    }
+                    byte[] len = BitConverter.GetBytes(size);
+                    for (int i = 0; i < len.Length; i++) buf.Add(len[i]);
+                    return StateSlotFile.HashBytes(buf.ToArray());
+                }
+            }
+            catch
+            {
+                return "";
             }
         }
 
@@ -1413,14 +1529,23 @@ namespace RetroTool
             SetButton(0, id, down);
         }
 
-        /// <summary>port 0 = 1P，port 1 = 2P。</summary>
+        /// <summary>port 0 = 1P，port 1 = 2P，port 2/3 = 3P/4P（N64/NGC 四口）。</summary>
         public void SetButton(int port, int id, bool down)
         {
-            bool[] target = port == 1 ? _buttons2 : (port == 0 ? _buttons : null);
+            bool[] target = (port >= 0 && port < MaxPorts) ? PadFor((uint)port) : null;
             if (target != null && id >= 0 && id < target.Length)
             {
                 target[id] = down;
             }
+        }
+
+        /// <summary>松开所有按键（探针/测试工具用；模拟“手完全离开手柄”）。</summary>
+        public void ClearButtons()
+        {
+            for (int i = 0; i < _buttons.Length; i++) _buttons[i] = false;
+            for (int i = 0; i < _buttons2.Length; i++) _buttons2[i] = false;
+            for (int i = 0; i < _buttons3.Length; i++) _buttons3[i] = false;
+            for (int i = 0; i < _buttons4.Length; i++) _buttons4[i] = false;
         }
 
         public bool GetButton(int id)
@@ -1430,7 +1555,7 @@ namespace RetroTool
 
         public bool GetButton(int port, int id)
         {
-            bool[] source = port == 1 ? _buttons2 : (port == 0 ? _buttons : null);
+            bool[] source = (port >= 0 && port < MaxPorts) ? PadFor((uint)port) : null;
             if (source != null && id >= 0 && id < source.Length)
             {
                 return source[id];
@@ -1746,6 +1871,24 @@ namespace RetroTool
                        retro_load_game 在前端可能是 UI 线程调用，而渲染在另一条线程；
                        上下文建在 A 线程再拿到 B 线程 make current 会 0xC0000005。
                        真正的创建留到第一次 Run（渲染线程）里做，见 EnsureHwRender。 */
+                    /* 某些核心（mupen 的 glsm/GLideN64）在 retro_load_game 里就要调 GL：
+                       如果核心是在渲染线程上 load 的，这里可以安全地把上下文当场建好并 reset
+                       （等价 RetroArch 的行为）。默认关闭，由前端按机种打开。 */
+                    if (CreateHwContextInline)
+                    {
+                        EnsureHwContext();
+                        if (_glHost != null)
+                        {
+                            _glHost.MakeCurrent();
+                            _hwResetPending = false;
+                            if (_hwContextReset != IntPtr.Zero)
+                            {
+                                HwResetFn reset = (HwResetFn)Marshal.GetDelegateForFunctionPointer(
+                                    _hwContextReset, typeof(HwResetFn));
+                                reset();
+                            }
+                        }
+                    }
                     return true;
                 case 15: // GET_VARIABLE
                     return WriteCoreVariable(data);
@@ -1783,6 +1926,18 @@ namespace RetroTool
                     return WriteStringPtr(data, _saveDir);
                 case 32: // SET_SYSTEM_AV_INFO
                     _av = (RetroSystemAvInfo)Marshal.PtrToStructure(data, typeof(RetroSystemAvInfo));
+                    if (Environment.GetEnvironmentVariable("RETROTOOL_AV_LOG") == "1")
+                    {
+                        try
+                        {
+                            string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "av.log");
+                            Directory.CreateDirectory(Path.GetDirectoryName(log));
+                            File.AppendAllText(log, string.Format("{0:HH:mm:ss.fff} rate={1} fps={2:0.###} av={3}x{4}\r\n",
+                                DateTime.Now, _av.timing.sample_rate, _av.timing.fps,
+                                _av.geometry.base_width, _av.geometry.base_height), Encoding.UTF8);
+                        }
+                        catch { }
+                    }
                     return true;
 
                 case 33: // SET_PROC_ADDRESS_CALLBACK
@@ -1824,6 +1979,11 @@ namespace RetroTool
                     return true;
                 case 57: // GET_DISK_CONTROL_INTERFACE_VERSION
                     if (data != IntPtr.Zero) Marshal.WriteInt32(data, 1);
+                    return true;
+                case 58: // SET_DISK_CONTROL_EXT_INTERFACE（Dolphin/GC-Wii 多盘 m3u 用这个）
+                    if (data == IntPtr.Zero) return false;
+                    /* 扩展结构的前 7 个函数指针与基础结构完全一致，按基础结构读即可。 */
+                    BindDiskControl(Marshal.PtrToStructure<DiskControlCallback>(data));
                     return true;
                 case 67: // SET_CORE_OPTIONS_V2
                     ParseCoreOptionsV2(data);
@@ -1886,6 +2046,18 @@ namespace RetroTool
                     return true;
 
                 default:
+                    if (Environment.GetEnvironmentVariable("RETROTOOL_ENV_TRACE") == "1")
+                    {
+                        try
+                        {
+                            string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "env-trace.log");
+                            Directory.CreateDirectory(Path.GetDirectoryName(log));
+                            File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss.fff") + " cmd=" + cmd + "\r\n", Encoding.UTF8);
+                        }
+                        catch
+                        {
+                        }
+                    }
                     return false;
             }
         }
@@ -2016,7 +2188,31 @@ namespace RetroTool
             string value;
             if (key.Length == 0 || !_coreOptions.TryGetValue(key, out value) || value == null)
             {
+                if (_envLog)
+                {
+                    try
+                    {
+                        string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                        Directory.CreateDirectory(dir);
+                        File.AppendAllText(Path.Combine(dir, "env.log"),
+                            DateTime.Now.ToString("HH:mm:ss.fff") + " VAR " + key + " -> (default)\r\n",
+                            Encoding.UTF8);
+                    }
+                    catch { }
+                }
                 return false;
+            }
+            if (_envLog)
+            {
+                try
+                {
+                    string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                    Directory.CreateDirectory(dir);
+                    File.AppendAllText(Path.Combine(dir, "env.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " VAR " + key + " -> " + value + "\r\n",
+                        Encoding.UTF8);
+                }
+                catch { }
             }
             /* libretro 核心选项按 UTF-8 传（核心用 strcmp 比较，例如 GB 调色板名里的 ↑↓←→）。
                StringToHGlobalAnsi 会按系统 ANSI 码页（本机 936/GBK）编码，对不上核心里的
@@ -2166,6 +2362,12 @@ namespace RetroTool
         /// <summary>硬件渲染帧：核心画进我们的 FBO（data 就是 FBO id），这里读回来转成 Bitmap。</summary>
         private void OnVideoHw(IntPtr fbo, uint width, uint height)
         {
+            /* 诊断开关：跳过 glReadPixels。用来区分“核心自己卡住”和“前端回读 FBO 卡住”。 */
+            if (SkipHwReadback)
+            {
+                FrameReady = true;
+                return;
+            }
             int w = (int)width;
             int h = (int)height;
             if (w <= 0 || h <= 0 || _glHost == null) return;
@@ -2176,13 +2378,34 @@ namespace RetroTool
             IntPtr buf = Marshal.AllocHGlobal(need);
             try
             {
-                _glHost.BindFramebuffer(fbo);
-                _glHost.ReadPixels(w, h, buf);
+                /* libretro 约定：video_cb 的 data == RETRO_HW_FRAME_BUFFER_VALID（(void*)-1）表示
+                   “用前端当前 FBO”；0 也按前端 FBO 处理。xemu / RPCS3 / Cemu / Xenia 都会传 -1，
+                   以前直接把 -1 绑成 GL framebuffer → 读回来全是 0（黑/纯色）。 */
+                IntPtr target = (fbo == new IntPtr(-1) || fbo == IntPtr.Zero) ? IntPtr.Zero : fbo;
+                int readFbo = Environment.GetEnvironmentVariable("RETROTOOL_HW_DEFAULT_FBO") == "1"
+                    ? 0 : (target == IntPtr.Zero ? -1 : (int)target.ToInt64());
+                _glHost.ReadPixelsFrom(readFbo, w, h, buf);
                 Marshal.Copy(buf, _hwPixels, 0, need);
             }
             finally
             {
                 Marshal.FreeHGlobal(buf);
+            }
+            if (Environment.GetEnvironmentVariable("RETROTOOL_HW_TRACE") == "1")
+            {
+                try
+                {
+                    uint sum = 0;
+                    for (int i = 0; i < need; i += 4096) sum = sum * 31 + _hwPixels[i];
+                    string line = DateTime.Now.ToString("HH:mm:ss.fff") + " fbo=" + fbo.ToInt64() +
+                        " w=" + w + " h=" + h + " sum=" + sum + "\r\n";
+                    string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "hw-trace.log");
+                    Directory.CreateDirectory(Path.GetDirectoryName(log));
+                    File.AppendAllText(log, line, Encoding.UTF8);
+                }
+                catch
+                {
+                }
             }
 
             lock (FrameLock)
@@ -2286,6 +2509,23 @@ namespace RetroTool
                 }
                 TapAudioBatch(data, n);
                 DumpAudioBatch(data, n);
+                if (Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_BATCH_LOG") == "1")
+                {
+                    try
+                    {
+                        _audioBatchTotal += n;
+                        _audioBatchCount++;
+                        if (_audioBatchCount <= 4000)
+                        {
+                            string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "audio-batch.log");
+                            Directory.CreateDirectory(Path.GetDirectoryName(log));
+                            File.AppendAllText(log, string.Format("{0:HH:mm:ss.fff} n={1} total={2} rate={3}\r\n",
+                                DateTime.Now, n, _audioBatchTotal,
+                                _audio == null ? 0 : _audio.OutputRate), Encoding.UTF8);
+                        }
+                    }
+                    catch { }
+                }
                 _audio.Write(data, n);
             }
             return frames;
@@ -2297,6 +2537,8 @@ namespace RetroTool
         /// </summary>
         private System.IO.FileStream _audioDump;
         private long _audioDumpBytes;
+        private long _audioBatchTotal;
+        private long _audioBatchCount;
 
         /// <summary>RETROTOOL_AUDIO_DUMP=&lt;path&gt;：把核心音频原样落到 16bit 立体声裸 PCM（诊断用）。</summary>
         private void DumpAudioBatch(IntPtr data, int frames)
@@ -2413,8 +2655,9 @@ namespace RetroTool
 
         private short OnInputState(uint port, uint device, uint index, uint id)
         {
-            if (port > 1) return 0;
-            bool[] pad = port == 1 ? _buttons2 : _buttons;
+            if (port >= MaxPorts) return 0;
+            bool[] pad = PadFor(port);
+            if (pad == null) return 0;
             if (device == DEVICE_JOYPAD && id < pad.Length && pad[id])
             {
                 if (port == 0) System.Threading.Interlocked.Increment(ref _inputHits[id]);
@@ -2422,11 +2665,9 @@ namespace RetroTool
             }
             if (device == DEVICE_ANALOG)
             {
-                /* index 0 = 左摇杆，index 1 = 右摇杆；PS1 双摇杆/2P 都走这里。 */
-                short ax = port == 1 ? _analogX2 : _analogX;
-                short ay = port == 1 ? _analogY2 : _analogY;
-                short rx = port == 1 ? _analogRX2 : _analogRX;
-                short ry = port == 1 ? _analogRY2 : _analogRY;
+                /* index 0 = 左摇杆，index 1 = 右摇杆；PS1 双摇杆 / N64 / NGC 都走这里。 */
+                short ax, ay, rx, ry;
+                GetAnalog(port, out ax, out ay, out rx, out ry);
                 if (ax == 0 && ay == 0)
                 {
                     if (pad[6]) ax = -32767;   // LEFT
@@ -2446,11 +2687,11 @@ namespace RetroTool
                 }
                 return 0;
             }
-            if (port != 0) return 0;
-            /* 触摸（NDS/DS 核心）：libretro 指针坐标是 -32767..32767，
-               id 0/1 = X/Y，2 = 按下。melonDS 会把指针映射到下屏。 */
-            if (device == DEVICE_POINTER)
+            /* 触摸（NDS/DS 核心）与 Wii 红外指针（Dolphin 的 ir_mode=2 走 pointer）：
+               libretro 指针坐标是 -32767..32767，id 0/1 = X/Y，2 = 按下。 */
+            if (device == DEVICE_POINTER && port == 0)
             {
+                System.Threading.Interlocked.Increment(ref _pointerQueries);
                 if (id == 0) return _pointerX;
                 if (id == 1) return _pointerY;
                 if (id == 2) return _pointerDown ? (short)1 : (short)0;
@@ -2461,6 +2702,7 @@ namespace RetroTool
         private short _pointerX;
         private short _pointerY;
         private bool _pointerDown;
+        private int _pointerQueries;
 
         /* ---------------- 模拟摇杆（3DS 摇杆 / C 摇杆） ---------------- */
 
@@ -2472,6 +2714,8 @@ namespace RetroTool
         private short _analogY2;
         private short _analogRX2;
         private short _analogRY2;
+        private short _analogX3, _analogY3, _analogRX3, _analogRY3;
+        private short _analogX4, _analogY4, _analogRX4, _analogRY4;
 
         public void SetAnalog(int x, int y, int rx, int ry)
         {
@@ -2480,19 +2724,24 @@ namespace RetroTool
 
         public void SetAnalog(int port, int x, int y, int rx, int ry)
         {
-            if (port == 1)
+            short sx = ClampShort(x), sy = ClampShort(y), srx = ClampShort(rx), sry = ClampShort(ry);
+            switch (port)
             {
-                _analogX2 = ClampShort(x);
-                _analogY2 = ClampShort(y);
-                _analogRX2 = ClampShort(rx);
-                _analogRY2 = ClampShort(ry);
+                case 0: _analogX = sx; _analogY = sy; _analogRX = srx; _analogRY = sry; break;
+                case 1: _analogX2 = sx; _analogY2 = sy; _analogRX2 = srx; _analogRY2 = sry; break;
+                case 2: _analogX3 = sx; _analogY3 = sy; _analogRX3 = srx; _analogRY3 = sry; break;
+                case 3: _analogX4 = sx; _analogY4 = sy; _analogRX4 = srx; _analogRY4 = sry; break;
             }
-            else
+        }
+
+        private void GetAnalog(uint port, out short x, out short y, out short rx, out short ry)
+        {
+            switch (port)
             {
-                _analogX = ClampShort(x);
-                _analogY = ClampShort(y);
-                _analogRX = ClampShort(rx);
-                _analogRY = ClampShort(ry);
+                case 1: x = _analogX2; y = _analogY2; rx = _analogRX2; ry = _analogRY2; break;
+                case 2: x = _analogX3; y = _analogY3; rx = _analogRX3; ry = _analogRY3; break;
+                case 3: x = _analogX4; y = _analogY4; rx = _analogRX4; ry = _analogRY4; break;
+                default: x = _analogX; y = _analogY; rx = _analogRX; ry = _analogRY; break;
             }
         }
 
@@ -2877,6 +3126,12 @@ namespace RetroTool
         }
 
         /// <summary>设置指针（触摸）状态；x/y 范围 -32767..32767，超出会被夹住。</summary>
+        /// <summary>核心查询 RETRO_DEVICE_POINTER 的累计次数（诊断 Wii 红外/NDS 触摸是否被核心读取）。</summary>
+        public int PointerQueries
+        {
+            get { return System.Threading.Volatile.Read(ref _pointerQueries); }
+        }
+
         public void SetPointer(int x, int y, bool down)
         {
             if (x < -32767) x = -32767;

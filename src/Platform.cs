@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,6 +20,22 @@ namespace RetroTool
         PceCd,
         PS,
         SS,
+        N64,
+        GameCube,
+        Wii,
+        PS2,
+        Xbox,
+        MSX,
+        X68000,
+        NeoGeo,
+        GameGear,
+        MasterSystem,
+        Dreamcast,
+        NGPC,
+        WiiU,
+        PS3,
+        Xbox360,
+        PSV,
         None
     }
 
@@ -42,6 +58,22 @@ namespace RetroTool
         public const string PceCdName = "PCE CD";
         public const string PsName = "PS";
         public const string SsName = "SS";
+        public const string N64Name = "N64";
+        public const string GcName = "NGC";
+        public const string WiiName = "WII";
+        public const string Ps2Name = "PS2";
+        public const string XboxName = "XBOX";
+        public const string MsxName = "MSX";
+        public const string X68000Name = "X68000";
+        public const string NeoGeoName = "NEOGEO";
+        public const string GgName = "GG";
+        public const string SmsName = "SMS";
+        public const string DcName = "DC";
+        public const string NgpcName = "NGPC";
+        public const string WiiuName = "WIIU";
+        public const string Ps3Name = "PS3";
+        public const string Xbox360Name = "X360";
+        public const string PsvName = "PSV";
 
         public static string Name(RetroPlatform platform)
         {
@@ -59,6 +91,22 @@ namespace RetroTool
                 case RetroPlatform.PceCd: return PceCdName;
                 case RetroPlatform.PS: return PsName;
                 case RetroPlatform.SS: return SsName;
+                case RetroPlatform.N64: return N64Name;
+                case RetroPlatform.GameCube: return GcName;
+                case RetroPlatform.Wii: return WiiName;
+                case RetroPlatform.PS2: return Ps2Name;
+                case RetroPlatform.Xbox: return XboxName;
+                case RetroPlatform.MSX: return MsxName;
+                case RetroPlatform.X68000: return X68000Name;
+                case RetroPlatform.NeoGeo: return NeoGeoName;
+                case RetroPlatform.GameGear: return GgName;
+                case RetroPlatform.MasterSystem: return SmsName;
+                case RetroPlatform.Dreamcast: return DcName;
+                case RetroPlatform.NGPC: return NgpcName;
+                case RetroPlatform.WiiU: return WiiuName;
+                case RetroPlatform.PS3: return Ps3Name;
+                case RetroPlatform.Xbox360: return Xbox360Name;
+                case RetroPlatform.PSV: return PsvName;
                 case RetroPlatform.None: return "默认模式";
                 default: return GbaName;
             }
@@ -86,23 +134,48 @@ namespace RetroTool
             return platform == RetroPlatform.FC || platform == RetroPlatform.SFC ||
                 platform == RetroPlatform.MD || platform == RetroPlatform.Pce ||
                 platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
-                platform == RetroPlatform.SS;
+                platform == RetroPlatform.SS || platform == RetroPlatform.N64 ||
+                platform == RetroPlatform.GameCube || platform == RetroPlatform.PS2 ||
+                platform == RetroPlatform.Xbox || platform == RetroPlatform.MSX ||
+                platform == RetroPlatform.X68000 || platform == RetroPlatform.NeoGeo ||
+                platform == RetroPlatform.MasterSystem || platform == RetroPlatform.Dreamcast;
         }
-        /// <summary>所有机种都支持倒带；快照间隔按机种状态大小调整（见 RewindRate）。</summary>
+        /// <summary>
+        /// 倒带靠核心 serialize 做检查点。NDS 6.5 MB；N64 约 16.8 MB 且 mupen 原始序列化实测
+        /// 约 100 ms/次（渲染线程会卡出 100 ms 长帧 + 音频欠载），GC/Wii 更大——
+        /// 这三个机种先不支持倒带（菜单会提示），即时存档照常可用。
+        /// </summary>
         public static bool SupportsRewind(RetroPlatform platform)
         {
-            return true;
+            return platform != RetroPlatform.N64 && platform != RetroPlatform.GameCube &&
+                platform != RetroPlatform.Wii && platform != RetroPlatform.PS2 &&
+                platform != RetroPlatform.Xbox && platform != RetroPlatform.WiiU &&
+                platform != RetroPlatform.PS3 && platform != RetroPlatform.Xbox360 &&
+                platform != RetroPlatform.PSV;
         }
 
-        /// <summary>每秒保存几张倒带快照：轻量机种 5/s；PS/SS 1/s；NDS 2/s；3DS/PSP 1/s。</summary>
+        /// <summary>
+        /// 每秒保存几张倒带快照：轻量机种 5/s；PS/SS 1/s；NDS 2/s；3DS/PSP/DC 1/s。
+        /// DC（Flycast）一次 serialize 约 19 ms / 36 MB，5/s 会把 60fps 拖到 30fps 且每秒 3 次 180ms 长帧。
+        /// </summary>
         public static int RewindRate(RetroPlatform platform)
         {
             switch (platform)
             {
                 case RetroPlatform.PS:
                 case RetroPlatform.SS:
+                case RetroPlatform.Dreamcast:
                 case RetroPlatform.ThreeDS:
                 case RetroPlatform.PSP:
+                case RetroPlatform.N64:
+                case RetroPlatform.GameCube:
+                case RetroPlatform.Wii:
+                case RetroPlatform.PS2:
+                case RetroPlatform.Xbox:
+                case RetroPlatform.WiiU:
+                case RetroPlatform.PS3:
+                case RetroPlatform.Xbox360:
+                case RetroPlatform.PSV:
                     return 1;
                 case RetroPlatform.NDS:
                     return 2;
@@ -119,8 +192,13 @@ namespace RetroTool
         {
             // 重状态机种按快照间隔走；轻量机种仍逐帧。
             bool heavy = platform == RetroPlatform.PS || platform == RetroPlatform.SS ||
+                platform == RetroPlatform.Dreamcast ||
                 platform == RetroPlatform.NDS || platform == RetroPlatform.ThreeDS ||
-                platform == RetroPlatform.PSP;
+                platform == RetroPlatform.PSP || platform == RetroPlatform.N64 ||
+                platform == RetroPlatform.GameCube || platform == RetroPlatform.Wii ||
+                platform == RetroPlatform.PS2 || platform == RetroPlatform.Xbox ||
+                platform == RetroPlatform.WiiU || platform == RetroPlatform.PS3 ||
+                platform == RetroPlatform.Xbox360 || platform == RetroPlatform.PSV;
             if (!heavy) return 1;
             int rate = Math.Max(1, RewindRate(platform));
             return Math.Max(1, 60 / rate);
@@ -130,7 +208,7 @@ namespace RetroTool
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / SS ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / PS2 / SS / N64 / NGC / Wii / Xbox / MSX / X68000 / NEOGEO / GG / SMS / NGPC / WiiU / PS3 / X360 / PSV ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u;*.n64;*.z64;*.v64;*.ndd;*.gcm;*.rvz;*.wbfs;*.ciso;*.gcz;*.wad;*.dol;*.zso;*.xiso;*.mx1;*.mx2;*.dsk;*.cas;*.rom;*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d;*.zip;*.gg;*.sms;*.ngp;*.ngc;*.ngpc;*.npc;*.wud;*.wux;*.wua;*.rpx;*.pkg;*.xex;*.vpk;*.gdi;*.cdi;*.lst;*.dat|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
@@ -143,6 +221,21 @@ namespace RetroTool
                        "PCE CD / CD-ROM²|*.cue;*.ccd|" +
                        "PlayStation|*.cue;*.ccd;*.img;*.iso|" +
                        "SS（世嘉土星）|*.cue;*.ccd;*.iso;*.mdx;*.m3u|" +
+                       "N64（任天堂 64）|*.n64;*.z64;*.v64;*.ndd|" +
+                       "NGC / Wii 游戏|*.gcm;*.rvz;*.wbfs;*.ciso;*.gcz;*.wad;*.dol|" +
+                       "PS2（PlayStation 2）|*.iso;*.cso;*.zso;*.chd;*.gz;*.elf|" +
+                       "Xbox（初代）|*.iso;*.xiso|" +
+                       "MSX|*.mx1;*.mx2;*.dsk;*.cas;*.rom|" +
+                       "X68000|*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d|" +
+                       "NEOGEO（街机 / NeoGeo CD）|*.zip;*.cue|" +
+                       "GG（Game Gear）|*.gg|" +
+                       "SMS（Master System / Mark III）|*.sms|" +
+                       "DC（Dreamcast）|*.gdi;*.cdi;*.chd;*.cue;*.lst|" +
+                       "NGPC（NeoGeo Pocket Color）|*.ngp;*.ngc|" +
+                       "Wii U|*.wud;*.wux;*.wua;*.rpx|" +
+                       "PS3|*.pkg;*.iso|" +
+                       "Xbox 360|*.xex;*.iso|" +
+                       "PSV（PS Vita）|*.vpk|" +
                        "所有文件|*.*";
             }
         }
@@ -158,7 +251,18 @@ namespace RetroTool
                 || ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc"
                 || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin"
                 || ext == ".pce" || ext == ".sgx" || ext == ".cue" || ext == ".ccd" || ext == ".img"
-                || ext == ".mdx" || ext == ".m3u";
+                || ext == ".mdx" || ext == ".m3u"
+                || ext == ".n64" || ext == ".z64" || ext == ".v64" || ext == ".ndd"
+                || ext == ".gcm" || ext == ".rvz" || ext == ".wbfs" || ext == ".ciso"
+                || ext == ".gcz" || ext == ".wad" || ext == ".dol"
+                || ext == ".zso" || ext == ".xiso"
+                || ext == ".mx1" || ext == ".mx2" || ext == ".dsk" || ext == ".cas" || ext == ".rom"
+                || ext == ".xdf" || ext == ".hdm" || ext == ".hdf" || ext == ".d88" || ext == ".2hd" || ext == ".dup" || ext == ".dim" || ext == ".88d"
+                || ext == ".zip" || ext == ".gg" || ext == ".sms" || ext == ".ngp" || ext == ".ngc"
+                || ext == ".ngpc" || ext == ".npc"
+                || ext == ".wud" || ext == ".wux" || ext == ".wua" || ext == ".rpx"
+                || ext == ".pkg" || ext == ".xex" || ext == ".vpk"
+                || ext == ".gdi" || ext == ".cdi" || ext == ".lst" || ext == ".dat";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -193,11 +297,95 @@ namespace RetroTool
             {
                 return RetroPlatform.Pce;
             }
+            if (ext == ".n64" || ext == ".z64" || ext == ".v64" || ext == ".ndd")
+            {
+                return RetroPlatform.N64;
+            }
+            if (ext == ".gcm" || ext == ".rvz" || ext == ".wbfs" || ext == ".ciso" ||
+                ext == ".gcz" || ext == ".dol")
+            {
+                return RetroPlatform.GameCube;
+            }
+            if (ext == ".wad")
+            {
+                return RetroPlatform.Wii;
+            }
+            if (ext == ".zso" || ext == ".gz")
+            {
+                /* PS2 专用压缩镜像（PCSX2 的 zso/gz）；PSP 用 cso，不用这两种。 */
+                return RetroPlatform.PS2;
+            }
+            if (ext == ".xiso")
+            {
+                return RetroPlatform.Xbox;
+            }
+            if (ext == ".mx1" || ext == ".mx2" || ext == ".dsk" || ext == ".cas" || ext == ".rom")
+            {
+                return RetroPlatform.MSX;
+            }
+            if (ext == ".gdi" || ext == ".cdi" || ext == ".lst" || ext == ".dat")
+            {
+                return RetroPlatform.Dreamcast;
+            }
+            if (ext == ".xdf" || ext == ".hdm" || ext == ".hdf" || ext == ".d88" ||
+                ext == ".dup" || ext == ".2hd" || ext == ".dim" || ext == ".88d")
+            {
+                return RetroPlatform.X68000;
+            }
+            if (ext == ".zip")
+            {
+                /* 街机 ROM 集（FBNeo）：NeoGeo 用 zip（含 neogeo.zip 的 BIOS）。 */
+                return RetroPlatform.NeoGeo;
+            }
+            if (ext == ".gg")
+            {
+                return RetroPlatform.GameGear;
+            }
+            if (ext == ".sms")
+            {
+                return RetroPlatform.MasterSystem;
+            }
+            if (ext == ".ngp" || ext == ".ngc" || ext == ".ngpc" || ext == ".npc")
+            {
+                return RetroPlatform.NGPC;
+            }
+            if (ext == ".wud" || ext == ".wux" || ext == ".wua" || ext == ".rpx")
+            {
+                return RetroPlatform.WiiU;
+            }
+            if (ext == ".pkg")
+            {
+                return RetroPlatform.PS3;
+            }
+            if (ext == ".xex")
+            {
+                return RetroPlatform.Xbox360;
+            }
+            if (ext == ".vpk")
+            {
+                return RetroPlatform.PSV;
+            }
             if (ext == ".cue" || ext == ".ccd" || ext == ".img")
             {
+                if (LooksLikeDreamcast(path))
+                {
+                    return RetroPlatform.Dreamcast;
+                }
                 if (LooksLikeSaturn(path))
                 {
                     return RetroPlatform.SS;
+                }
+                if (LooksLikePlayStation2(path))
+                {
+                    return RetroPlatform.PS2;
+                }
+                if (LooksLikeNeoGeoCd(path))
+                {
+                    return RetroPlatform.NeoGeo;
+                }
+                if (LooksLikeX68000Cd(path))
+                {
+                    return RetroPlatform.X68000;
                 }
                 return LooksLikePlayStation(path) ? RetroPlatform.PS : RetroPlatform.PceCd;
             }
@@ -217,11 +405,33 @@ namespace RetroTool
             {
                 return RetroPlatform.SS;
             }
+            if (ext == ".iso" && LooksLikeXboxIso(path))
+            {
+                return RetroPlatform.Xbox;
+            }
+            if (ext == ".iso" && LooksLikePlayStation3(path))
+            {
+                return RetroPlatform.PS3;
+            }
+            if (ext == ".iso" && LooksLikePlayStation2(path))
+            {
+                return RetroPlatform.PS2;
+            }
             if (ext == ".iso" && LooksLikePlayStation(path))
             {
                 return RetroPlatform.PS;
             }
-            if (ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".elf" || ext == ".prx" || ext == ".chd")
+            if (ext == ".iso" && (LooksLikeGameCubeIso(path) || LooksLikeWiiIso(path)))
+            {
+                /* Wii 盘和 GC 盘都能被 Dolphin 读；Wii 盘在 0x18 有 Wii magic。 */
+                return LooksLikeWiiIso(path) ? RetroPlatform.Wii : RetroPlatform.GameCube;
+            }
+            if (ext == ".elf")
+            {
+                if (LooksLikeSh4Elf(path)) return RetroPlatform.Dreamcast;
+                return LooksLikePs2Elf(path) ? RetroPlatform.PS2 : RetroPlatform.PSP;
+            }
+            if (ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".prx" || ext == ".chd")
             {
                 return RetroPlatform.PSP;
             }
@@ -278,6 +488,264 @@ namespace RetroTool
             }
         }
 
+        /// <summary>
+        /// PS2 光盘的 SYSTEM.CNF 里是 `BOOT2 = cdrom0:\...`；PS1 只有 `BOOT = ...`。
+        /// 在前 8 MB 里找 `BOOT2`（PS1 的 "PLAYSTATION" 标识在 PS2 盘上也有，不能先判 PS1）。
+        /// </summary>
+        private static bool LooksLikePlayStation2(string path)
+        {
+            string dataFile = PrimaryDataFile(path);
+            if (dataFile == null || !File.Exists(dataFile)) return false;
+            try
+            {
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[8 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    return s.IndexOf("BOOT2", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>X68000 CD：数据轨里带 "X68000" / "Human68k" / "SHARP" 标识（Human68k 引导区）。</summary>
+        private static bool LooksLikeX68000Cd(string path)
+        {
+            string dataFile = PrimaryDataFile(path);
+            if (dataFile == null || !File.Exists(dataFile)) return false;
+            try
+            {
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[8 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    return s.IndexOf("X68000", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        s.IndexOf("Human68k", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        s.IndexOf("SHARP", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Dreamcast 光盘 IP.BIN 里是 "SEGA SEGAKATANA"（土星是 SEGASATURN）。</summary>
+        private static bool LooksLikeDreamcast(string path)
+        {
+            string dataFile = PrimaryDataFile(path);
+            if (dataFile == null || !File.Exists(dataFile)) return false;
+            try
+            {
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[4 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    return s.IndexOf("SEGA SEGAKATANA", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Dreamcast homebrew ELF：32 位小端、e_machine = 42（EM_SH，SuperH）。</summary>
+        private static bool LooksLikeSh4Elf(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] b = new byte[52];
+                    if (fs.Read(b, 0, b.Length) != b.Length) return false;
+                    if (b[0] != 0x7F || b[1] != 0x45 || b[2] != 0x4C || b[3] != 0x46) return false;
+                    if (b[4] != 1) return false;
+                    int machine = b[18] | (b[19] << 8);
+                    return machine == 42;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// PS2 的 ELF（ps2sdk 产物）是 32 位 MIPS 小端，e_flags 固定为 0x20924001（R5900）；
+        /// PSP 的 ELF e_flags 通常为 0。用来把 .elf 分给 PS2 还是 PSP。
+        /// </summary>
+        private static bool LooksLikePs2Elf(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] b = new byte[52];
+                    if (fs.Read(b, 0, b.Length) != b.Length) return false;
+                    if (b[0] != 0x7F || b[1] != 0x45 || b[2] != 0x4C || b[3] != 0x46) return false;
+                    if (b[4] != 1) return false;                     // ELFCLASS32
+                    int machine = b[18] | (b[19] << 8);
+                    if (machine != 8) return false;                  // EM_MIPS
+                    uint flags = (uint)(b[36] | (b[37] << 8) | (b[38] << 16) | (b[39] << 24));
+                    return flags == 0x20924001u;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 初代 Xbox 盘（XISO/redump ISO）里带 "MICROSOFT*XBOX*MEDIA" 标识（XDVDFS 的卷描述符常在 0x10000、
+        /// 或视频分区里）；再看 "XBEH"（XBE 可执行头）。redump 的整盘 ISO 这个标识不一定在前 64 KB，所以扫 8 MB。
+        /// </summary>
+        private static bool LooksLikeXboxIso(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] b = new byte[8 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    if (s.IndexOf("MICROSOFT*XBOX*MEDIA", StringComparison.Ordinal) >= 0 ||
+                        s.IndexOf("XBEH", StringComparison.Ordinal) >= 0)
+                    {
+                        return true;
+                    }
+                    /* redump 的整盘 ISO（带视频分区）把 XDVDFS 卷描述符放在几百 MB 之后
+                       （实测 DOA3 Taikenban 在 0x18310000）；只对大于 4 GB 的 ISO 往后扫 512 MB。 */
+                    if (fs.Length > 4L * 1024 * 1024 * 1024)
+                    {
+                        long limit = Math.Min(fs.Length, 512L * 1024 * 1024);
+                        fs.Seek(0, SeekOrigin.Begin);
+                        while (fs.Position < limit)
+                        {
+                            int m = fs.Read(b, 0, b.Length);
+                            if (m <= 0) break;
+                            string t = Encoding.ASCII.GetString(b, 0, m);
+                            if (t.IndexOf("MICROSOFT*XBOX*MEDIA", StringComparison.Ordinal) >= 0) return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// NeoGeo CD：
+        /// 1) 文件名以 `neocd_` 开头（FBNeo 的子系统前缀，最可靠）；
+        /// 2) ISO9660 PVD 的卷标以 `_VFS` 结尾（NeoGeo CD 的卷标习惯，如 SAMURAI_RPG_VFS）；
+        /// 3) 前 8 MB 出现 "NEO-GEO"/"NEOGEO"（部分盘）。
+        /// </summary>
+        private static bool LooksLikeNeoGeoCd(string path)
+        {
+            string name = Path.GetFileName(path) ?? "";
+            if (name.StartsWith("neocd_", StringComparison.OrdinalIgnoreCase)) return true;
+            string dataFile = PrimaryDataFile(path);
+            if (dataFile == null || !File.Exists(dataFile)) return false;
+            try
+            {
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[8 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    if (s.IndexOf("NEO-GEO", StringComparison.Ordinal) >= 0 ||
+                        s.IndexOf("NEOGEO", StringComparison.Ordinal) >= 0)
+                    {
+                        return true;
+                    }
+                    /* Mode1/2352 的 PVD：16*2352 + 16；Mode1/2048：16*2048。 */
+                    long pvd = 16L * 2352 + 16;
+                    if (b.Length > pvd + 72 && s.Substring((int)pvd + 1, 5) == "CD001")
+                    {
+                        string volId = s.Substring((int)pvd + 40, 32).TrimEnd(' ', '\0');
+                        if (volId.EndsWith("_VFS", StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    long pvd2048 = 16L * 2048;
+                    if (b.Length > pvd2048 + 72 && s.Substring((int)pvd2048 + 1, 5) == "CD001")
+                    {
+                        string volId = s.Substring((int)pvd2048 + 40, 32).TrimEnd(' ', '\0');
+                        if (volId.EndsWith("_VFS", StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    return false;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>PS3 光盘：根目录有 PS3_DISC.SFB、卷标/系统区带 "PS3VOLUME"。</summary>
+        private static bool LooksLikePlayStation3(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] b = new byte[8 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    return s.IndexOf("PS3VOLUME", StringComparison.Ordinal) >= 0 ||
+                        s.IndexOf("PS3_DISC.SFB", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// NGC 光盘头：0x1C 处大端 0xC2339F3D（所有 GC/Wii 盘都有）。
+        /// </summary>
+        private static bool LooksLikeGameCubeIso(string path)
+        {
+            return MagicAt(path, 0x1C, new byte[] { 0xC2, 0x33, 0x9F, 0x3D });
+        }
+
+        /// <summary>Wii 盘在 0x18 处大端 0x5D1C9EA3；GC 盘这里是 0。</summary>
+        private static bool LooksLikeWiiIso(string path)
+        {
+            return MagicAt(path, 0x18, new byte[] { 0x5D, 0x1C, 0x9E, 0xA3 });
+        }
+
+        private static bool MagicAt(string path, long offset, byte[] magic)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    fs.Seek(offset, SeekOrigin.Begin);
+                    byte[] b = new byte[magic.Length];
+                    if (fs.Read(b, 0, b.Length) != b.Length) return false;
+                    for (int i = 0; i < b.Length; i++)
+                    {
+                        if (b[i] != magic[i]) return false;
+                    }
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         /// <summary>cue/ccd 指向的数据文件；.iso/.img 自己就是数据文件。</summary>
         private static string PrimaryDataFile(string path)
         {
@@ -316,12 +784,17 @@ namespace RetroTool
                 using (FileStream fs = File.OpenRead(path))
                 {
                     fs.Seek(64, SeekOrigin.Begin);
-                    byte[] b = new byte[256 * 1024];
+                    byte[] b = new byte[8 * 1024 * 1024];
                     int n = fs.Read(b, 0, b.Length);
                     string s = Encoding.ASCII.GetString(b, 0, n);
                     if (s.IndexOf("SEGA SEGASATURN", StringComparison.Ordinal) >= 0)
                     {
                         return RetroPlatform.SS;
+                    }
+                    if (s.IndexOf("BOOT2", StringComparison.Ordinal) >= 0)
+                    {
+                        /* PS2 的 SYSTEM.CNF 是 BOOT2 = cdrom0:\…；PS1 只有 BOOT = … */
+                        return RetroPlatform.PS2;
                     }
                     if (s.IndexOf("PLAYSTATION", StringComparison.Ordinal) >= 0 ||
                         s.IndexOf("PS-X EXE", StringComparison.Ordinal) >= 0)
@@ -347,9 +820,24 @@ namespace RetroTool
                 {
                     string line = raw.Trim().Trim('\uFEFF');
                     if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                    string ext = Path.GetExtension(line);
+                    /* X68000 的软盘/硬盘镜像列表（.dim/.xdf/.hdm/.hdf/.d88…）先判 */
+                    if (string.Equals(ext, ".dim", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".xdf", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".hdm", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".hdf", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".d88", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".88d", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".2hd", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(ext, ".dup", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return RetroPlatform.X68000;
+                    }
                     string cue = Path.Combine(dir, line);
                     if (LooksLikeSaturn(cue)) return RetroPlatform.SS;
                     if (LooksLikePlayStation(cue)) return RetroPlatform.PS;
+                    if (LooksLikeWiiIso(cue)) return RetroPlatform.Wii;
+                    if (LooksLikeGameCubeIso(cue)) return RetroPlatform.GameCube;
                     break;
                 }
             }
@@ -540,6 +1028,96 @@ namespace RetroTool
                     case 0x00010000: return "Scratchpad";
                     case 0x04000000: return "VRAM";
                     case 0x08800000: return "MainRAM";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.N64)
+            {
+                switch (addr)
+                {
+                    case 0x80000000: return "RDRAM";
+                    case 0xA4000000: return "SP_DMEM";
+                    case 0xA4001000: return "SP_IMEM";
+                    case 0xA4040000: return "SP_REGS";
+                    case 0xA4300000: return "MI_REGS";
+                    case 0xA4400000: return "PI_REGS";
+                    case 0xA4500000: return "RI_REGS";
+                    case 0xA4600000: return "SI_REGS";
+                    case 0xA4700000: return "VI_REGS";
+                    case 0xA4800000: return "AI_REGS";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.GameCube || platform == RetroPlatform.Wii)
+            {
+                switch (addr)
+                {
+                    case 0x80000000: return "MEM1";
+                    case 0x90000000: return "MEM2";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.PS2)
+            {
+                switch (addr)
+                {
+                    case 0x00000000: return "EE_RAM";
+                    case 0x00100000: return "EE_RAM2";
+                    case 0x1C000000: return "IOP_RAM";
+                    case 0x1FC00000: return "BIOS";
+                    case 0x70000000: return "EE_SCRATCH";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.Xbox)
+            {
+                switch (addr)
+                {
+                    case 0x00000000: return "RAM";
+                    case 0x80000000: return "RAM_MIRROR";
+                    case 0xF0000000: return "FLASH";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+
+            if (platform == RetroPlatform.MSX)
+            {
+                switch (addr)
+                {
+                    case 0x00000000: return "VRAM";
+                    case 0x0000C000: return "RAM";
+                    case 0x0000F000: return "STACK";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+            if (platform == RetroPlatform.NeoGeo)
+            {
+                switch (addr)
+                {
+                    case 0x00000000: return "P_ROM";
+                    case 0x00100000: return "WORK_RAM";
+                    case 0x00300000: return "PALETTE";
+                    case 0x00340000: return "VRAM";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+            if (platform == RetroPlatform.GameGear || platform == RetroPlatform.MasterSystem)
+            {
+                switch (addr)
+                {
+                    case 0x0000C000: return "RAM";
+                    default: return string.Format("0x{0:X8}", addr);
+                }
+            }
+            if (platform == RetroPlatform.NGPC)
+            {
+                switch (addr)
+                {
+                    case 0x00004000: return "RAM";
                     default: return string.Format("0x{0:X8}", addr);
                 }
             }

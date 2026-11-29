@@ -273,11 +273,25 @@ namespace RetroTool
             _glBindFramebuffer(0x8D40, (int)fbo.ToInt64());
         }
 
+        /// <summary>按原样绑定 GL framebuffer（0 = 窗口默认帧缓冲，用于诊断核心画到了哪里）。</summary>
+        public void BindRawFramebuffer(int fbo)
+        {
+            if (_glBindFramebuffer == null) return;
+            _glBindFramebuffer(0x8D40, fbo);
+        }
+
         /// <summary>从 FBO 读像素（RGBA，自下而上，需要调用方翻转 Y）。</summary>
         public void ReadPixels(int w, int h, IntPtr dst)
         {
+            ReadPixelsFrom(-1, w, h, dst);
+        }
+
+        /// <summary>从指定 framebuffer 读像素；fbo &lt; 0 表示前端自己的 FBO，0 表示窗口默认帧缓冲。</summary>
+        public void ReadPixelsFrom(int fbo, int w, int h, IntPtr dst)
+        {
             if (_glBindFramebuffer == null) return;
-            _glBindFramebuffer(0x8D40, (int)_fbo.ToInt64());
+            int target = fbo < 0 ? (int)_fbo.ToInt64() : fbo;
+            _glBindFramebuffer(0x8D40, target);
             glFinish();
             glReadPixels(0, 0, w, h, 0x1908 /*GL_RGBA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, dst);
         }

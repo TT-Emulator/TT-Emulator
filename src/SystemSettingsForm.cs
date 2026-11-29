@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
@@ -870,7 +870,86 @@ namespace RetroTool
                     " · mpr-17933.bin " + BiosStatus(platformId, "mpr-17933.bin") +
                     "\r\n日版游戏用 sega_101，美/欧版用 mpr-17933；两个都放也可以。";
             }
+            if (platformId == "ps2")
+            {
+                return "PS2 BIOS（cores\\SONY_PLAYSTATION_2\\bios）：scph39001.bin " + BiosStatus(platformId, "scph39001.bin") +
+                    " · scph50003.bin " + BiosStatus(platformId, "scph50003.bin") +
+                    " · scph10000.bin " + BiosStatus(platformId, "scph10000.bin");
+            }
+            if (platformId == "msx")
+            {
+                return "MSX BIOS（cores\\MSX\\bios）：MSX.ROM " + BiosStatus(platformId, "MSX.ROM") +
+                    " · MSX2.ROM " + BiosStatus(platformId, "MSX2.ROM") +
+                    " · MSX2P.ROM " + BiosStatus(platformId, "MSX2P.ROM") +
+                    " · DISK.ROM " + BiosStatus(platformId, "DISK.ROM");
+            }
+            if (platformId == "x68000")
+            {
+                return "X68000 BIOS（cores\\SHARP_X68000\\bios，自动镜像到 keropi\\）：iplrom.dat " + BiosStatus(platformId, "iplrom.dat") +
+                    " · cgrom.dat " + BiosStatus(platformId, "cgrom.dat") +
+                    "\r\nPX68K 只认 keropi\\ 子目录；iplrom30.dat 等可选 BIOS 也可用，但 cgrom.dat 必需。";
+            }
+            if (platformId == "dc")
+            {
+                return "Dreamcast BIOS（cores\\SEGA_DREAMCAST\\bios，可选；会自动镜像到 bios\\dc\\）：dc_boot.bin " + BiosStatus(platformId, "dc_boot.bin") +
+                    " · dc_flash.bin " + BiosStatus(platformId, "dc_flash.bin") +
+                    "\r\n没有 BIOS 时自动用 Flycast 的 HLE BIOS。";
+            }
             return "";
+        }
+        private static string DcCardSlotStatus(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return "A1 槽：未插卡（" + path + "）——点“新建空卡”生成 128 KB VMU。";
+                }
+                long size = new FileInfo(path).Length;
+                if (size != DcVmuTool.CardSize)
+                {
+                    return "A1 槽：" + Path.GetFileName(path) + "（" + size + " B）大小不对，应为 128 KB（131072 B）。";
+                }
+                if (!DcVmuTool.IsFormatted(path))
+                {
+                    return "A1 槽：" + Path.GetFileName(path) + " 未格式化。点“新建空卡”，或打开记忆卡管理器修复。";
+                }
+                string blocks = "";
+                foreach (string line in DcVmuTool.Info(path).Replace("\r", "").Split('\n'))
+                {
+                    if (line.Contains("Blocks")) blocks = line.Trim();
+                }
+                return "A1 槽：" + Path.GetFileName(path) + "（128 KB，已格式化） " + blocks;
+            }
+            catch (Exception ex)
+            {
+                return "A1 槽状态读取失败：" + ex.Message;
+            }
+        }
+
+        private static string XboxFilesStatusText()
+        {
+            string dir = Path.Combine(StorageLayout.BiosDir("xbox"), "xemu");
+            string mcpx = Path.Combine(dir, "mcpx_1.0.bin");
+            string flash = Path.Combine(dir, "Complex_4627v1.03.bin");
+            string hdd = Path.Combine(dir, "xbox_hdd.qcow2");
+            return "xemu 文件（" + dir + "）：\r\n" +
+                "mcpx_1.0.bin " + (File.Exists(mcpx) ? "✔ " + new FileInfo(mcpx).Length + " B" : "✘ 缺（自备）") +
+                " · Complex_4627v1.03.bin " + (File.Exists(flash) ? "✔ " + new FileInfo(flash).Length + " B" : "✘ 缺（自备）") +
+                " · xbox_hdd.qcow2 " + (File.Exists(hdd) ? "✔ 已随附" : "✘ 缺");
+        }
+        private static string DolphinSysStatusText()
+        {
+            string dir = Path.Combine(StorageLayout.BiosDir("gc"), "dolphin-emu", "Sys");
+            string code = Path.Combine(dir, "codehandler.bin");
+            if (!Directory.Exists(dir))
+            {
+                return "Sys 目录：未安装（" + dir + "）";
+            }
+            int files = 0;
+            try { files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length; } catch { }
+            bool ok = File.Exists(code);
+            return "Sys 目录：" + (ok ? "已安装" : "不完整") + "（" + files + " 个文件）\r\n" + dir;
         }
 
         private void AddBiosButton(TabPage page, string platformId, int x, int y)
@@ -1127,6 +1206,7 @@ namespace RetroTool
                 case "pce": return 8400;
                 case "ps": return 270714;
                 case "ss": return 156436;
+                case "dc": return 1200000;   // Flycast 状态 36 MB，Deflate 后约 1.17 MB
                 case "nds": return 10457;
                 case "3ds": return 8225976;
                 case "psp": return 130478;
@@ -1142,6 +1222,15 @@ namespace RetroTool
                 case "ss":
                 case "3ds":
                 case "psp":
+                case "dc":
+                case "n64":
+                case "gc":
+                case "ps2":
+                case "xbox":
+                case "wiiu":
+                case "ps3":
+                case "x360":
+                case "psv":
                     return 1;
                 case "nds":
                     return 2;
@@ -1433,6 +1522,24 @@ namespace RetroTool
                 else if (def.Id == PlatformRegistry.SsId)
                 {
                     BuildSsTab(page, def);
+                }
+                else if (def.Id == PlatformRegistry.N64Id ||
+                         def.Id == PlatformRegistry.GcId ||
+                         def.Id == PlatformRegistry.Ps2Id ||
+                         def.Id == PlatformRegistry.XboxId ||
+                         def.Id == PlatformRegistry.MsxId ||
+                         def.Id == PlatformRegistry.X68000Id ||
+                         def.Id == PlatformRegistry.NeoGeoId ||
+                         def.Id == PlatformRegistry.GgId ||
+                         def.Id == PlatformRegistry.SmsId ||
+                         def.Id == PlatformRegistry.DcId ||
+                         def.Id == PlatformRegistry.NgpId ||
+                         def.Id == PlatformRegistry.WiiuId ||
+                         def.Id == PlatformRegistry.Ps3Id ||
+                         def.Id == PlatformRegistry.X360Id ||
+                         def.Id == PlatformRegistry.PsvId)
+                {
+                    BuildClassicTab(page, def);
                 }
                 else if (def.Id == PlatformRegistry.FcId ||
                          def.Id == PlatformRegistry.SfcId ||
@@ -2021,6 +2128,221 @@ namespace RetroTool
                 page.Controls.Add(bios);
                 AddBiosButton(page, "ps", 12, 262);
                 AddPsMemoryCard(page);
+            }
+            else if (def.Id == PlatformRegistry.GcId)
+            {
+                Label sys = new Label();
+                sys.Name = "sysStatus";
+                sys.Text = DolphinSysStatusText();
+                sys.SetBounds(12, 206, 660, 60);
+                page.Controls.Add(sys);
+
+                Label note = new Label();
+                note.Text = "怎么装：把 Dolphin 官方包里的 Data\\Sys 整个目录复制到\r\n" +
+                    "cores\\NINTENDO_GAMECUBE\\bios\\dolphin-emu\\Sys\\（本项目已随附一份，可直接用）。\r\n" +
+                    "缺 Sys 时核心会提示 “Core file codehandler.bin missing” 并可能直接失败。";
+                note.SetBounds(12, 272, 660, 66);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
+            }
+            else if (def.Id == PlatformRegistry.MsxId)
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("msx");
+                bios.SetBounds(12, 206, 660, 44);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "msx", 12, 256);
+            }
+            else if (def.Id == PlatformRegistry.X68000Id)
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("x68000");
+                bios.SetBounds(12, 206, 660, 44);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "x68000", 12, 256);
+            }
+            else if (def.Id == PlatformRegistry.DcId)
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("dc");
+                bios.SetBounds(12, 206, 660, 60);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "dc", 12, 272);
+                Label note = new Label();
+                note.Text = "没有 BIOS 也能玩：前端会自动启用核心的 HLE BIOS（兼容性略差）。";
+                note.SetBounds(12, 310, 660, 26);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
+
+                /* ---- 记忆卡槽（A1 扩展槽）：选卡 = 把选中的 .vmu 放进 memorycard1.vmu ---- */
+                string slotCard = StorageLayout.CardPath(RetroPlatform.Dreamcast);
+                Label cardLabel = new Label();
+                cardLabel.Text = "记忆卡（A1 扩展槽）";
+                cardLabel.SetBounds(12, 338, 140, 22);
+                page.Controls.Add(cardLabel);
+
+                ComboBox cards = new ComboBox();
+                cards.SetBounds(152, 336, 258, 24);
+                cards.DropDownStyle = ComboBoxStyle.DropDownList;
+                page.Controls.Add(cards);
+
+                Button browse = new Button();
+                browse.Text = "浏览…";
+                browse.SetBounds(412, 335, 70, 26);
+                page.Controls.Add(browse);
+
+                Button insert = new Button();
+                insert.Text = "插入所选卡";
+                insert.SetBounds(486, 335, 100, 26);
+                page.Controls.Add(insert);
+
+                Label cardStatus = new Label();
+                cardStatus.SetBounds(12, 364, 660, 20);
+                cardStatus.ForeColor = Color.FromArgb(60, 66, 76);
+                page.Controls.Add(cardStatus);
+
+                Button newCard = new Button();
+                newCard.Text = "新建空卡";
+                newCard.SetBounds(12, 388, 100, 26);
+                page.Controls.Add(newCard);
+
+                Button manage = new Button();
+                manage.Text = "记忆卡管理器…";
+                manage.SetBounds(118, 388, 130, 26);
+                page.Controls.Add(manage);
+
+                Label cardNote = new Label();
+                cardNote.Text = "A1 = 1P 扩展槽（VMU）；改卡后重开游戏生效。";
+                cardNote.SetBounds(256, 392, 440, 22);
+                cardNote.ForeColor = Color.FromArgb(90, 96, 106);
+                page.Controls.Add(cardNote);
+
+                Action refresh = delegate
+                {
+                    cards.Items.Clear();
+                    try
+                    {
+                        string dir = Path.GetDirectoryName(slotCard);
+                        Directory.CreateDirectory(dir);
+                        foreach (string f in Directory.GetFiles(dir, "*.vmu"))
+                        {
+                            cards.Items.Add(f);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    if (!cards.Items.Contains(slotCard)) cards.Items.Add(slotCard);
+                    cards.SelectedItem = slotCard;
+                    cardStatus.Text = DcCardSlotStatus(slotCard);
+                };
+
+                insert.Click += delegate
+                {
+                    try
+                    {
+                        string pick = cards.SelectedItem as string;
+                        if (pick == null || !File.Exists(pick)) return;
+                        if (!string.Equals(pick, slotCard, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (File.Exists(slotCard))
+                            {
+                                File.Copy(slotCard, slotCard + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                            }
+                            File.Copy(pick, slotCard, true);
+                        }
+                        refresh();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "插入记忆卡失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                    }
+                };
+
+                browse.Click += delegate
+                {
+                    using (OpenFileDialog dlg = new OpenFileDialog())
+                    {
+                        dlg.Title = "选择要插入 A1 槽的 VMU 记忆卡";
+                        dlg.Filter = "Dreamcast VMU|*.vmu|所有文件|*.*";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        try
+                        {
+                            if (File.Exists(slotCard))
+                            {
+                                File.Copy(slotCard, slotCard + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                            }
+                            File.Copy(dlg.FileName, slotCard, true);
+                            refresh();
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(this, ex.Message, "插入记忆卡失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                        }
+                    }
+                };
+
+                newCard.Click += delegate
+                {
+                    if (MessageBox.Show(this, "会清空 A1 槽当前卡（先自动备份），继续？", "新建空卡",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                    try
+                    {
+                        if (File.Exists(slotCard))
+                        {
+                            File.Copy(slotCard, slotCard + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        }
+                        DcVmuTool.CreateBlank(slotCard);
+                        refresh();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "新建空卡失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                    }
+                };
+
+                manage.Click += delegate
+                {
+                    using (MemoryCardManagerForm form = new MemoryCardManagerForm(slotCard))
+                    {
+                        form.ShowDialog(this);
+                    }
+                    refresh();
+                };
+
+                refresh();
+            }
+            else if (def.Id == PlatformRegistry.Ps2Id)
+            {
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("ps2");
+                bios.SetBounds(12, 206, 660, 44);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "ps2", 12, 256);
+                Label note = new Label();
+                note.Text = "PS2 BIOS 会同时镜像到 cores\\SONY_PLAYSTATION_2\\bios\\pcsx2\\bios\\（PCSX2 只在这个子目录里找 BIOS）。\r\n" +
+                    "推荐用 scph39001.bin（美版 1.60）；日版游戏可放 scph10000.bin。";
+                note.SetBounds(12, 292, 660, 60);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
+            }
+            else if (def.Id == PlatformRegistry.XboxId)
+            {
+                Label sys = new Label();
+                sys.Name = "sysStatus";
+                sys.Text = XboxFilesStatusText();
+                sys.SetBounds(12, 206, 660, 60);
+                page.Controls.Add(sys);
+                Label note = new Label();
+                note.Text = "需要自备（版权文件，本程序不提供）：mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB），\r\n" +
+                    "放到 cores\\MICROSOFT_XBOX\\bios\\xemu\\。硬盘镜像 xbox_hdd.qcow2 已随附。";
+                note.SetBounds(12, 272, 660, 66);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
             }
         }
 

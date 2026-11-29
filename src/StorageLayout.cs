@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -27,12 +27,28 @@ namespace RetroTool
         public const string Nintendo3Ds = "NINTENDO_3DS";
         public const string NintendoEntertainmentSystem = "NINTENDO_ENTERTAINMENT_SYSTEM";
         public const string SuperNintendo = "SUPER_NINTENDO_ENTERTAINMENT_SYSTEM";
+        public const string Nintendo64 = "NINTENDO_64";
+        public const string NintendoGameCube = "NINTENDO_GAMECUBE";
+        public const string NintendoWii = "NINTENDO_WII";
         public const string SegaMegaDrive = "SEGA_MEGA_DRIVE";
         public const string SegaSaturn = "SEGA_SATURN";
         public const string NecPcEngine = "NEC_PC_ENGINE";
         public const string NecPcEngineCd = "NEC_PC_ENGINE_CD";
         public const string SonyPlayStation = "SONY_PLAYSTATION";
+        public const string SonyPlayStation2 = "SONY_PLAYSTATION_2";
         public const string SonyPlayStationPortable = "SONY_PLAYSTATION_PORTABLE";
+        public const string SonyPlayStation3 = "SONY_PLAYSTATION_3";
+        public const string SonyPlayStationVita = "SONY_PLAYSTATION_VITA";
+        public const string MicrosoftXbox = "MICROSOFT_XBOX";
+        public const string MicrosoftXbox360 = "MICROSOFT_XBOX_360";
+        public const string Msx = "MSX";
+        public const string SharpX68000 = "SHARP_X68000";
+        public const string SnkNeoGeo = "SNK_NEO_GEO";
+        public const string SnkNeoGeoPocketColor = "SNK_NEO_GEO_POCKET_COLOR";
+        public const string SegaGameGear = "SEGA_GAME_GEAR";
+        public const string SegaMasterSystem = "SEGA_MASTER_SYSTEM";
+        public const string SegaDreamcast = "SEGA_DREAMCAST";
+        public const string NintendoWiiU = "NINTENDO_WII_U";
 
         /// <summary>核心/BIOS 目录按“机种家族”分；PCE 与 PCE CD 共用一个核心/BIOS 目录。</summary>
         public static string CoreFolder(string platformId)
@@ -49,7 +65,24 @@ namespace RetroTool
                 case "md": return SegaMegaDrive;
                 case "pce": return NecPcEngine;
                 case "ps": return SonyPlayStation;
+                case "ps2": return SonyPlayStation2;
+                case "ps3": return SonyPlayStation3;
+                case "psv": return SonyPlayStationVita;
+                case "xbox": return MicrosoftXbox;
+                case "x360": return MicrosoftXbox360;
+                case "msx": return Msx;
+                case "x68000": return SharpX68000;
+                case "neogeo": return SnkNeoGeo;
+                case "ngp": return SnkNeoGeoPocketColor;
+                case "gg": return SegaGameGear;
+                case "sms": return SegaMasterSystem;
+                case "dc": return SegaDreamcast;
+                case "wiiu": return NintendoWiiU;
                 case "ss": return SegaSaturn;
+                case "n64": return Nintendo64;
+                case "gc": return NintendoGameCube;
+                /* Wii 与 NGC 共用 Dolphin 核心和 Sys 资源。 */
+                case "wii": return NintendoGameCube;
                 default: return (platformId ?? "unknown").ToUpperInvariant();
             }
         }
@@ -71,7 +104,23 @@ namespace RetroTool
                 case RetroPlatform.Pce: return NecPcEngine;
                 case RetroPlatform.PceCd: return NecPcEngineCd;
                 case RetroPlatform.PS: return SonyPlayStation;
+                case RetroPlatform.PS2: return SonyPlayStation2;
+                case RetroPlatform.PS3: return SonyPlayStation3;
+                case RetroPlatform.PSV: return SonyPlayStationVita;
+                case RetroPlatform.Xbox: return MicrosoftXbox;
+                case RetroPlatform.Xbox360: return MicrosoftXbox360;
+                case RetroPlatform.MSX: return Msx;
+                case RetroPlatform.X68000: return SharpX68000;
+                case RetroPlatform.NeoGeo: return SnkNeoGeo;
+                case RetroPlatform.NGPC: return SnkNeoGeoPocketColor;
+                case RetroPlatform.GameGear: return SegaGameGear;
+                case RetroPlatform.MasterSystem: return SegaMasterSystem;
+                case RetroPlatform.Dreamcast: return SegaDreamcast;
+                case RetroPlatform.WiiU: return NintendoWiiU;
                 case RetroPlatform.SS: return SegaSaturn;
+                case RetroPlatform.N64: return Nintendo64;
+                case RetroPlatform.GameCube: return NintendoGameCube;
+                case RetroPlatform.Wii: return NintendoWii;
                 default: return platform.ToString().ToUpperInvariant();
             }
         }
@@ -105,7 +154,8 @@ namespace RetroTool
         /// <summary>记忆卡类机种：整机一个卡文件（按真机样式）。</summary>
         public static bool IsCardPlatform(RetroPlatform platform)
         {
-            return platform == RetroPlatform.PS || platform == RetroPlatform.SS || platform == RetroPlatform.PceCd;
+            return platform == RetroPlatform.PS || platform == RetroPlatform.SS || platform == RetroPlatform.PceCd ||
+                platform == RetroPlatform.Dreamcast;
         }
 
         public static string CardFileName(RetroPlatform platform)
@@ -115,6 +165,7 @@ namespace RetroTool
                 case RetroPlatform.PS: return "memorycard1.mcd";
                 case RetroPlatform.SS: return "memorycard1.sav";
                 case RetroPlatform.PceCd: return "memorycard1.sav";
+                case RetroPlatform.Dreamcast: return "memorycard1.vmu";
                 default: return "memorycard1.sav";
             }
         }
@@ -127,6 +178,7 @@ namespace RetroTool
                 case RetroPlatform.PS: return 128 * 1024;
                 case RetroPlatform.SS: return 32 * 1024;
                 case RetroPlatform.PceCd: return 2 * 1024;
+                case RetroPlatform.Dreamcast: return 128 * 1024;
                 default: return 0;
             }
         }

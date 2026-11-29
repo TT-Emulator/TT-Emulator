@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -110,7 +110,7 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "pce", DisplayName = "Beetle PCE", Integrated = true,
-                CoreFiles = new[] { "mednafen_pce_libretro", "mednafen_pce", "beetle_pce_libretro" },
+                CoreFiles = new[] { "mednafen_pce_libretro", "mednafen_pce" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "syscard3", FileName = "syscard3.pce", Label = "PCE CD Super CD-ROM² BIOS", Size = 262144, Kind = 1 },
@@ -130,11 +130,115 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "ss", DisplayName = "Beetle Saturn", Integrated = true,
-                CoreFiles = new[] { "mednafen_saturn_libretro", "saturn_libretro", "yabause_libretro", "kronos_libretro" },
+                CoreFiles = new[] { "mednafen_saturn_libretro", "yabause_libretro", "kronos_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "sega101", FileName = "sega_101.bin", Label = "Saturn BIOS（日版 1.01）", Size = 524288, Kind = 1 },
                     new BiosSlot { Id = "mpr17933", FileName = "mpr-17933.bin", Label = "Saturn BIOS（美/欧版 1.01）", Size = 524288, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "n64", DisplayName = "Mupen64Plus-Next", Integrated = true,
+                CoreFiles = new[] { "mupen64plus_next_libretro", "parallel_n64_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "gc", DisplayName = "Dolphin", Integrated = true,
+                CoreFiles = new[] { "dolphin_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "ps2", DisplayName = "PCSX2", Integrated = true,
+                CoreFiles = new[] { "pcsx2_libretro", "play_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "scph39001", FileName = "scph39001.bin", Label = "PS2 BIOS（美版 1.60）", Size = 4194304, Kind = 1 },
+                    new BiosSlot { Id = "scph50003", FileName = "scph50003.bin", Label = "PS2 BIOS（欧版 2.00）", Size = 4194304, Kind = 1 },
+                    new BiosSlot { Id = "scph10000", FileName = "scph10000.bin", Label = "PS2 BIOS（日版 1.00）", Size = 4194304, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "xbox", DisplayName = "xemu", Integrated = true,
+                CoreFiles = new[] { "xemu_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "mcpx", FileName = "mcpx_1.0.bin", Label = "Xbox MCPX 引导 ROM", Size = 512, Kind = 1 },
+                    new BiosSlot { Id = "flash", FileName = "Complex_4627v1.03.bin", Label = "Xbox Flash BIOS", Size = 262144, AltSizes = new long[] { 1048576 }, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "msx", DisplayName = "BlueMSX", Integrated = true,
+                CoreFiles = new[] { "fmsx_libretro", "bluemsx_libretro", "openmsx_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "msx", FileName = "MSX.ROM", Label = "MSX BIOS", Size = 32768, Kind = 1 },
+                    new BiosSlot { Id = "msx2", FileName = "MSX2.ROM", Label = "MSX2 BIOS", Size = 32768, Kind = 1 },
+                    new BiosSlot { Id = "msx2p", FileName = "MSX2P.ROM", Label = "MSX2+ BIOS", Size = 32768, Kind = 1 },
+                    new BiosSlot { Id = "disk", FileName = "DISK.ROM", Label = "MSX 磁盘 BIOS", Size = 16384, Kind = 1 },
+                    new BiosSlot { Id = "fmpac", FileName = "FMPAC.ROM", Label = "FM-PAC", Size = 16384, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "x68000", DisplayName = "PX68K", Integrated = true,
+                CoreFiles = new[] { "px68k_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "iplrom", FileName = "iplrom.dat", Label = "X68000 IPL ROM", Size = 131072, Kind = 1 },
+                    new BiosSlot { Id = "cgrom", FileName = "cgrom.dat", Label = "X68000 CG ROM", Size = 786432, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "neogeo", DisplayName = "FBNeo", Integrated = true,
+                CoreFiles = new[] { "fbneo_libretro", "fbalpha2012_neogeo_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "gg", DisplayName = "Genesis Plus GX", Integrated = true,
+                CoreFiles = new[] { "genesis_plus_gx_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "sms", DisplayName = "Genesis Plus GX", Integrated = true,
+                CoreFiles = new[] { "genesis_plus_gx_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "ngp", DisplayName = "Beetle NeoPop", Integrated = true,
+                CoreFiles = new[] { "mednafen_ngp_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "wiiu", DisplayName = "Cemu", Integrated = true,
+                CoreFiles = new[] { "cemu_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "ps3", DisplayName = "RPCS3", Integrated = true,
+                CoreFiles = new[] { "rpcs3_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "x360", DisplayName = "Xenia (edge)", Integrated = true,
+                CoreFiles = new[] { "xenia_edge_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "psv", DisplayName = "Vita3K", Integrated = true,
+                CoreFiles = new[] { "vita3k_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "dc", DisplayName = "Flycast", Integrated = true,
+                CoreFiles = new[] { "flycast_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "dcboot", FileName = "dc_boot.bin", Label = "Dreamcast BIOS", Size = 2097152, Kind = 1 },
+                    new BiosSlot { Id = "dcflash", FileName = "dc_flash.bin", Label = "Dreamcast Flash", Size = 131072, Kind = 1 },
                 },
             });
         }
@@ -311,13 +415,21 @@ namespace RetroTool
             if (key.Contains("mednafen") && key.Contains("pce")) return "pce";
             if (key.Contains("mednafen") && (key.Contains("wswan") || key.Contains("wonderswan"))) return "ws";
             if (key.Contains("saturn") || key.Contains("yabause") || key.Contains("kronos")) return "ss";
+            if (key.Contains("pcsx2") || key.Contains("parallel ps2") || key.Contains("play!") || key == "play") return "ps2";
             if (key.Contains("pcsx") || key.Contains("beetle psx") || key.Contains("duckstation") || key.Contains("swanstation")) return "ps";
             if (key.Contains("ppsspp")) return "psp";
+            if (key.Contains("mupen") || key.Contains("parallel n64") || key.Contains("parallel-n64")) return "n64";
+            if (key.Contains("dolphin")) return "gc";
+            if (key.Contains("xemu") || key.Contains("xbox")) return "xbox";
             if (key.Contains("vita")) return "psv";
-            if (key.Contains("neocd") || key.Contains("neogeo")) return "neogeo";
-            if (key.Contains("bluemsx") || key.Contains("fmsx")) return "msx";
+            if (key.Contains("neocd") || key.Contains("neogeo") || key.Contains("fbneo") || key.Contains("fbalpha")) return "neogeo";
+            if (key.Contains("bluemsx") || key.Contains("fmsx") || key.Contains("openmsx")) return "msx";
             if (key.Contains("px68k")) return "x68000";
             if (key.Contains("mednafen") && key.Contains("ngp")) return "ngp";
+            if (key.Contains("cemu")) return "wiiu";
+            if (key.Contains("rpcs3")) return "ps3";
+            if (key.Contains("xenia")) return "x360";
+            if (key.Contains("flycast") || key.Contains("reicast")) return "dc";
             return null;
         }
 

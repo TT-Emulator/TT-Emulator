@@ -495,7 +495,7 @@ namespace RetroTool
             Directory.CreateDirectory(dir);
             string alt = Path.Combine(dir, "settings-alt.txt");
             File.WriteAllText(alt,
-                "scale=Stretch\ninactive=None\nvolume=42\naudiodevice=虚拟声卡 1\nspeedaudio=pitch\nlastRomDir=D:\\roms\n",
+                "scale=Stretch\ninactive=None\nvolume=42\naudiodevice=虚拟声卡 1\nspeedaudio=pitch\nlastRomDir=roms\n",
                 Encoding.UTF8);
 
             t.GetMethod("LoadSettings", flags).Invoke(form, new object[] { alt });

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -175,7 +175,8 @@ namespace RetroTool
                     case Select: return "Select";
                 }
             }
-            if (string.Equals(platformId ?? "", "ps", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(platformId ?? "", "ps", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(platformId ?? "", "ps2", StringComparison.OrdinalIgnoreCase))
             {
                 switch (id)
                 {
@@ -189,6 +190,21 @@ namespace RetroTool
                     case R2: return "R2";
                     case L3: return "L3（左摇杆按下）";
                     case R3: return "R3（右摇杆按下）";
+                }
+            }
+            if (string.Equals(platformId ?? "", "xbox", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case L: return "White";
+                    case R: return "Black";
+                    case L2: return "左扳机（LT）";
+                    case R2: return "右扳机（RT）";
+                    case L3: return "左摇杆按下（L3）";
+                    case R3: return "右摇杆按下（R3）";
+                    case Select: return "Back";
+                    case StickUp: return "左摇杆 上（模拟）";
+                    case Stick2Up: return "右摇杆 上";
                 }
             }
             if (string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase))
@@ -214,6 +230,38 @@ namespace RetroTool
                     case L: return "L";
                     case R: return "R";
                     case Select: return "Mode";
+                }
+            }
+            if (string.Equals(platformId ?? "", "n64", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case A: return "A";
+                    case B: return "B";
+                    case MdZ: return "Z（扳机）";
+                    case L: return "L（肩键）";
+                    case R: return "R（肩键）";
+                    case Stick2Up: return "C 上（右摇杆）";
+                    case Stick2Down: return "C 下（右摇杆）";
+                    case Stick2Left: return "C 左（右摇杆）";
+                    case Stick2Right: return "C 右（右摇杆）";
+                    case Start: return "Start";
+                }
+            }
+            if (string.Equals(platformId ?? "", "gc", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case L: return "L（模拟扳机）";
+                    case R: return "R（模拟扳机）";
+                    case MdZ: return "Z";
+                    case L3: return "L 半按（Analog）";
+                    case R3: return "R 半按（Analog）";
+                    case StickUp: return "摇杆 上（模拟）";
+                    case Stick2Up: return "C 摇杆 上";
+                    case Stick2Down: return "C 摇杆 下";
+                    case Stick2Left: return "C 摇杆 左";
+                    case Stick2Right: return "C 摇杆 右";
                 }
             }
             return Label(id);
@@ -246,9 +294,54 @@ namespace RetroTool
                     /* Saturn 标准手柄：方向 + A/B/C + X/Y/Z + L/R + Start/Mode。
                        Mode 复用 Select 动作（显示名按机种本地化成 Mode）。 */
                     return new string[] { Up, Down, Left, Right, A, B, C, X, Y, MdZ, L, R, Start, Select };
+                case "n64":
+                    /* N64 手柄：方向 + A/B + Z（扳机）+ L/R + Start；C 按键用右摇杆。 */
+                    return new string[] { Up, Down, Left, Right, A, B, MdZ, L, R, Start,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
+                case "gc":
+                    /* NGC 手柄：方向 + A/B/X/Y + Z + L/R 模拟扳机 + Start；摇杆、C 摇杆 + 半按。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, MdZ, L, R, L3, R3, Start,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
                 case "ps":
                     /* PS1 DualShock：方向 + △○×□ + L1/R1/L2/R2/L3/R3 + 左右双摇杆 + Start/Select。 */
                     return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, L3, R3, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
+                case "ps2":
+                    /* DualShock 2 与 PS1 同布局。 */
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, L3, R3, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
+                case "xbox":
+                    /* Xbox 手柄：A/B/X/Y + White(L)/Black(R) + 左右扳机(L2/R2) +
+                       左右摇杆按下(L3/R3) + Start/Back + 左右摇杆。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, L2, R2, L3, R3, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
+                case "neogeo":
+                    /* NeoGeo：A/B/C/D 四键 + Start/Select（C/D 复用 X/Y 动作位）。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, Start, Select };
+                case "msx":
+                    return new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                case "x68000":
+                case "gg":
+                case "sms":
+                    return new string[] { Up, Down, Left, Right, A, B, Start };
+                case "ngp":
+                    return new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                case "dc":
+                    /* Dreamcast：A/B/X/Y + L/R 模拟扳机（L2/R2）+ Start + 左摇杆。 */
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L2, R2, Start,
+                        StickUp, StickDown, StickLeft, StickRight };
+                case "ps3":
+                case "psv":
+                case "wiiu":
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, L3, R3, Start, Select,
+                        StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right };
+                case "x360":
+                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, L2, R2, L3, R3, Start, Select,
                         StickUp, StickDown, StickLeft, StickRight,
                         Stick2Up, Stick2Down, Stick2Left, Stick2Right };
                 case "gbc":
@@ -280,7 +373,10 @@ namespace RetroTool
         public static bool SupportsTwoPlayers(string platformId)
         {
             string id = (platformId ?? "").ToLowerInvariant();
-            return id == "nes" || id == "snes" || id == "md" || id == "pce" || id == "ps" || id == "ss";
+            return id == "nes" || id == "snes" || id == "md" || id == "pce" || id == "ps" || id == "ss" ||
+                id == "n64" || id == "gc" || id == "ps2" || id == "xbox" ||
+                id == "neogeo" || id == "msx" || id == "x68000" || id == "sms" || id == "dc" ||
+                id == "ps3" || id == "x360" || id == "psv" || id == "wiiu";
         }
 
         public static bool IsGameActionFor(string platformId, string id)
@@ -343,6 +439,113 @@ namespace RetroTool
                     case L: return 12;
                     case R: return 13;
                     case Select: return 2;
+                }
+            }
+            if (string.Equals(platformId ?? "", "n64", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Mupen64Plus-Next / ParaLLEl N64 的 RetroPad 映射（libretro 文档）：
+                   RetroPad B=A、Y=B、L2=Z、L1=L、R1=R；C 按键走右摇杆。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 1;
+                    case MdZ: return 12;
+                    case L: return 10;
+                    case R: return 11;
+                }
+            }
+            if (string.Equals(platformId ?? "", "gc", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Dolphin（GC 手柄）的 RetroPad 映射（libretro 文档）：
+                   A=A、B=B、X=X、Y=Y、R1=Z、L2=L、R2=R、L3/R3=半按 L/R。 */
+                switch (id)
+                {
+                    case A: return 8;
+                    case B: return 0;
+                    case X: return 9;
+                    case Y: return 1;
+                    case MdZ: return 11;
+                    case L: return 12;
+                    case R: return 13;
+                    case L3: return 14;
+                    case R3: return 15;
+                }
+            }
+            if (string.Equals(platformId ?? "", "xbox", StringComparison.OrdinalIgnoreCase))
+            {
+                /* xemu 的 RetroPad 映射（libretro 文档）：
+                   RetroPad B=Xbox A、A=Xbox B、Y=Xbox X、X=Xbox Y、L1=White、R1=Black、
+                   L2/R2=左右扳机、L3/R3=摇杆按下、Select=Back。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 8;
+                    case X: return 1;
+                    case Y: return 9;
+                    case L: return 10;
+                    case R: return 11;
+                    case L2: return 12;
+                    case R2: return 13;
+                    case L3: return 14;
+                    case R3: return 15;
+                    case Select: return 2;
+                }
+            }
+            if (string.Equals(platformId ?? "", "neogeo", StringComparison.OrdinalIgnoreCase))
+            {
+                /* FBNeo NeoGeo：RetroPad B=A、A=B、Y=C、X=D。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 8;
+                    case X: return 9;   // NeoGeo C
+                    case Y: return 1;   // NeoGeo D
+                    case Select: return 2;
+                }
+            }
+            if (string.Equals(platformId ?? "", "msx", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(platformId ?? "", "x68000", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(platformId ?? "", "gg", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(platformId ?? "", "sms", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(platformId ?? "", "ngp", StringComparison.OrdinalIgnoreCase))
+            {
+                /* 两键机种：端口 0 的 B=按键1、A=按键2；Start/Select 直通。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 8;
+                    case Select: return 2;
+                }
+            }
+            if (string.Equals(platformId ?? "", "x360", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Xenia 沿用 Xbox 手柄映射：RetroPad B=A、A=B、Y=X、X=Y、L1=White、R1=Black。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 8;
+                    case X: return 1;
+                    case Y: return 9;
+                    case L: return 10;
+                    case R: return 11;
+                    case L2: return 12;
+                    case R2: return 13;
+                    case L3: return 14;
+                    case R3: return 15;
+                    case Select: return 2;
+                }
+            }
+            if (string.Equals(platformId ?? "", "dc", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Flycast：RetroPad B=A、A=B、Y=X、X=Y；L2/R2 = DC 的 L/R 模拟扳机。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 8;
+                    case X: return 1;
+                    case Y: return 9;
+                    case L2: return 12;
+                    case R2: return 13;
                 }
             }
             return LibretroId(id);
@@ -482,9 +685,26 @@ namespace RetroTool
             bool analog = platformId != null &&
                 (platformId.Equals("3ds", StringComparison.OrdinalIgnoreCase) ||
                  platformId.Equals("psp", StringComparison.OrdinalIgnoreCase) ||
-                 platformId.Equals("ps", StringComparison.OrdinalIgnoreCase));
+                 platformId.Equals("ps", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("ps2", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("xbox", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("n64", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("gc", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("ps3", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("x360", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("psv", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("wiiu", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("dc", StringComparison.OrdinalIgnoreCase));
             bool rightAnalog = platformId != null &&
-                platformId.Equals("ps", StringComparison.OrdinalIgnoreCase);
+                (platformId.Equals("ps", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("ps2", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("xbox", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("n64", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("gc", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("ps3", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("x360", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("psv", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("wiiu", StringComparison.OrdinalIgnoreCase));
             foreach (string id in Actions.StickActions)
             {
                 bool rightStick = id == Actions.Stick2Up || id == Actions.Stick2Down ||

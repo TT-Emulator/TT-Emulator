@@ -96,6 +96,35 @@ namespace RetroTool
                                 }
                             }
 
+                            if (kind == "n64")
+                            {
+                                /* N64：RetroPad B=A、Y=B、L2=Z、L1=L、R1=R。 */
+                                string[] a64 = { Actions.A, Actions.B, Actions.MdZ, Actions.L, Actions.R, Actions.Start };
+                                int[] id64 = { 0, 1, 12, 10, 11, 3 };
+                                string[] n64n = { "A", "B", "Z", "L", "R", "Start" };
+                                for (int i = 0; i < a64.Length; i++) tap(a64[i], 0, id64[i], "N64 1P " + n64n[i]);
+                            }
+
+                            if (kind == "gc")
+                            {
+                                /* NGC：RetroPad A=A、B=B、X=X、Y=Y、R1=Z、L2=L、R2=R。 */
+                                string[] agc = { Actions.A, Actions.B, Actions.X, Actions.Y, Actions.MdZ,
+                                    Actions.L, Actions.R, Actions.Start };
+                                int[] idgc = { 8, 0, 9, 1, 11, 12, 13, 3 };
+                                string[] gcn = { "A", "B", "X", "Y", "Z", "L", "R", "Start" };
+                                for (int i = 0; i < agc.Length; i++) tap(agc[i], 0, idgc[i], "NGC 1P " + gcn[i]);
+                                /* 4 口：端口 2/3 直接写核心，验证 LibretroCore 的 port2/3 通路。 */
+                                core.SetButton(2, 8, true);
+                                Check(core.GetButton(2, 8), "NGC 3P A → port2");
+                                core.SetButton(2, 8, false);
+                                Check(!core.GetButton(2, 8), "NGC 3P A 松开");
+                                core.SetButton(3, 0, true);
+                                Check(core.GetButton(3, 0), "NGC 4P B → port3");
+                                core.SetButton(3, 0, false);
+                                core.SetAnalog(2, 12345, -6789, 0, 0);
+                                Check(core.GetButton(2, 8) == false, "NGC 3P 摇杆写入不影响按键");
+                            }
+
                             if (kind == "fc")
                             {
                                 Check(k2 != null && k2.Get(Actions.Select) == Keys.None, "FC 2P 没有 Select");
@@ -125,6 +154,8 @@ namespace RetroTool
             if (kind == "pce") return Actions.LibretroIdFor("pce", action);
             if (kind == "ps") return Actions.LibretroIdFor("ps", action);
             if (kind == "ss") return Actions.LibretroIdFor("ss", action);
+            if (kind == "n64") return Actions.LibretroIdFor("n64", action);
+            if (kind == "gc") return Actions.LibretroIdFor("gc", action);
             return Actions.LibretroIdFor("md", action);
         }
 

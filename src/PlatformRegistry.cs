@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace RetroTool
 {
@@ -50,6 +50,21 @@ namespace RetroTool
         public const string MdId = "md";
         public const string PceId = "pce";
         public const string SsId = "ss";
+        public const string N64Id = "n64";
+        public const string GcId = "gc";
+        public const string Ps2Id = "ps2";
+        public const string XboxId = "xbox";
+        public const string MsxId = "msx";
+        public const string X68000Id = "x68000";
+        public const string NeoGeoId = "neogeo";
+        public const string GgId = "gg";
+        public const string SmsId = "sms";
+        public const string DcId = "dc";
+        public const string NgpId = "ngp";
+        public const string WiiuId = "wiiu";
+        public const string Ps3Id = "ps3";
+        public const string X360Id = "x360";
+        public const string PsvId = "psv";
 
         private const string Planned =
             "尚未接入该机种的核心（规划中）。\r\n\r\n" +
@@ -58,8 +73,49 @@ namespace RetroTool
 
         public static readonly PlatformDef[] Platforms = new PlatformDef[]
         {
-            new PlatformDef("msx",     "MSX",        "MSX (MSX2 / Turbo R)",           false, Planned),
-            new PlatformDef("x68000",  "X68000",     "Sharp X68000",                   false, Planned),
+            new PlatformDef("msx",     "MSX",        "MSX (MSX2 / Turbo R)",           true,
+                "MSX 用 BlueMSX 核心（cores\\MSX\\core\\bluemsx_libretro.dll，备用 openmsx）。\r\n" +
+                "BIOS 放 cores\\MSX\\bios\\：MSX.ROM / MSX2.ROM / MSX2P.ROM / DISK.ROM 等（fMSX 的 ROM 可直接用，已随附本机一份）。\r\n" +
+                "ROM：.mx1 / .mx2 / .rom / .dsk / .cas；不需要额外设置就能进游戏。\r\n" +
+                "手柄：十字键 + A/B（2 键）+ Start/Select（MSX 摇杆 1/2）。"),
+            new PlatformDef("x68000",  "X68000",     "Sharp X68000",                   true,
+                "X68000 用 PX68K 核心（cores\\SHARP_X68000\\core\\px68k_libretro.dll）。\r\n" +
+                "BIOS：cores\\SHARP_X68000\\bios\\iplrom.dat + cgrom.dat（需自备；缺了核心会拒绝启动）。\r\n" +
+                "镜像：.xdf / .hdm / .hdf / .d88 / .2hd（软盘/硬盘）；键盘游戏为主，手柄映射按 2 键。"),
+            new PlatformDef("neogeo",  "NEOGEO",     "SNK NeoGeo (AES/MVS) + NeoGeo CD", true,
+                "NEOGEO 用 FBNeo 核心（cores\\SNK_NEO_GEO\\core\\fbneo_libretro.dll）。\r\n" +
+                "街机 ROM：.zip（ROM 集，需要 cores\\SNK_NEO_GEO\\bios\\neogeo.zip BIOS）；NeoGeo CD：.cue + .bin。\r\n" +
+                "手柄：A/B/C/D 四键（RetroPad A/B/X/Y）+ Start/Select，原生 1P/2P。\r\n" +
+                "本机已随附 neogeo.zip 与一张 NeoGeo CD 测试盘（三国志英杰传 RPG 中文版）。"),
+            new PlatformDef("gg",      "GG",         "Sega Game Gear",                 true,
+                "Game Gear 复用 Genesis Plus GX 核心（cores\\SEGA_GAME_GEAR\\core\\genesis_plus_gx_libretro.dll）。\r\n" +
+                "ROM：.gg；不需要 BIOS（可选 sms_bios.bin 只影响 Master System）。\r\n" +
+                "手柄：1 键（A）+ Start；GG 没有 2P。"),
+            new PlatformDef("sms",     "SMS",        "Sega Master System / Mark III",  true,
+                "SMS（日版 Mark III）复用 Genesis Plus GX 核心（cores\\SEGA_MASTER_SYSTEM\\core\\genesis_plus_gx_libretro.dll）。\r\n" +
+                "ROM：.sms；不需要 BIOS。\r\n" +
+                "手柄：1/2 键 + Start；原生 1P/2P（SMS 是两个手柄口）。\r\n" +
+                "Mark III 与 SMS 是同一套硬件（日本叫 Mark III），ROM 通用。"),
+            new PlatformDef("ngp",     "NGPC",       "SNK NeoGeo Pocket / Pocket Color", true,
+                "NGPC 用 Beetle NeoPop（cores\\SNK_NEO_GEO_POCKET_COLOR\\core\\mednafen_ngp_libretro.dll）。\r\n" +
+                "ROM：.ngp / .ngc；BIOS 可选（ngp.bin / ngc.bin，不放也能玩）。\r\n" +
+                "手柄：A/B + 方向 + Option（显示为 Select）。"),
+            new PlatformDef("wiiu",    "WiiU",       "Nintendo Wii U（Cemu）",          true,
+                "Wii U 用 Cemu 核心（cores\\NINTENDO_WII_U\\core\\cemu_libretro.dll），需要 OpenGL。\r\n" +
+                "镜像：.wud / .wux / .wua / .rpx；刷机文件/密钥/系统标题需自备（Cemu 首次运行会要）。\r\n" +
+                "这类重机种倒带关闭、即时存档很大；性能与兼容性后续慢慢调。"),
+            new PlatformDef("ps3",     "PS3",        "Sony PlayStation 3（RPCS3）",     true,
+                "PS3 用 RPCS3 核心（cores\\SONY_PLAYSTATION_3\\core\\rpcs3_libretro.dll），需要 OpenGL/Vulkan。\r\n" +
+                "内容：.iso / .pkg；**需要 PS3 固件**（PS3UPDAT.PUP，放进 cores\\SONY_PLAYSTATION_3\\bios\\），体积很大、需自备。\r\n" +
+                "重机种：倒带关闭。"),
+            new PlatformDef("x360",    "X360",       "Microsoft Xbox 360（Xenia）",     true,
+                "Xbox 360 用 Xenia-edge 核心（cores\\MICROSOFT_XBOX_360\\core\\xenia_edge_libretro.dll），需要 OpenGL。\r\n" +
+                "内容：.xex / .iso；HDD/系统文件可选，多数游戏可直接启动。\r\n" +
+                "重机种：倒带关闭。"),
+            new PlatformDef("psv",     "PSV",        "Sony PlayStation Vita（Vita3K）", true,
+                "PS Vita 用 Vita3K 核心（cores\\SONY_PLAYSTATION_VITA\\core\\vita3k_libretro.dll），需要 OpenGL。\r\n" +
+                "内容：.vpk；**需要 Vita 固件**（放在存档/系统目录，首次运行会要），需自备。\r\n" +
+                "重机种：倒带关闭。"),
             new PlatformDef("nes",     "FC/NES",     "Nintendo Famicom / NES",         true,
                 "FC/NES 用 Mesen 核心（cores\\mesen_libretro.dll，备用 FCEUmm），原生支持 1P/2P 双手柄。\r\n" +
                 "FC 1P 有 A/B/Start/Select；FC 2P 手柄没有 Select，按键设置里不会出现 Select。\r\n" +
@@ -85,6 +141,28 @@ namespace RetroTool
                 "PS1 支持 PCSX-ReARMed / Beetle PSX / SwanStation，本页可选择核心；支持 Cue+Bin / CCD+IMG / ISO。\r\n" +
                 "需要 cores\\SONY_PLAYSTATION\\bios\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）BIOS。\r\n" +
                 "原生 1P/2P；原生存档写入本页管理的 128KB 记忆卡文件。"),
+            new PlatformDef(N64Id,     "N64",        "Nintendo 64",                    true,
+                "N64 用 ParaLLEl N64 / Mupen64Plus-Next 核心，默认走 **软件渲染（Angrylion，精确、4:3 640×240 活动画面）**。\r\n" +
+                "不需要 BIOS；ROM 支持 .n64 / .z64 / .v64 / .ndd（16 MB 卡带）。\r\n" +
+                "手柄：A/B + Z（扳机）+ L/R + 十字键 + 左摇杆；C 按键用右摇杆（键盘默认小键盘 8/5/4/6）。\r\n" +
+                "即时存档约 16.8 MB/份；倒带 1 秒一个快照。"),
+            new PlatformDef(GcId,      "NGC/WII",   "Nintendo GameCube / Wii",        true,                "NGC/Wii 用 Dolphin 核心（cores\\NINTENDO_GAMECUBE\\core\\dolphin_libretro.dll），需要显卡 OpenGL 3.3。\r\n" +
+                "必须安装 Dolphin 的 Sys 目录：cores\\NINTENDO_GAMECUBE\\bios\\dolphin-emu\\Sys\\（取自 Dolphin 官方包 Data/Sys，约 5 MB）。\r\n" +
+                "镜像：.iso / .gcm / .rvz / .wbfs / .ciso / .gcz / .wad / .dol；.iso 按 0x1C 的 GC 盘标志识别。\r\n" +
+                "手柄：GC 布局 A/B/X/Y + Z（R1）+ L（L2）/ R（R2）+ 十字键 + 左摇杆 + C 摇杆（右摇杆）。\r\n" +
+                "Wii 目前按 GC 手柄/经典手柄方式映射，Wiimote 体感/指针尚未接入。"),
+            new PlatformDef(Ps2Id,     "PS2",        "Sony PlayStation 2",             true,
+                "PS2 用 PCSX2（ParaLLEl PS2）核心，备用 Play!；默认 OpenGL 硬件渲染（也可在专业核心选项里改 Software）。\r\n" +
+                "需要 PS2 BIOS（4 MB）：cores\\SONY_PLAYSTATION_2\\bios\\pcsx2\\bios\\scph39001.bin（美）/ scph50003.bin（欧）/ scph10000.bin（日）。\r\n" +
+                "镜像：.iso / .cso / .zso / .chd / .cue；.iso 按 SYSTEM.CNF 里的 BOOT2 判 PS2（不会再误判成 PS1）。\r\n" +
+                "手柄：DualShock 2 —— ○×△□ + L1/R1/L2/R2/L3/R3 + 十字键 + 左右双摇杆；1P/2P。\r\n" +
+                "即时存档约 46 MB/份；倒带关闭。"),
+            new PlatformDef(XboxId,    "XBOX",       "Microsoft Xbox（初代）",          true,
+                "初代 Xbox 用 xemu 核心（cores\\MICROSOFT_XBOX\\core\\xemu_libretro.dll），默认 OpenGL 渲染。\r\n" +
+                "必须自备（版权文件）：cores\\MICROSOFT_XBOX\\bios\\xemu\\mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB）。\r\n" +
+                "硬盘镜像 xbox_hdd.qcow2 已随附（xemu 官方 1.0 镜像，稀疏文件）。\r\n" +
+                "镜像：.iso / .xiso；手柄：A/B/X/Y + White/Black + 左右扳机 + 十字键 + 左右摇杆 + Start/Back。\r\n" +
+                "缺 MCPX/BIOS 时核心会拒绝载入，设置页会显示缺哪个文件。"),
             new PlatformDef(GbcId,     "GB/C",       "Game Boy / Game Boy Color",      true,
                 "GB 卡按 DMG 跑、GBC 卡按 CGB 跑（与“GBA 里插 GB 卡”一致）。\r\n" +
                 "机型可以强制成 SGB/CGB/AGB；调色板只影响非彩色的 GB 卡。\r\n" +
@@ -109,9 +187,11 @@ namespace RetroTool
                 "系统数据：把 Citra/Azahar 的 sysdata 放到 cores\\NINTENDO_3DS\\bios\\sysdata\\（共享字体），否则部分游戏起不来。\r\n" +
                 "倒带不支持（状态极大）；即时存档是否可用取决于核心。\r\n" +
                 "画面是上下双屏（上屏 400×240、下屏 320×240），触摸点下屏。"),
-            new PlatformDef("psv",     "PSV",        "PlayStation Vita",               false, Planned),
-            new PlatformDef("neogeo",  "NeoGeo",     "SNK Neo Geo AES",                false, Planned),
-            new PlatformDef("ngp",     "NGP/C",      "Neo Geo Pocket / Color",         false, Planned),
+            new PlatformDef("dc",      "DC",         "Sega Dreamcast",                 true,
+                "Dreamcast 用 Flycast 核心（cores\\SEGA_DREAMCAST\\core\\flycast_libretro.dll），默认 OpenGL。\r\n" +
+                "BIOS（可选）：cores\\SEGA_DREAMCAST\\bios\\dc_boot.bin（2 MB）+ dc_flash.bin（128 KB）；\r\n" +
+                "没有 BIOS 时自动改用核心的 HLE BIOS（兼容性略差，但能跑 homebrew/部分游戏）。\r\n" +
+                "镜像：.gdi / .cdi / .cue（GD-ROM）；手柄：A/B/X/Y + L/R 扳机 + 十字键 + 摇杆；1P/2P。"),
             new PlatformDef("ws",      "WS/C",       "Bandai WonderSwan / Color",      false, Planned),
         };
 
@@ -144,6 +224,37 @@ namespace RetroTool
                     return "ps";
                 case RetroPlatform.SS:
                     return SsId;
+                case RetroPlatform.N64:
+                    return N64Id;
+                case RetroPlatform.GameCube:
+                case RetroPlatform.Wii:
+                    return GcId;
+                case RetroPlatform.PS2:
+                    return Ps2Id;
+                case RetroPlatform.Xbox:
+                    return XboxId;
+                case RetroPlatform.MSX:
+                    return MsxId;
+                case RetroPlatform.X68000:
+                    return X68000Id;
+                case RetroPlatform.NeoGeo:
+                    return NeoGeoId;
+                case RetroPlatform.GameGear:
+                    return GgId;
+                case RetroPlatform.MasterSystem:
+                    return SmsId;
+                case RetroPlatform.Dreamcast:
+                    return DcId;
+                case RetroPlatform.NGPC:
+                    return NgpId;
+                case RetroPlatform.WiiU:
+                    return WiiuId;
+                case RetroPlatform.PS3:
+                    return Ps3Id;
+                case RetroPlatform.Xbox360:
+                    return X360Id;
+                case RetroPlatform.PSV:
+                    return PsvId;
                 default:
                     return GbaId;
             }

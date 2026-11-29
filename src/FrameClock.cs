@@ -29,6 +29,17 @@ namespace RetroTool
         private static IntPtr _timer = IntPtr.Zero;
         private static bool _tried;
 
+        [DllImport("winmm.dll")]
+        private static extern uint timeBeginPeriod(uint milliseconds);
+
+        static FrameClock()
+        {
+            /* 高精度等待定时器不可用时，系统定时器分辨率默认 15.6 ms：
+               Flycast 每帧要等 ~2 ms 会被睡成 ~15 ms，60fps 直接掉到 30fps。
+               把进程定时器精度提到 1 ms，退化的普通定时器也能等准。 */
+            try { timeBeginPeriod(1); } catch { }
+        }
+
         private static IntPtr GetTimer()
         {
             if (_timer != IntPtr.Zero) return _timer;
