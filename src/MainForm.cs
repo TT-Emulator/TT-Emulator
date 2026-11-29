@@ -3228,6 +3228,7 @@ internal sealed class MainForm : Form
 			{
 			}
 			_core = null;
+			LibretroCore.ActiveCoreLoaded = false;
 		}
 		try
 		{
@@ -3346,6 +3347,9 @@ internal sealed class MainForm : Form
 			libretroCore.Rumble += OnCoreRumble;
 			libretroCore.RumbleEnabled = _rumbleEnabled;
 			_core = libretroCore;
+			/* 提示 CoreRegistry：本进程已有活跃核心，别的“框架型”核心（RPCS3 等）
+			   不能再在本进程 LoadLibrary，否则设置页扫描时直接 fatal error。 */
+			LibretroCore.ActiveCoreLoaded = true;
 			_activeCorePath = text;
 			_activeSaveDir = saveDir;
 			return true;
@@ -3354,6 +3358,7 @@ internal sealed class MainForm : Form
 		{
 			MessageBox.Show(ex.Message, "加载核心失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
 			_core = null;
+			LibretroCore.ActiveCoreLoaded = false;
 			return false;
 		}
 	}
@@ -7597,8 +7602,15 @@ private void PressButton(int id, bool down)
 		{
 			int slot = PickDcRewindBufferSlow();
 			if (slot < 0) return;
+			long wrote0 = Stopwatch.GetTimestamp();
 			array = _core.SerializeInto(_dcRewindBuffers[slot]);
 			_dcRewindBuffers[slot] = array;
+			SnapLog(string.Format("serialize slot={0} n={1} b0={2} b1={3} q={4} took={5:0.0}ms mem={6}MB",
+				slot, array == null ? -1 : array.Length,
+				_dcRewindBuffers[0] == null ? -1 : _dcRewindBuffers[0].Length,
+				_dcRewindBuffers[1] == null ? -1 : _dcRewindBuffers[1].Length,
+				_rawRewind.Count, (Stopwatch.GetTimestamp() - wrote0) * 1000.0 / Stopwatch.Frequency,
+				Environment.WorkingSet / (1024 * 1024)));
 		}
 		else
 		{
@@ -7657,9 +7669,21 @@ private void PressButton(int id, bool down)
 		return -1;
 	}
 
-	private void EnsureRewindWorker()
+	/// <summary>倒带快照诊断（RETROTOOL_SNAP_LOG=1）：记录每次 serialize/压缩的大小、耗时与内存。</summary>
+	private void SnapLog(string message)
 	{
-		if (_rewindWorker != null) return;
+		if (Environment.GetEnvironmentVariable("RETROTOOL_SNAP_LOG") != "1") return;
+		try
+		{
+			string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "dc-snap.log");
+			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " " + message + "\r\n", Encoding.UTF8);
+		}
+		catch { }
+	}
+
+	private void EnsureRewindWorker()
+	{		if (_rewindWorker != null) return;
 		_rewindWorker = new Thread(RewindWorkerLoop);
 		_rewindWorker.IsBackground = true;
 		_rewindWorker.Name = "PS1-rewind-compress";
@@ -7678,6 +7702,8 @@ private void PressButton(int id, bool down)
 			}
 			byte[] packed = Compress(raw.Data);
 			if (packed == null) continue;
+			SnapLog(string.Format("packed raw={0} packed={1} mem={2}MB",
+				raw.Data.Length, packed.Length, Environment.WorkingSet / (1024 * 1024)));
 			lock (_rewindLock)
 			{
 				_snapshots.Add(new RewindSnapshot { Frame = raw.Frame, Data = packed });
@@ -9653,6 +9679,14 @@ private void PressButton(int id, bool down)
 			{
 			}
 		}
+		if (_platform == RetroPlatform.Dreamcast)
+		{
+			/* Flycast 的退出收尾（GL/音频线程 + DLL 卸载）会 0xC0020001（KERNELBASE.dll，
+			   实测关窗必崩）。VMU 卡/存档已在上面 SaveSram 落盘，直接结束进程。 */
+			LoadTrace("closing dc exit");
+			try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
+			Environment.Exit(0);
+		}
 		if (_ndsLinkRole > 0)
 		{
 			StopNdsLink();
@@ -9703,6 +9737,7 @@ private void PressButton(int id, bool down)
 		{
 			_core.Dispose();
 			_core = null;
+			LibretroCore.ActiveCoreLoaded = false;
 		}
 		/* Dolphin 的 GL 线程在进程收尾时会和 NVIDIA 驱动打架（nvoglv64.dll 0xC0000005），
 		   smoke/正常关窗都复现。存档已在上面落盘，GC/Wii 直接结束进程，避免崩溃弹窗。 */

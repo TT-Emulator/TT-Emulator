@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**710,656 B**，SHA-256 `4DEA1EC0678CE19970B30106AB6D476B4F50B137573BA589F641754DCC43D841`；
-> 构建时间 2026-11-29 20:10:44；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**712,192 B**，SHA-256 `27CC826DBB5B0FB7252CAF8BED55844D16AA363200375661D704041600E15E15`；
+> 构建时间 2026-11-29 20:39:27；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `a6382e6`（2026-11-29 20:12，源码/交接档同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -63,8 +63,10 @@
 >   `dc_flash_wb.bin` 可选、`dc_nvmem.bin` 核心自生成、`fsca-table.bin` 是 NAOMI 用的。
 >   **VMU 仍未被游戏识别**：即使 A1 放了格式化好的卡，游戏仍提示“需要 11 格空卡”，
 >   且核心不会自动创建 `vmu_save_A1.bin` —— 下一步对照 Flycast 自己的 VMU 生成方式。
-> - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 30 秒
->   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4 / maxGap 34.5ms，音频 1.04 倍实时、稳态欠载 0/丢样 0**：
+> - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 3 分钟长跑稳定
+>   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4~29.5 / maxGap 34.5ms**；
+>   音频稳态 **1.003~1.005 倍实时**（整段 dump 的 1.04 是启动+BIOS→游戏切模式的补偿，不是时钟漂移），
+>   音频队列 22~59ms、稳态欠载 0/丢样 0、Guard 命中 0。
 >   ① **倒带快照**：Flycast 状态 36 MB，serialize 19ms + Deflate 157ms，原来每 12 帧（≈0.36s）在渲染线程同步做，
 >   每 0.36s 卡 180ms → 33fps 且整机变慢（实测游戏只跑到 0.73 倍实时）。现在 DC 与 PS/SS/NDS/3DS/PSP 一样
 >   **压缩交给后台线程**，快照 1/s，并用两块 36MB 缓冲区轮换（`SerializeInto`）避免每秒 36MB 的 LOH GC；
@@ -74,8 +76,18 @@
 >   把“没存过设置”的机种倒带静默关掉；`_rewindEnabled` 之前根本没被 `AddSnapshotLocked` 读取。
 >   倒带回归 `tools\bin\DcRewindTest.exe` PASS（10 张快照、回退 59 帧、步进、取消、恢复 30fps），
 >   倒带/即时存档的状态操作改走渲染线程（Flycast 的 unserialize 会碰 GL，UI 线程直接调会崩）。
->   详见 [3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md §3.5](handover/3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md)，
->   证据 `notes\dc-accept.txt`、`notes\perf.log`、`screenshots\dc-accept\`。
+> - **游戏运行中打开系统设置 / 关窗崩溃（第八十六轮，2026-11-29，已修）**：用户实测点“系统设置”就崩。
+>   根因：设置页扫描核心时对 `rpcs3_libretro.dll` 等“框架型”核心做 `LoadLibrary`，和已经初始化的核心
+>   同进程时 RPCS3 直接打 `RPCS3(libretro) fatal error: SetUnhandledExceptionFilter() failed.` 并 0xC0000005。
+>   修法：`LibretroCore.ActiveCoreLoaded` 标记 + RPCS3/Cemu/Xenia/Vita3K 这四类在游戏运行中改走
+>   `tools\bin\CoreInfoProbe.exe` 子进程探测，本进程绝不加载。回归 `tools\bin\DcSettingsOpenTest.exe`
+>   （DC 跑着时构造设置页）**814ms 打开、无 fatal、进程存活**；真实 exe 按 F1 开设置再关窗
+>   **exit code 0、无崩溃事件**。
+>   另修：**DC 关窗必崩 0xC0020001（KERNELBASE，Flycast 退出收尾）** —— 现在 `SaveSram`（含 VMU 回写）之后
+>   直接 TerminateProcess，和 GC/Wii 同一策略；实测关窗 exit 0、`memorycard1.vmu` 已落盘。
+>   详见 [3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md §3.5](handover/3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md) 与
+>   [1-前端与框架.md §4.0.4](handover/1-前端与框架.md)，证据 `notes\dc-accept.txt`、`notes\perf.log`、
+>   `notes\dc-180s-fixed.txt`、`screenshots\dc-accept\`。
 > - **资产审计（第八十三轮，PASS）**：用户定规矩“所有用过的核心/BIOS 必须物理放在项目内，不许外链”，
 >   新增 `tools\AuditAssets.ps1`：主核心缺失 0、备用/别名缺失 0、必需 BIOS 缺失 0、指向项目外的链接 0、
 >   源码外部绝对路径 0；8 个 `tools\bin\*` 链接都指向项目自身；Xbox BIOS 增加根目录↔`xemu\` 双向镜像。

@@ -643,6 +643,64 @@ namespace RetroTool
         }
 
         /// <summary>
+        /// 本进程已经加载/初始化过 libretro 核心（游戏运行中）。RPCS3/Cemu 这类“框架型”核心的 DLL
+        /// 初始化会调用 SetUnhandledExceptionFilter；和已经初始化过的核心同进程加载会直接
+        /// “RPCS3(libretro) fatal error: SetUnhandledExceptionFilter() failed.” + 0xC0000005
+        /// （实测：Flycast 跑着时打开系统设置 → 扫描核心 → 进程崩）。
+        /// 这类核心在游戏运行中改走子进程 CoreInfoProbe.exe 探测，绝不在本进程 LoadLibrary。
+        /// </summary>
+        public static volatile bool ActiveCoreLoaded;
+
+        private static bool MustProbeInHelperProcess(string corePath)
+        {
+            string file = Path.GetFileName(corePath) ?? "";
+            return string.Equals(file, "rpcs3_libretro.dll", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(file, "cemu_libretro.dll", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(file, "xenia_edge_libretro.dll", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(file, "vita3k_libretro.dll", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>用 tools\bin\CoreInfoProbe.exe 在独立进程里读 library_name/version（安全，慢一点）。</summary>
+        private static bool PeekSystemInfoInHelperProcess(string corePath, out string name, out string version)
+        {
+            name = "";
+            version = "";
+            try
+            {
+                string exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "bin", "CoreInfoProbe.exe");
+                if (!File.Exists(exe))
+                {
+                    exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "CoreInfoProbe.exe");
+                }
+                if (!File.Exists(exe)) return false;
+                System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(
+                    exe, "\"" + Path.GetFullPath(corePath) + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(psi))
+                {
+                    string stdout = p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(20000))
+                    {
+                        try { p.Kill(); } catch { }
+                        return false;
+                    }
+                    foreach (string raw in stdout.Split('\n'))
+                    {
+                        string line = raw.Trim();
+                        if (line.StartsWith("name=", StringComparison.Ordinal)) name = line.Substring(5).Trim();
+                        else if (line.StartsWith("version=", StringComparison.Ordinal)) version = line.Substring(8).Trim();
+                    }
+                }
+                return !string.IsNullOrEmpty(name);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
         /// 只读出核心的 library_name / library_version（用于“添加核心”时识别），
         /// 不初始化核心、不注册回调、不碰视频。
         /// </summary>
@@ -650,6 +708,10 @@ namespace RetroTool
         {
             name = "";
             version = "";
+            if (ActiveCoreLoaded && MustProbeInHelperProcess(corePath))
+            {
+                return PeekSystemInfoInHelperProcess(corePath, out name, out version);
+            }
             IntPtr handle = IntPtr.Zero;
             try
             {
