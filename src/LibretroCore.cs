@@ -249,6 +249,7 @@ namespace RetroTool
     internal sealed class LibretroCore : IDisposable
     {
         private const uint DEVICE_JOYPAD = 1;
+        private const uint DEVICE_NONE = 0;
         private const uint DEVICE_POINTER = 6;
         private const uint DEVICE_ANALOG = 5;
         private const uint MEMORY_SAVE_RAM = 0;
@@ -1201,10 +1202,36 @@ namespace RetroTool
             return AfterLoad();
         }
 
-        private bool AfterLoad()
+        /// <summary>
+        /// 设置手柄端口。DC（Flycast）有特殊要求：它要“4 个端口都被 front-end 初始化过”之后
+        /// 才会在 retro_set_controller_port_device 里调用 update_variables(false)，
+        /// 解析扩展槽选项（reicast_device_portN_slot1=VMU）。只设端口 0 的话扩展槽永远是 None，
+        /// 主设备/VMU 根本不会创建 → 游戏一直提示“需要记忆卡”。
+        /// 所以 DC 必须把 0/1 设成 JOYPAD、2/3 设成 NONE（RetroArch 也是这么做的）。
+        /// </summary>
+        private void SetupControllerPorts()
         {
-            _loaded = true;
+            if (_setControllerPort == null) return;
+            if (Environment.GetEnvironmentVariable("RETROTOOL_DC_PORTS_LOG") == "1")
+            {
+                try
+                {
+                    string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                    Directory.CreateDirectory(dir);
+                    File.AppendAllText(Path.Combine(dir, "dc-ports.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " enter: platform=" + Platform +
+                        " loaded=" + _loaded + "\r\n", Encoding.UTF8);
+                }
+                catch { }
+            }
             _setControllerPort(0, DEVICE_JOYPAD);
+            if (Platform == RetroPlatform.Dreamcast)
+            {
+                _setControllerPort(1, DEVICE_JOYPAD);
+                _setControllerPort(2, DEVICE_NONE);
+                _setControllerPort(3, DEVICE_NONE);
+                return;
+            }
             /* 原生双打机种：把 2P 端口也设为手柄。GB/GBC/NDS 等单打机种不设，避免多余端口。 */
             if (Platform == RetroPlatform.FC || Platform == RetroPlatform.SFC ||
                 Platform == RetroPlatform.MD || Platform == RetroPlatform.Pce || Platform == RetroPlatform.PceCd ||
@@ -1212,6 +1239,12 @@ namespace RetroTool
             {
                 _setControllerPort(1, DEVICE_JOYPAD);
             }
+        }
+
+        private bool AfterLoad()
+        {
+            _loaded = true;
+            SetupControllerPorts();
             _getAvInfo(out _av);
 
             if (UseAudio)

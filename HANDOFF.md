@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**716,800 B**，SHA-256 `FD09328B6E494CC6420C6BE35DF6992E9D168A03C4F32070F5653A2022968BB0`；
-> 构建时间 2026-11-29 21:15:15；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**718,848 B**，SHA-256 `94425782A6D42025662F704AB2C5A7FA0CF0938186281E79CA6F04B4FAC69A36`；
+> 构建时间 2026-11-29 21:58:11；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `a6382e6`（2026-11-29 20:12，源码/交接档同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -63,8 +63,19 @@
 >   前端现在自动镜像（实测删掉子目录后可补回），真实主窗口能看到 DC 红螺旋开机 logo
 >   （`screenshots\dc-mirror\t010.png`）。
 >   `dc_flash_wb.bin` 可选、`dc_nvmem.bin` 核心自生成、`fsca-table.bin` 是 NAOMI 用的。
->   **VMU 仍未被游戏识别**：即使 A1 放了格式化好的卡，游戏仍提示“需要 11 格空卡”，
->   且核心不会自动创建 `vmu_save_A1.bin` —— 下一步对照 Flycast 自己的 VMU 生成方式。
+>   **VMU 已修（2026-11-29 第八十六轮）**：游戏不再提示“需要 11 格空卡”，能正常进游戏并写卡。
+>   根因两条：① **Flycast 只有在 4 个手柄端口都被 front-end 初始化过之后**才会执行
+>   `update_variables(false)` 解析扩展槽选项（`reicast_device_portN_slot1=VMU`）；前端原来只设端口 0，
+>   扩展槽永远是 None → VMU 设备根本没创建（证据：`bios\dc\vmu_save_B1.bin` 从不生成、A1 mtime 不变）。
+>   现在 `LibretroCore.SetupControllerPorts` 对 DC 设 0/1=JOYPAD、2/3=NONE（RetroArch 同做法）。
+>   ② `tools\vmu-blank.bin` 是**畸形空白卡**：根块 0x1FE00 有 0x55，但媒体信息 0x1FE40 的 u16=0x0000
+>   （Flycast 判“未格式化”的分支），游戏看到的是坏卡/0 格。已换成 Flycast 自带 `vmu_default`
+>   解压出的合法空白卡（并内嵌 274 B zlib 兜底），`DcVmuTool.IsFormatted` 也改为同时校验
+>   0x1FE40 == 0x00FF；坏卡会被自动重建。
+>   实测：`screenshots\dc-vmu-test6\t015.png`（内容警告）/`t020.png`（Sofdec logo），
+>   A1 mtime 被游戏更新、关窗后 `memorycard1.vmu` 与 A1 哈希一致（回写成功）；
+>   删掉全部卡后重跑自动新建合法卡（`dc-vmu-new`）；把 0x1FE40 清零模拟坏卡后重跑自动修复（`dc-vmu-invalid`）。
+>   注：2P 端口会额外生成 `bios\dc\vmu_save_B1.bin`（未纳入前端卡管理器）。
 > - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 3 分钟长跑稳定
 >   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4~29.5 / maxGap 34.5ms**；
 >   音频稳态 **1.003~1.005 倍实时**（整段 dump 的 1.04 是启动+BIOS→游戏切模式的补偿，不是时钟漂移），
