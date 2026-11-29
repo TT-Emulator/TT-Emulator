@@ -4,6 +4,7 @@
 > 当前 `RetroTool.exe`：**649,216 B**，SHA-256 `4CAE733FD0BE5BFF606C444B4E01429BE289DCBD21C628E1AE7DCE0969033D83`；
 > 构建时间 2026-11-29 13:29:43；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
+> **Git 同步：`TT-Emulator-Repo` master 提交 `e0537d2`（2026-11-29，源码/交接档同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
 > - **存储布局重构（第四十四轮）**：`cores\<机种全称>\core|bios`、`saves\<机种全称>\…`；PS/SS/PCE-CD 单卡文件，PSP/3DS 整机目录；多份存档用户选择并写回选中文件；旧数据已迁移（备份在 `notes\backups\storage-*`）。详见 [4-存储布局.md](handover/4-存储布局.md)。
 > - **NDS 竖屏双方向**（CW/CCW），分离式/贴合/自由双窗口三种呈现都保留，切换即时生效；
@@ -49,7 +50,7 @@
 - **2026-11-29 第七十三轮：交接档整理并同步 GitHub**
   - 把本轮默认模式、专业选项、设置自适应、简易预设、倒带暂停/步进/静音、诊断工具 STA 修复写入本交接档。
   - 将当前 `src/`、`handover/`、`tools/` 源码、根目录文档同步到 `C:\Users\wxj85\Desktop\TT-Emulator-Repo` 后提交推送。
-  - 具体提交号以 `git log -1` 为准；exe 构建号见文档顶部。
+  - 已同步到 `TT-Emulator-Repo` master 提交 `e0537d2`；exe 构建号见文档顶部。
 ## 开发环境：Git 代理（2026-11-28 配置）
 
 - 配置位置：`C:\Users\wxj85\.gitconfig`（Git **global**，不是本仓库配置）
