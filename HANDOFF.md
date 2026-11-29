@@ -1515,3 +1515,20 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - 日志：`RETROTOOL_LS_TRACE=1` 时核心往 stderr 打 `[lspi]`（load/start/finish/wait/frame）；
   旧 netlink 仍写 `notes\link-diag-*.txt` 等
 - 历史归档：`_scratch\HANDOFF-archive-2026-10-31.md`
+
+---
+
+## 2026-11-30 第七十四轮：X68000 性能修复（回放快照拖慢主循环）
+
+- 现象：X68000 主窗口长期 ~50fps（目标 55.5），每秒 4~5 次长帧、音频欠载 +9000/s；GBA 同前端 59.7fps 正常。
+- 根因：X68000 走轻量回放路径（5 次/秒快照），`Serialize`+`Compress` 同步跑在渲染线程，周期性阻塞主循环。
+- 修复（`src/Platform.cs`、`src/MainForm.cs`）：
+  - `RewindRate(X68000)` 5/s → 2/s，加入 `RewindStepFrames` 重状态机种；
+  - `AddSnapshotLocked` 让 X68000 复用 DC 的可复用缓冲区 + `SerializeInto`，并把 Deflate 移到后台 worker。
+- 实测（`tools\bin\PspSoakTest.exe`，已同源重编译）：
+  - Human68k 3.02：50.6 → **55.5fps**，longRuns 50/s → **0**，underrun +9000/s → **0**；
+  - 悪魔城ドラキュラ HDF：51.6 → **55.5fps**（30 秒 PASS，0 长帧/0 欠载）；
+  - 杂志启动盘：50.6 → **55.5fps**。
+- 回放功能保留（`snaps 20/10s、rw=On`）。
+- 详见 [3.16-X68000-性能修复.md](handover/3.16-X68000-性能修复.md)；证据图 `handover/images/sugoi-*.png`。
+- 回滚：`src/MainForm.cs.bak-x68perf`、`src/Platform.cs.bak-x68perf`、`RetroTool.exe.bak-x68perf`（exe 不入库）。

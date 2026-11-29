@@ -179,6 +179,8 @@ namespace RetroTool
                     return 1;
                 case RetroPlatform.NDS:
                     return 2;
+                case RetroPlatform.X68000:
+                    return 2;
                 default:
                     return 5;
             }
@@ -195,6 +197,7 @@ namespace RetroTool
                 platform == RetroPlatform.Dreamcast ||
                 platform == RetroPlatform.NDS || platform == RetroPlatform.ThreeDS ||
                 platform == RetroPlatform.PSP || platform == RetroPlatform.N64 ||
+                platform == RetroPlatform.X68000 ||
                 platform == RetroPlatform.GameCube || platform == RetroPlatform.Wii ||
                 platform == RetroPlatform.PS2 || platform == RetroPlatform.Xbox ||
                 platform == RetroPlatform.WiiU || platform == RetroPlatform.PS3 ||

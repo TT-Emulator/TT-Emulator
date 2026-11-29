@@ -7664,7 +7664,7 @@ private void PressButton(int id, bool down)
 			return;
 		}
 		byte[] array;
-		if (_platform == RetroPlatform.Dreamcast)
+		if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.X68000)
 		{
 			int slot = PickDcRewindBufferSlow();
 			if (slot < 0) return;
@@ -7687,7 +7687,7 @@ private void PressButton(int id, bool down)
 			return;
 		}
 		if (_platform == RetroPlatform.PS || _platform == RetroPlatform.SS ||
-			_platform == RetroPlatform.Dreamcast ||
+			_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.X68000 ||
 			_platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS || _platform == RetroPlatform.PSP)
 		{
 			/* 大状态机种：序列化留在渲染线程，压缩交给后台；队列最多留 N 份，防止压缩跟不上时吃内存。
