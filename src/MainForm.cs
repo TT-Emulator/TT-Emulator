@@ -1920,6 +1920,16 @@ internal sealed class MainForm : Form
 		}
 		_core.SetCoreOption("mgba_use_bios", "ON");
 		_core.SetCoreOption("mgba_skip_bios", _bootAnimation ? "OFF" : "ON");
+		if (_platform == RetroPlatform.Xbox)
+		{
+			/* HDD 在 saves\MICROSOFT_XBOX\hdd\：用核心选项下发绝对路径，不复制进 cores\。
+			   必须在这里设——ApplyLinkOptions() 刚 ClearCoreOptions() 过，EnsureCore 里设的已被清掉。 */
+			string xboxHdd = XboxHdd.Resolve();
+			if (!string.IsNullOrEmpty(xboxHdd))
+			{
+				_core.SetCoreOption("xemu_hdd_path", xboxHdd);
+			}
+		}
 		if (_platform == RetroPlatform.NDS)
 		{
 			// 新核心 melonDS DS 的选项键与老 melonDS 不同（screen_layout1/8、boot_mode…）。
@@ -3233,20 +3243,32 @@ internal sealed class MainForm : Form
 		}
 		if (platform == RetroPlatform.Xbox)
 		{
-			/* xemu 只认 <system>\xemu\；根目录的两个引导文件镜像过去（子目录临时）。 */
+			/* xemu 只认 <system>\xemu\；根目录的两个引导文件镜像过去（子目录临时）。
+			   硬盘镜像不再放核心目录：搬到 saves\MICROSOFT_XBOX\hdd\，用核心选项 xemu_hdd_path 直接指过去，
+			   **不复制**（旧位置只在第一次载入时改名搬走）。 */
 			BiosMirror.Mirror("xbox");
+			string hddMoved;
+			if (XboxHdd.MigrateLegacy(out hddMoved) && !string.IsNullOrEmpty(hddMoved))
+			{
+				ShowTitleInfo(hddMoved);
+			}
 			string xemuDir = Path.Combine(StorageLayout.BiosDir("xbox"), "xemu");
 			bool hasMcpx = File.Exists(Path.Combine(xemuDir, "mcpx_1.0.bin"));
 			bool hasFlash = File.Exists(Path.Combine(xemuDir, "Complex_4627v1.03.bin"));
-			bool hasHdd = File.Exists(Path.Combine(xemuDir, "xbox_hdd.qcow2"));
 			if (!hasMcpx || !hasFlash)
 			{
 				MessageBox.Show(
 					"初代 Xbox 需要自备两个版权文件（本程序不提供）：\r\n" + xemuDir + "\\mcpx_1.0.bin（512 B）\r\n" +
 					xemuDir + "\\Complex_4627v1.03.bin（256 KB 或 1 MB）\r\n\r\n" +
-					(hasHdd ? "硬盘镜像 xbox_hdd.qcow2 已就位。" : "另外缺 xbox_hdd.qcow2（xemu 官方 HDD 镜像）。"),
+					"硬盘镜像：" + (XboxHdd.Exists
+						? XboxHdd.Resolve() + "（已就位）"
+						: XboxHdd.DefaultPath + "（首次载入时由 xemu 自动生成，约 1.6 MB）"),
 					"缺少 Xbox 引导文件", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return false;
+			}
+			if (!XboxHdd.Exists)
+			{
+				ShowTitleInfo("首次载入 Xbox：xemu 会自动生成官方 Dashboard 硬盘镜像（8 GB 虚拟容量，实际约 1.6 MB）");
 			}
 		}
 		string text = ResolveCorePath(platform);
@@ -3327,6 +3349,18 @@ internal sealed class MainForm : Form
 				}
 			}
 			libretroCore.SystemDirectory = biosDir;
+			if (platform == RetroPlatform.Xbox)
+			{
+				/* 仅作 Init 阶段兜底；真正生效的是 ApplyPlatformOptions()——载入流程里
+				   ApplyLinkOptions() 会先 ClearCoreOptions()，这里设的会被清掉。
+				   目录要先建好：HDD 缺失时 xemu 会直接往这个路径写自带 Dashboard。 */
+				try { Directory.CreateDirectory(XboxHdd.Dir); } catch { }
+				string xboxHdd = XboxHdd.Resolve();
+				if (!string.IsNullOrEmpty(xboxHdd))
+				{
+					libretroCore.SetCoreOption("xemu_hdd_path", xboxHdd);
+				}
+			}
 			if (platform == RetroPlatform.SS || platform == RetroPlatform.PS)
 			{
 				libretroCore.AllowHwRender = false;

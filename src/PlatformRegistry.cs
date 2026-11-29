@@ -160,7 +160,7 @@ namespace RetroTool
             new PlatformDef(XboxId,    "XBOX",       "Microsoft Xbox（初代）",          true,
                 "初代 Xbox 用 xemu 核心（cores\\MICROSOFT_XBOX\\core\\xemu_libretro.dll），默认 OpenGL 渲染。\r\n" +
                 "必须自备（版权文件）：cores\\MICROSOFT_XBOX\\bios\\mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB）；设置页“添加 BIOS…”可导入，载入时临时镜像到 xemu\\。\r\n" +
-                "硬盘镜像 xbox_hdd.qcow2 已随附（xemu 官方 1.0 镜像，稀疏文件）。\r\n" +
+                "硬盘镜像在 saves\\MICROSOFT_XBOX\\hdd\\；设置页“新建硬盘镜像…”由核心直接生成，不复制进 cores\\。\r\n" +
                 "镜像：.iso / .xiso；手柄：A/B/X/Y + White/Black + 左右扳机 + 十字键 + 左右摇杆 + Start/Back。\r\n" +
                 "缺 MCPX/BIOS 时核心会拒绝载入，设置页会显示缺哪个文件。"),
             new PlatformDef(GbcId,     "GB/C",       "Game Boy / Game Boy Color",      true,

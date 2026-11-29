@@ -45,3 +45,18 @@
 |---|---|
 | `MigrateStorage.ps1` | 旧布局（扁平 cores、system\、saves\Native、MemoryCards）→ 新布局（cores\<机种全称>\core|bios、saves\<机种全称>\…）；先备份到 `notes\backups\storage-<时间戳>\`，可加 `-WhatIf` 预演 |
 | `bin\CoreOptionsProbe.exe <core>` | 读出核心 `SET_CORE_OPTIONS` 选项/默认值/可选值（`RETROTOOL_CAPTURE_CORE_OPTIONS=1`），用于功能矩阵/专业设置 |
+
+## Xbox 硬盘镜像（2026-11-30）
+
+| 工具 | 用途 |
+|---|---|
+| `bin\XboxHddGen.exe <core> <systemDir> <hdd> dashboard` | 让 xemu 核心写出自带官方 Dashboard 镜像（8 GB 虚拟容量，实际约 1.6 MB） |
+| `bin\XboxHddGen.exe <core> <systemDir> <hdd> trim` | 走 xemu 的 `xemu_hdd_trim`：清空 X/Y/Z 缓存并重写镜像（985 MB → 5.4 MB，Dashboard/C/E 保留） |
+| `bin\XboxHddGen.exe <core> <systemDir> <hdd> blank [sizeGB]` | 写空白 qcow2（未格式化，需自备 Dashboard） |
+| `bin\XboxHddTest.exe` | 回归：空白镜像读写头、旧位置→`saves\MICROSOFT_XBOX\hdd\` 迁移、生成、trim |
+| `bin\XboxHddUiSmoke.exe` | 回归：新建对话框（规格/容量）+ 进度窗后台线程 |
+| `bin\XboxSettingsShot.exe [outDir]` | Xbox 设置页 + 新建对话框截图/越界重叠审计（默认 `screenshots\settings-xbox\`） |
+
+> 这些工具和 `PspSoakTest` / `SettingsTabsTest` 一样**内嵌 src\*.cs**：改过 src 后要重新编译，
+> 否则测到的是旧代码。编译示例（在项目根目录）：
+> `csc /target:exe /platform:x64 /main:RetroTool.PspSoakTest /out:tools\bin\PspSoakTest.exe tools\PspSoakTest.cs src\*.cs /r:NAudio.dll ...`

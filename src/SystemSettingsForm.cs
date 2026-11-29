@@ -976,15 +976,229 @@ namespace RetroTool
             string dir = Path.Combine(root, "xemu");
             string mcpx = Path.Combine(dir, "mcpx_1.0.bin");
             string flash = Path.Combine(dir, "Complex_4627v1.03.bin");
-            string hdd = Path.Combine(dir, "xbox_hdd.qcow2");
+            string mcpxRoot = Path.Combine(root, "mcpx_1.0.bin");
+            string flashRoot = Path.Combine(root, "Complex_4627v1.03.bin");
             /* 装到根目录也算（载入时镜像到 xemu\；xemu\ 里的文件也算）。 */
-            bool hasMcpx = File.Exists(mcpx) || File.Exists(Path.Combine(root, "mcpx_1.0.bin"));
-            bool hasFlash = File.Exists(flash) || File.Exists(Path.Combine(root, "Complex_4627v1.03.bin"));
-            return "xemu 文件（根目录 " + root + "，镜像到 xemu\\）：\r\n" +
-                "mcpx_1.0.bin " + (hasMcpx ? "✔ " + new FileInfo(File.Exists(mcpx) ? mcpx : Path.Combine(root, "mcpx_1.0.bin")).Length + " B" : "✘ 缺（自备）") +
-                " · Complex_4627v1.03.bin " + (hasFlash ? "✔ " : "✘ 缺（自备）") +
-                " · xbox_hdd.qcow2 " + (File.Exists(hdd) ? "✔ 已随附" : "✘ 缺");
+            bool hasMcpx = File.Exists(mcpx) || File.Exists(mcpxRoot);
+            bool hasFlash = File.Exists(flash) || File.Exists(flashRoot);
+            string mcpxPath = File.Exists(mcpx) ? mcpx : mcpxRoot;
+            string flashPath = File.Exists(flash) ? flash : flashRoot;
+            return "xemu 引导文件（cores\\MICROSOFT_XBOX\\bios，载入时镜像到 xemu\\，子目录临时）：\r\n" +
+                "mcpx_1.0.bin " + (hasMcpx ? "✔ " + new FileInfo(mcpxPath).Length + " B" : "✘ 缺（自备）") +
+                " · Complex_4627v1.03.bin " + (hasFlash ? "✔ " + new FileInfo(flashPath).Length + " B" : "✘ 缺（自备）");
         }
+
+        /// <summary>Xbox 页的硬盘镜像三个按钮（新建 / 压缩 / 打开文件夹）。</summary>
+        private void AddXboxHddButtons(TabPage page)
+        {
+            Button newHdd = new Button();
+            newHdd.Text = "新建硬盘镜像…";
+            newHdd.SetBounds(132, 360, 132, 26);
+            newHdd.Click += delegate { XboxNewHdd(page); };
+            page.Controls.Add(newHdd);
+
+            Button trim = new Button();
+            trim.Text = "清理缓存并压缩";
+            trim.SetBounds(272, 360, 132, 26);
+            trim.Click += delegate { XboxTrimHdd(page); };
+            page.Controls.Add(trim);
+
+            Button open = new Button();
+            open.Text = "打开硬盘文件夹";
+            open.SetBounds(412, 360, 122, 26);
+            open.Click += delegate
+            {
+                try
+                {
+                    Directory.CreateDirectory(XboxHdd.Dir);
+                    Process.Start("explorer.exe", "\"" + XboxHdd.Dir + "\"");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "打开硬盘文件夹", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                }
+            };
+            page.Controls.Add(open);
+        }
+
+        private void RefreshXboxStatus(TabPage page)
+        {
+            if (page == null) return;
+            Control hdd = page.Controls["hddStatus"];
+            if (hdd != null) hdd.Text = XboxHdd.StatusText();
+            Control sys = page.Controls["sysStatus"];
+            if (sys != null) sys.Text = XboxFilesStatusText();
+        }
+
+        private void XboxNewHdd(TabPage page)
+        {
+            string target = XboxHdd.DefaultPath;
+            if (XboxHdd.InUse(target) || XboxHdd.InUse(XboxHdd.LegacyPath))
+            {
+                MessageBox.Show(this, "Xbox 正在运行，硬盘镜像被 xemu 占用。\r\n先关掉 Xbox 游戏窗口再新建。",
+                    "新建硬盘镜像", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string mode;
+            long size;
+            using (XboxHddForm dlg = new XboxHddForm())
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                mode = dlg.Mode;
+                size = dlg.Size;
+            }
+            if (mode != "blank")
+            {
+                string why;
+                if (!XboxHdd.CheckBiosReady(out why))
+                {
+                    MessageBox.Show(this, why, "缺少 Xbox 引导文件", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    return;
+                }
+            }
+
+            string backup = null;
+            bool ok = false;
+            string log = "";
+            long before = -1;
+            try
+            {
+                Directory.CreateDirectory(XboxHdd.Dir);
+                if (File.Exists(target))
+                {
+                    before = new FileInfo(target).Length;
+                    backup = XboxHdd.Backup(target);
+                }
+                using (XboxHddProgressForm prog = new XboxHddProgressForm("新建 Xbox 硬盘镜像",
+                    mode == "blank"
+                        ? "正在写入空白 qcow2…"
+                        : "正在让 xemu 写出官方 Dashboard 镜像（约 2 秒）…"))
+                {
+                    ok = prog.RunWork(delegate
+                    {
+                        if (mode == "blank") return XboxHdd.CreateBlank(target, size, out log);
+                        return XboxHdd.GenerateDashboard(target, out log);
+                    });
+                }
+                if (!ok) XboxHdd.RestoreBackup(backup, target);
+            }
+            catch (Exception ex)
+            {
+                ok = false;
+                log = ex.Message;
+                XboxHdd.RestoreBackup(backup, target);
+            }
+            finally
+            {
+                try { BiosMirror.CleanAll(); } catch { }
+            }
+
+            if (!ok)
+            {
+                MessageBox.Show(this,
+                    "生成失败：\r\n" + TailLog(log) +
+                    (backup != null ? "\r\n\r\n已尝试回滚到原镜像。" : ""),
+                    "新建硬盘镜像", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                RefreshXboxStatus(page);
+                return;
+            }
+
+            Qcow2Info info = Qcow2Image.Inspect(target);
+            StringBuilder msg = new StringBuilder();
+            msg.AppendLine("硬盘镜像已生成：");
+            msg.AppendLine(target);
+            if (info.Valid)
+            {
+                msg.AppendLine("虚拟容量 " + Qcow2Image.FormatSize(info.VirtualSize) +
+                    " · 实际占用 " + Qcow2Image.FormatSize(info.FileSize) +
+                    (before > 0 ? "（原文件 " + Qcow2Image.FormatSize(before) + "）" : ""));
+            }
+            if (mode == "blank")
+            {
+                msg.AppendLine();
+                msg.AppendLine("这是空白盘：xemu 会停在深蓝/报错，要自备 Dashboard 才能启动。");
+            }
+            if (backup != null)
+            {
+                msg.AppendLine();
+                msg.AppendLine("旧镜像已改名备份：");
+                msg.AppendLine(backup);
+                msg.AppendLine("确认新镜像没问题后可手动删除这个备份。");
+            }
+            MessageBox.Show(this, msg.ToString(), "新建硬盘镜像", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            RefreshXboxStatus(page);
+        }
+
+        private void XboxTrimHdd(TabPage page)
+        {
+            string path = XboxHdd.Resolve();
+            if (!File.Exists(path))
+            {
+                MessageBox.Show(this, "还没有硬盘镜像：先点“新建硬盘镜像…”生成一个。",
+                    "清理缓存并压缩", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (XboxHdd.InUse(path))
+            {
+                MessageBox.Show(this, "硬盘镜像正被 xemu 使用：先关掉 Xbox 游戏窗口再压缩。",
+                    "清理缓存并压缩", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            long before = new FileInfo(path).Length;
+            bool compact = before < 32L * 1024 * 1024;
+            string ask = compact
+                ? "当前镜像只有 " + Qcow2Image.FormatSize(before) + "，已经是紧凑镜像。\r\n" +
+                  "xemu 的 trim 会把镜像重写成非压缩布局，压完一般是 6 MB 左右（反而变大）。\r\n" +
+                  "只有缓存分区 X/Y/Z 占了很多空间的镜像才值得压。仍然继续？"
+                : "会清空硬盘镜像里的 X/Y/Z 缓存分区并重写镜像（实测 985 MB → 5.4 MB）。\r\n" +
+                  "Dashboard 和 C/E 里的存档保留；缓存由游戏自己重建。\r\n" +
+                  "压缩过程中需要相当于镜像数据量的临时空间。继续？";
+            if (MessageBox.Show(this, ask, "清理缓存并压缩", MessageBoxButtons.YesNo,
+                compact ? MessageBoxIcon.Warning : MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            bool ok = false;
+            string log = "";
+            using (XboxHddProgressForm prog = new XboxHddProgressForm("清理缓存并压缩",
+                "正在清空 X/Y/Z 并重写硬盘镜像（约 5 秒）…"))
+            {
+                ok = prog.RunWork(delegate { return XboxHdd.Trim(path, out log); });
+            }
+            long after = File.Exists(path) ? new FileInfo(path).Length : -1;
+            if (ok)
+            {
+                MessageBox.Show(this,
+                    "压缩完成：" + Qcow2Image.FormatSize(before) + " → " + Qcow2Image.FormatSize(after) +
+                    "\r\n" + path,
+                    "清理缓存并压缩", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                MessageBox.Show(this,
+                    "压缩失败：\r\n" + TailLog(log) + "\r\n\r\n镜像仍在：" + path,
+                    "清理缓存并压缩", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            RefreshXboxStatus(page);
+        }
+
+        private static string TailLog(string log)
+        {
+            if (string.IsNullOrEmpty(log)) return "(生成器没有输出)";
+            string[] lines = log.Replace("\r", "").Split('\n');
+            StringBuilder sb = new StringBuilder();
+            int start = Math.Max(0, lines.Length - 12);
+            for (int i = start; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0) continue;
+                sb.AppendLine(line);
+            }
+            string text = sb.ToString().Trim();
+            return text.Length == 0 ? "(生成器没有输出)" : text;
+        }
+
         private static string DolphinSysStatusText()
         {
             string dir = Path.Combine(StorageLayout.BiosDir("gc"), "dolphin-emu", "Sys");
@@ -2560,19 +2774,31 @@ namespace RetroTool
             }
             else if (def.Id == PlatformRegistry.XboxId)
             {
+                /* 旧位置的 HDD（cores\...\bios\xemu\）第一次打开设置页就搬到 saves\（改名，不复制）。 */
+                string hddMigrated;
+                XboxHdd.MigrateLegacy(out hddMigrated);
                 Label sys = new Label();
                 sys.Name = "sysStatus";
                 sys.Text = XboxFilesStatusText();
-                sys.SetBounds(12, 206, 660, 60);
+                sys.SetBounds(12, 198, 660, 42);
                 page.Controls.Add(sys);
+
+                Label hdd = new Label();
+                hdd.Name = "hddStatus";
+                hdd.Text = XboxHdd.StatusText();
+                hdd.SetBounds(12, 242, 660, 52);
+                page.Controls.Add(hdd);
+
                 Label note = new Label();
-                note.Text = "需要自备（版权文件，本程序不提供）：mcpx_1.0.bin（512 B）和 Flash BIOS（Complex_4627v1.03.bin，256 KB/1 MB）。\r\n" +
-                    "点“添加 BIOS…”导入（装到 cores\\MICROSOFT_XBOX\\bios\\，载入时镜像到 xemu\\，子目录临时）；也可手动放到 bios\\xemu\\。\r\n" +
-                    "硬盘镜像 xbox_hdd.qcow2 已随附。";
-                note.SetBounds(12, 272, 660, 74);
+                note.Text = "硬盘镜像放在 saves\\MICROSOFT_XBOX\\hdd\\，载入时用核心选项 xemu_hdd_path 直接指向它，\r\n" +
+                    "不再复制进 cores\\。xemu 自带的官方 Dashboard 镜像实测 8 GB 虚拟容量、实际约 1.6 MB，\r\n" +
+                    "DoA3 可正常启动；“清理缓存并压缩”会清空 X/Y/Z 缓存分区并重写镜像（985 MB → 约 5.4 MB）。";
+                note.SetBounds(12, 296, 660, 58);
                 note.ForeColor = Color.FromArgb(70, 76, 86);
                 page.Controls.Add(note);
-                AddBiosButton(page, "xbox", 12, 356);
+
+                AddBiosButton(page, "xbox", 12, 360);
+                AddXboxHddButtons(page);
             }
         }
 

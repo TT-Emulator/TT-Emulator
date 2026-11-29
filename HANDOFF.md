@@ -1,8 +1,20 @@
 # RetroTool 交接文档（索引）
 
-> **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**774,144 B**，SHA-256 `C491759D50F476647CF5702C1A15A2E4E5733836F17F76B6C3AD5CEA91D1E5B5`；
-> 构建时间 2026-11-29 23:45:57；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
+> 当前 `RetroTool.exe`：**788,992 B**，SHA-256 `97935BE9E2FF436881388C7D7EF0779D127C1FD3966DCE9AD1E1056B8EFC86CA`；
+> 构建时间 2026-11-30 07:36:56；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+>
+> **这次（第八十九轮，2026-11-30）：Xbox 硬盘镜像移出 cores\ + 设置页生成/压缩** ——
+> `xbox_hdd.qcow2` 从 `cores\MICROSOFT_XBOX\bios\xemu\` **改名搬**到 `saves\MICROSOFT_XBOX\hdd\`（同盘 rename，不复制），
+> 载入时用 xemu 的隐藏选项 `xemu_hdd_path` 直接指绝对路径（必须在 `ApplyPlatformOptions()` 里下发，见 3.10 §3.3c）。
+> 设置 → Xbox 新增 **新建硬盘镜像…**（规格：官方 Dashboard 8 GB / 空白 8~64 GB；由 `tools\bin\XboxHddGen.exe`
+> 子进程让 xemu 自己写出，实测 8 GB 虚拟容量、**1.6 MB** 实际占用、DoA3 真机 59.9fps）、
+> **清理缓存并压缩**（xemu trim：清空 X/Y/Z 并重写，**1,033,175,040 B → 5,701,632 B**，Dashboard/C/E 保留，
+> trim 后 DoA3 60.0fps PASS）、**打开硬盘文件夹**。HDD 缺失时首次载入由核心自动生成（1.8 MB、无 cores 残留）。
+> 回归：`XboxHddTest` / `XboxHddUiSmoke` / `SettingsTabsTest 149/149` / `AuditAssets PASS`；
+> 截图 `screenshots\settings-xbox\`、`screenshots\xbox-hdd-gen\`、`screenshots\xbox-hdd-trimmed\`。
+> 项目净减约 **981 MB**（cores 1,786.6→800.3 MB，saves +5.4 MB）；985 MB 原始镜像备份在项目外
+> `C:\Users\wxj85\Desktop\RetroTool-backups\xbox-hdd-pretrim-20261130_073343.qcow2`（确认后可删）。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `5b83f3a`（2026-11-29 23:55，核心/BIOS 管理/多开镜像/新增机种 SOP 同步）。**
 > **新增机种/核心前必读：`handover/7-新增机种与核心接入.md`** —— 里面有“这个核心是否需要 BIOS 子目录镜像”的判断步骤、登记清单和验收清单；以后 DSH 接新机种/新核心按这份 SOP 做，不要凭感觉。
