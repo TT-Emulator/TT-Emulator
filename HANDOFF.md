@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**732,672 B**，SHA-256 `C902144D2A4AE912E609277D4518995BDA2A5E848B5C99306A3DDDE92DB8FE5D`；
-> 构建时间 2026-11-29 22:20:17；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**732,672 B**，SHA-256 `63E01F40F4ECF13942227E05307AB6C76A5A90C6EABC7CDB4431C77DC1ED8C42`；
+> 构建时间 2026-11-29 22:21:13；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `cdc628a`（2026-11-29 22:22，记忆卡管理器/300% DPI/VMU 修复同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -84,7 +84,8 @@
 >   导入、复制到另一张卡（同机种/目标占用校验）、删除（PS1/Saturn 新增 `DeleteSave`，DC 用 `--remove`）、
 >   整卡备份/恢复/新建；写前自动 `.bak_时间戳`。
 >   **占用检测**：新增 `CardUsage` 进程内登记表，载入游戏时 Mark（PS1/Saturn/PCE/DC 全局卡），关窗 Clear；
->   管理器打开正在用的卡 → 红色“只读模式：正在被 XX 核心 使用”，只允许导出/整卡备份。
+>   管理器打开正在用的卡 → 红色“只读模式：正在被 XX 核心 使用”，只允许导出/整卡备份；
+>   另外用 `FileShare.None` 探测外部占用（别的模拟器/工具开着这张卡）→ “文件正被其他程序占用”只读。
 >   **300% DPI**：整窗按 96 DPI 布局 + `Dpi.ScaleForm`，列宽按客户区百分比分配（原来固定 720×480 硬坐标，
 >   300% 下全挤在一起）；实测 dpi=3 窗口 2620×1886，按钮/列全部可见
 >   （`screenshots\memcard-dc-dpi.png`、`memcard-ps1-dpi.png`、`memcard-ro-dpi.png`、`memcard-ss-dpi.png`），

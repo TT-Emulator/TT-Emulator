@@ -346,6 +346,26 @@ namespace RetroTool
                 }
             }
             catch { }
+            /* 外部程序占用检测：拿不到独占写句柄就按只读处理（另一个模拟器/工具正开着这张卡）。 */
+            if (!_readOnly)
+            {
+                try
+                {
+                    using (FileStream fs = new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                    }
+                }
+                catch (IOException)
+                {
+                    _readOnly = true;
+                    _readOnlyWhy = "文件正被其他程序占用";
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    _readOnly = true;
+                    _readOnlyWhy = "没有写权限";
+                }
+            }
 
             switch (_kind)
             {
