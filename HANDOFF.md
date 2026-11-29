@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**755,200 B**，SHA-256 `690F34595AD4760C35A38E912EE07D8E0CA28091A61CDE6CDD151884219040E1`；
-> 构建时间 2026-11-29 22:41:46；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**761,344 B**，SHA-256 `83216A4EEEA0B0B84B8109FC56BA6D854E730B1113C107432A31F00CBCCED062`；
+> 构建时间 2026-11-29 22:49:53；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `d38327e`（2026-11-29 22:45，记忆卡管理器/300% DPI/VMU/PS2 McFS/.rtsave 统一容器同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -104,7 +104,9 @@
 >   验证：`tools\bin\Ps2CardTest.exe`（空卡/双存档往返/纯数据/ECC 已知值/几何 8192-41-8135-IFC8）**ALL PASS**；
 >   真实 Castlevania LoI 60fps 跑 40s、卡保持可解析；`screenshots\settings-ps2-dpi.png` 槽位在 300% 下完整可见；
 >   测试用的假存档已清掉，两个槽位现在是格式化空卡。
->   限制：PS2 缩略图（icon.sys/.ico）暂未渲染；游戏内“存档点实际存档”还没走到（验证到进游戏 + 卡往返）。
+>   **PS2 缩略图（第八十七轮补）**：`src\Ps2Icon.cs` 解析 `icon.sys` + 3D 图标（128×128 TIM BGR555，
+>   RLE 可选），管理器列表/预览显示；回归 `tools\bin\Ps2IconTest.exe`（未压缩/RLE）ALL PASS。
+>   限制：游戏内“存档点实际存档”还没走到（验证到进游戏 + 卡往返）。
 > - **统一单存档容器 `.rtsave`（第八十七轮补，2026-11-29）**：之前各机种导出格式不统一
 >   （PS1 `.mcs`、Saturn `.BUP`、DC `.dci`/`.vmi+.vms`、PS2 `.zip`）。现在管理器默认导出
 >   **`.rtsave`**（512 B 头 + Deflate payload）：头部含 magic `RTSAVE01`、版本、**主机类型**（1 PS1/2 Saturn/
@@ -113,6 +115,12 @@
 >   原有原生格式仍作为“第二选项”保留（导出对话框第二个过滤器；导入也接受原生文件），不丢兼容性。
 >   回归 `tools\bin\SaveContainerTest.exe`：PS1 .rtsave 往返再导入空卡、PS2 文件集往返、Deflate、坏数据 CRC 拒绝、
 >   主机类型/名称/时间/来源卡字段 —— **ALL PASS**。
+> - **PCE CD 单存档（第八十七轮补，2026-11-29）**：PCE 的 2 KB BRAM 有标准目录（`HUBM` 头 + 条目：
+>   size / checksum / 12 B 名字（u16 ID + 10 ASCII）/ 数据 / 2 B 尾）。新增 `src\PceCard.cs`：
+>   列出 / 追加（重算 checksum、更新空位指针）/ 删除（重建）/ 新建空白 BRAM；管理器 PCE 卡可导出
+>   `.rtsave`、导入、删除、复制到另一张 BRAM。回归 `tools\bin\PceCardTest.exe` ALL PASS
+>   （空卡/追加/校验/删除/两条目）；管理器截图 `screenshots\memcard-pce-dpi.png`。
+>   边界：条目没有时间戳/缩略图；原生 BRAM 没有单存档标准，导入原生仍走整卡恢复。
 > - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 3 分钟长跑稳定
 >   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4~29.5 / maxGap 34.5ms**；
 >   音频稳态 **1.003~1.005 倍实时**（整段 dump 的 1.04 是启动+BIOS→游戏切模式的补偿，不是时钟漂移），

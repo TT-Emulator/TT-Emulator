@@ -375,7 +375,7 @@ namespace RetroTool
                 case CardKind.Ps1: LoadPs1(); break;
                 case CardKind.Saturn: LoadSaturn(); break;
                 case CardKind.DcVmu: LoadDc(); break;
-                case CardKind.PceCd: LoadInfoOnly("PC Engine CD 备份内存", "2 KB BRAM；按游戏导出/导入暂不支持，可整卡备份/恢复。"); break;
+                case CardKind.PceCd: LoadPce(); break;
                 case CardKind.Ps2: LoadPs2(); break;
                 default: LoadInfoOnly("未知记忆卡", "无法识别的记忆卡格式（" + _data.Length + " B）。可以整卡备份，或检查文件是否选错。"); break;
             }
@@ -398,7 +398,7 @@ namespace RetroTool
                 if (data.Length >= 2 && data[0] == (byte)'M' && data[1] == (byte)'C') return CardKind.Ps1;
                 if (data[0x1FE00] == 0x55) return CardKind.DcVmu;
             }
-            if (data.Length == 2 * 1024) return CardKind.PceCd;
+            if (PceCard.IsPce(data)) return CardKind.PceCd;
             return CardKind.Unknown;
         }
 
@@ -499,6 +499,7 @@ namespace RetroTool
                     Bytes = s.Bytes,
                     TimeText = "",
                     Handle = s,
+                    Icon = Ps2Icon.FromSave(s),
                 };
                 _saves.Add(cs);
                 AddRow(cs, i++);
@@ -506,6 +507,36 @@ namespace RetroTool
             _typeInfo.Text = string.Format("PS2 记忆卡（{0} MB{1}） · {2} 个存档 / {3} 个文件，占用 {4} KB",
                 card.CapacityBytes / (1024 * 1024), card.HadSpare ? "，含 ECC" : "",
                 card.Saves.Count, files, used / 1024);
+        }
+
+        private void LoadPce()
+        {
+            if (!PceCard.IsFormatted(_data))
+            {
+                _typeInfo.Text = "PC Engine CD 备份内存（" + _data.Length + " B，未格式化） · 点“新建空卡”格式化";
+                return;
+            }
+            List<PceSave> list = PceCard.ListSaves(_data);
+            int i = 0;
+            foreach (PceSave s in list)
+            {
+                var cs = new CardSave
+                {
+                    Name = s.Name.Length > 0 ? s.Name : "0x" + s.Id.ToString("X4"),
+                    Detail = "PCE CD 存档 · ID 0x" + s.Id.ToString("X4") + (s.ChecksumOk ? "" : "（校验失败）"),
+                    Blocks = 0,
+                    Bytes = Math.Max(0, s.Size - 18),
+                    TimeText = "",
+                    Handle = s,
+                };
+                _saves.Add(cs);
+                AddRow(cs, i++);
+            }
+            int end = _data.Length;
+            int next = _data[6] | (_data[7] << 8);
+            if (next < 16 || next > end) next = 16;
+            _typeInfo.Text = "PC Engine CD 备份内存（" + _data.Length + " B） · " + list.Count +
+                " 个存档，已用 " + (next - 16) + " B，空闲 " + Math.Max(0, end - next) + " B";
         }
 
         private void LoadInfoOnly(string title, string note)
@@ -576,7 +607,7 @@ namespace RetroTool
             bool hasSel = SelectedSave() != null;
             _export.Enabled = hasSel;
             _import.Enabled = canWrite && (_kind == CardKind.Ps1 || _kind == CardKind.Saturn ||
-                _kind == CardKind.DcVmu || (_kind == CardKind.Ps2 && _ps2 != null));
+                _kind == CardKind.DcVmu || _kind == CardKind.PceCd || (_kind == CardKind.Ps2 && _ps2 != null));
             _copy.Enabled = hasSel && canWrite && _kind != CardKind.Unknown;
             _delete.Enabled = hasSel && canWrite;
             _backup.Enabled = loaded;
@@ -599,12 +630,15 @@ namespace RetroTool
                 case CardKind.Saturn: nativeFilter = "Saturn 单存档 (*.BUP)|*.BUP"; break;
                 case CardKind.DcVmu: nativeFilter = "DCI 单文件 (*.dci)|*.dci|VMI+VMS (*.vmi)|*.vmi"; break;
                 case CardKind.Ps2: nativeFilter = "PS2 存档目录 ZIP (*.zip)|*.zip"; break;
+                case CardKind.PceCd: nativeFilter = null; break;
                 default: nativeFilter = "所有文件|*.*"; break;
             }
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
                 dlg.Title = "导出单存档（默认 .rtsave 统一格式）";
-                dlg.Filter = "RetroTool 统一存档 (*.rtsave)|*.rtsave|" + nativeFilter;
+                dlg.Filter = nativeFilter == null
+                    ? "RetroTool 统一存档 (*.rtsave)|*.rtsave"
+                    : "RetroTool 统一存档 (*.rtsave)|*.rtsave|" + nativeFilter;
                 dlg.FileName = SafeName(cs.Name) + SaveContainer.Extension;
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 bool unified = dlg.FilterIndex == 1 ||
@@ -658,6 +692,9 @@ namespace RetroTool
                     b.Payload = SaveContainer.PackFileSet(((Ps2Save)cs.Handle).Files);
                     b.PayloadIsFileSet = true;
                     break;
+                case CardKind.PceCd:
+                    b.Payload = ((PceSave)cs.Handle).Entry;
+                    break;
                 default:
                     return null;
             }
@@ -690,6 +727,8 @@ namespace RetroTool
                 case CardKind.Ps2:
                     ExportPs2Zip((Ps2Save)cs.Handle, path);
                     break;
+                case CardKind.PceCd:
+                    throw new InvalidOperationException("PCE 没有原生单存档格式，请用 .rtsave。");
             }
             _status.Text = "已导出：" + path;
         }
@@ -808,6 +847,20 @@ namespace RetroTool
                     LoadCard(_path);
                     break;
                 }
+                case CardKind.PceCd:
+                {
+                    byte[] copy = (byte[])_data.Clone();
+                    string msg;
+                    if (!PceCard.AddEntry(copy, blob.Payload, out msg))
+                    {
+                        MessageBox.Show(this, msg, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    WriteCard(copy);
+                    _status.Text = "已导入 PCE 存档：" + blob.Name;
+                    LoadCard(_path);
+                    break;
+                }
             }
         }
 
@@ -815,6 +868,10 @@ namespace RetroTool
         {
             switch (_kind)
             {
+                case CardKind.PceCd:
+                    MessageBox.Show(this, "PCE 单存档请用 .rtsave 导入（原生 BRAM 没有单存档标准）。", "导入失败",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    break;
                 case CardKind.Ps1:
                 {
                     byte[] result;
@@ -893,6 +950,7 @@ namespace RetroTool
                 dlg.Filter = _kind == CardKind.Ps1 ? "PS1 记忆卡 (*.mcd;*.mcr)|*.mcd;*.mcr"
                     : _kind == CardKind.Saturn ? "Saturn 后备内存 (*.sav;*.bcr)|*.sav;*.bcr"
                     : _kind == CardKind.Ps2 ? "PS2 记忆卡 (*.ps2)|*.ps2"
+                    : _kind == CardKind.PceCd ? "PCE BRAM (*.sav)|*.sav"
                     : "Dreamcast VMU (*.vmu)|*.vmu";
                 dlg.InitialDirectory = Path.GetDirectoryName(_path);
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -986,6 +1044,25 @@ namespace RetroTool
                         File.WriteAllBytes(target, Ps2Card.Build(list, tc.CapacityBytes, tc.HadSpare));
                         _status.Text = "已复制到 " + target;
                     }
+                    else if (_kind == CardKind.PceCd)
+                    {
+                        byte[] targetData = File.ReadAllBytes(target);
+                        if (!PceCard.IsFormatted(targetData))
+                        {
+                            MessageBox.Show(this, "目标不是已格式化的 PCE BRAM（缺少 HUBM 头）。", "复制存档",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        string msg;
+                        if (!PceCard.AddEntry(targetData, ((PceSave)cs.Handle).Entry, out msg))
+                        {
+                            MessageBox.Show(this, msg, "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        File.Copy(target, target + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        File.WriteAllBytes(target, targetData);
+                        _status.Text = "已复制到 " + target;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1026,6 +1103,10 @@ namespace RetroTool
                     var list = new List<Ps2Save>();
                     foreach (Ps2Save s in _ps2.Saves) if (!ReferenceEquals(s, cs.Handle)) list.Add(s);
                     WriteCard(Ps2Card.Build(list, _ps2.CapacityBytes, _ps2.HadSpare));
+                }
+                else if (_kind == CardKind.PceCd)
+                {
+                    WriteCard(PceCard.Delete(_data, (PceSave)cs.Handle));
                 }
                 _status.Text = "已删除：" + cs.Name;
                 LoadCard(_path);
@@ -1093,6 +1174,10 @@ namespace RetroTool
                     int cap = _ps2 != null ? _ps2.CapacityBytes : Ps2Card.Data8Mb;
                     bool spare = _data.Length == Ps2Card.Raw8Mb || (_ps2 != null && _ps2.HadSpare);
                     File.WriteAllBytes(_path, Ps2Card.BuildBlank(cap, spare));
+                }
+                else if (_kind == CardKind.PceCd)
+                {
+                    File.WriteAllBytes(_path, PceCard.BuildBlank(_data.Length));
                 }
                 else
                 {

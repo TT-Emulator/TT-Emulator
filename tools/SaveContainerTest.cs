@@ -110,6 +110,30 @@ namespace RetroTool
                 SaveBlob bad;
                 Check(!SaveContainer.TryRead(zp, out bad, out err), "corrupt payload rejected: " + err);
 
+                /* PCE：BRAM 条目 → .rtsave → 另一块空 BRAM */
+                byte[] pce = PceCard.BuildBlank(2048);
+                byte[] pceEntry = new byte[16 + 32];
+                int pceSize = pceEntry.Length;
+                pceEntry[0] = (byte)(pceSize & 0xFF); pceEntry[1] = (byte)(pceSize >> 8);
+                pceEntry[4] = 0x34; pceEntry[5] = 0x12;
+                byte[] pceName = Encoding.ASCII.GetBytes("PCE SAVE");
+                Buffer.BlockCopy(pceName, 0, pceEntry, 6, pceName.Length);
+                string pceMsg;
+                Check(PceCard.AddEntry(pce, pceEntry, out pceMsg), "pce add: " + pceMsg);
+                PceSave pceSave = PceCard.ListSaves(pce)[0];
+                var pb = new SaveBlob { Kind = SaveContainer.KindPce, Name = pceSave.Name, Payload = pceSave.Entry };
+                string pcp = Path.Combine(tmp, "pce.rtsave");
+                SaveContainer.Write(pcp, pb);
+                SaveBlob rpb;
+                Check(SaveContainer.TryRead(pcp, out rpb, out err) && rpb.Kind == SaveContainer.KindPce, "read pce rtsave: " + err);
+                if (rpb != null)
+                {
+                    byte[] blank = PceCard.BuildBlank(2048);
+                    Check(PceCard.AddEntry(blank, rpb.Payload, out pceMsg) &&
+                        PceCard.ListSaves(blank).Count == 1 && PceCard.ListSaves(blank)[0].Name == pceSave.Name,
+                        "pce import into blank bram: " + pceMsg);
+                }
+
                 /* 主机类型判定 */
                 Check(SaveContainer.KindOf(card1) == SaveContainer.KindPs1, "KindOf ps1 card");
                 Check(SaveContainer.KindName(SaveContainer.KindPs2) == "PS2", "KindName PS2");
