@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**732,672 B**，SHA-256 `63E01F40F4ECF13942227E05307AB6C76A5A90C6EABC7CDB4431C77DC1ED8C42`；
-> 构建时间 2026-11-29 22:21:13；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**750,080 B**，SHA-256 `C22D7935614022FDEC3288576D4192CF896C2A7ACED08418BB53413246D0E21E`；
+> 构建时间 2026-11-29 22:34:38；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `065f700`（2026-11-29 22:23，记忆卡管理器/300% DPI/VMU 修复/外部占用只读同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -92,6 +92,19 @@
 >   真实 exe 打开同一窗口无崩溃（`screenshots\memcard-real-app.png`）。
 >   数据结构回归 `tools\bin\MemCardTest.exe`：PS1 导入/列表/图标/导出/复制/删除、Saturn 列表/导出/删除、
 >   DC 注入/列表/导出 DCI/删除/导入/新建空白卡、CardUsage —— **ALL PASS**。
+> - **PS2 记忆卡按游戏拆分 + 槽位（第八十七轮补，2026-11-29）**：PS2 卡不是 PS1 那套 15×8KB 目录，
+>   而是 PCSX2 的 **McFS**（512 B 页 + 16 B ECC，2 页/簇，FAT 两级间接；整卡文件 8650752 B）。
+>   新增 `src\Ps2Card.cs`：解析存档目录（`BASLUS-xxxxx` = 目录，含 icon.sys/图标/游戏数据）、
+>   **整卡重建写入**（FAT/目录/超级块/ECC 全部重排，存档目录项原样保留）、ECC（全零块 = `77 7F 7F`）。
+>   管理器：PS2 卡可列出存档、导出 ZIP（解压即目录）、导入 ZIP、删除、复制到另一张卡、新建格式化空卡。
+>   前端：设置 → PS2 新增**槽 1/2**（`saves\SONY_PLAYSTATION_2\memorycard1/2.ps2`、插入卡、新建空卡、
+>   状态“N 个存档 / N 个文件 / 含 ECC”）；载入前同步到
+>   `cores\SONY_PLAYSTATION_2\bios\pcsx2\memcards\Mcd001/002.ps2`，退出（SaveSram + 核心 Dispose 后）回写；
+>   首次接管：core 目录里已格式化的 PCSX2 卡自动迁到 saves\，未格式化(全 0xFF)则新建格式化空卡。
+>   验证：`tools\bin\Ps2CardTest.exe`（空卡/双存档往返/纯数据/ECC 已知值/几何 8192-41-8135-IFC8）**ALL PASS**；
+>   真实 Castlevania LoI 60fps 跑 40s、卡保持可解析；`screenshots\settings-ps2-dpi.png` 槽位在 300% 下完整可见；
+>   测试用的假存档已清掉，两个槽位现在是格式化空卡。
+>   限制：PS2 缩略图（icon.sys/.ico）暂未渲染；游戏内“存档点实际存档”还没走到（验证到进游戏 + 卡往返）。
 > - **DC 性能修复（第八十六轮，2026-11-29）**：根因两条，都已修，真实游戏 3 分钟长跑稳定
 >   **60fps 段 59.9 / maxGap 17.8ms，30fps 段 29.4~29.5 / maxGap 34.5ms**；
 >   音频稳态 **1.003~1.005 倍实时**（整段 dump 的 1.04 是启动+BIOS→游戏切模式的补偿，不是时钟漂移），

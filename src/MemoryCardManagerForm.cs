@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Windows.Forms;
 
 namespace RetroTool
@@ -53,6 +54,7 @@ namespace RetroTool
         private string _path;
         private byte[] _data;
         private CardKind _kind;
+        private Ps2Card.Card _ps2;
         private readonly List<CardSave> _saves = new List<CardSave>();
         private bool _readOnly;
         private string _readOnlyWhy;
@@ -303,6 +305,7 @@ namespace RetroTool
             _path = path == null ? "" : path.Trim();
             _data = null;
             _kind = CardKind.Unknown;
+            _ps2 = null;
             _saves.Clear();
             _list.Items.Clear();
             _thumbs.Images.Clear();
@@ -373,7 +376,7 @@ namespace RetroTool
                 case CardKind.Saturn: LoadSaturn(); break;
                 case CardKind.DcVmu: LoadDc(); break;
                 case CardKind.PceCd: LoadInfoOnly("PC Engine CD 备份内存", "2 KB BRAM；按游戏导出/导入暂不支持，可整卡备份/恢复。"); break;
-                case CardKind.Ps2: LoadInfoOnly("PS2 记忆卡（8 MB）", "PS2 卡目录结构暂未解析，只能整卡备份/恢复。"); break;
+                case CardKind.Ps2: LoadPs2(); break;
                 default: LoadInfoOnly("未知记忆卡", "无法识别的记忆卡格式（" + _data.Length + " B）。可以整卡备份，或检查文件是否选错。"); break;
             }
             _stateInfo.Text = _readOnly
@@ -388,12 +391,8 @@ namespace RetroTool
         {
             if (data == null) return CardKind.Unknown;
             if (SaturnCard.IsSaturn(data)) return CardKind.Saturn;
-            /* PS2 卡（8/16/32/64 MB）头部是 "Sony PS2 Memory Card Format" */
-            if (data.Length >= 8 * 1024 * 1024 && data[0] == (byte)'S' && data[1] == (byte)'o' &&
-                data[2] == (byte)'n' && data[3] == (byte)'y')
-            {
-                return CardKind.Ps2;
-            }
+            /* PS2 卡：8MB 纯数据(8388608) 或带 ECC 的 8650752；16/32/64MB 同理。 */
+            if (Ps2Card.LooksLikePs2(data)) return CardKind.Ps2;
             if (data.Length == Ps1Card.CardSize)
             {
                 if (data.Length >= 2 && data[0] == (byte)'M' && data[1] == (byte)'C') return CardKind.Ps1;
@@ -475,6 +474,40 @@ namespace RetroTool
             _typeInfo.Text = "Dreamcast VMU（128 KB）" + (free.Length > 0 ? " · " + free : "");
         }
 
+        private void LoadPs2()
+        {
+            Ps2Card.Card card;
+            string error;
+            if (!Ps2Card.Parse(_data, out card, out error))
+            {
+                _typeInfo.Text = "PS2 记忆卡（" + _data.Length + " B，未格式化） · " + error;
+                return;
+            }
+            _ps2 = card;
+            int files = 0;
+            long used = 0;
+            int i = 0;
+            foreach (Ps2Save s in card.Saves)
+            {
+                files += s.Files.Count;
+                used += s.Bytes;
+                var cs = new CardSave
+                {
+                    Name = s.Name,
+                    Detail = "PS2 存档 · " + s.Files.Count + " 个文件",
+                    Blocks = 0,
+                    Bytes = s.Bytes,
+                    TimeText = "",
+                    Handle = s,
+                };
+                _saves.Add(cs);
+                AddRow(cs, i++);
+            }
+            _typeInfo.Text = string.Format("PS2 记忆卡（{0} MB{1}） · {2} 个存档 / {3} 个文件，占用 {4} KB",
+                card.CapacityBytes / (1024 * 1024), card.HadSpare ? "，含 ECC" : "",
+                card.Saves.Count, files, used / 1024);
+        }
+
         private void LoadInfoOnly(string title, string note)
         {
             _typeInfo.Text = title + "（" + _data.Length + " B） · " + note;
@@ -530,8 +563,8 @@ namespace RetroTool
                 }
             }
             _preview.Image = icon;
-            _saveInfo.Text = string.Format("{0}\r\n{1} · {2} 块 · {3} KB · {4}",
-                cs.Name, cs.Detail, cs.Blocks, (cs.Bytes + 1023) / 1024,
+            _saveInfo.Text = string.Format("{0}\r\n{1} · {2}{3} KB · {4}",
+                cs.Name, cs.Detail, cs.Blocks > 0 ? cs.Blocks + " 块 · " : "", (cs.Bytes + 1023) / 1024,
                 string.IsNullOrEmpty(cs.TimeText) ? "-" : cs.TimeText);
             UpdateButtons();
         }
@@ -542,7 +575,8 @@ namespace RetroTool
             bool canWrite = loaded && !_readOnly;
             bool hasSel = SelectedSave() != null;
             _export.Enabled = hasSel;
-            _import.Enabled = canWrite && (_kind == CardKind.Ps1 || _kind == CardKind.Saturn || _kind == CardKind.DcVmu);
+            _import.Enabled = canWrite && (_kind == CardKind.Ps1 || _kind == CardKind.Saturn ||
+                _kind == CardKind.DcVmu || (_kind == CardKind.Ps2 && _ps2 != null));
             _copy.Enabled = hasSel && canWrite && _kind != CardKind.Unknown;
             _delete.Enabled = hasSel && canWrite;
             _backup.Enabled = loaded;
@@ -607,6 +641,19 @@ namespace RetroTool
                         }
                         _status.Text = ok ? "已导出：" + dlg.FileName : "导出失败（工具返回错误）";
                         if (!ok) MessageBox.Show(this, "导出失败：dcvmu-tool 没有写出文件。", "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    return;
+                }
+                if (_kind == CardKind.Ps2)
+                {
+                    using (SaveFileDialog dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "导出 PS2 存档（ZIP，解压后就是该存档目录）";
+                        dlg.Filter = "PS2 存档 (*.zip)|*.zip";
+                        dlg.FileName = SafeName(cs.Name) + ".zip";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        ExportPs2Zip((Ps2Save)cs.Handle, dlg.FileName);
+                        _status.Text = "已导出：" + dlg.FileName;
                     }
                 }
             }
@@ -674,6 +721,40 @@ namespace RetroTool
                         if (!ok) MessageBox.Show(this, "导入失败：dcvmu-tool 返回错误（同名或空间不足）。", "记忆卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         LoadCard(_path);
                     }
+                    return;
+                }
+                if (_kind == CardKind.Ps2)
+                {
+                    if (_ps2 == null)
+                    {
+                        MessageBox.Show(this, "PS2 卡未格式化，先点“新建空卡”。", "导入存档", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    using (OpenFileDialog dlg = new OpenFileDialog())
+                    {
+                        dlg.Title = "导入 PS2 存档（ZIP）";
+                        dlg.Filter = "PS2 存档 (*.zip)|*.zip|所有文件|*.*";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        Ps2Save save = ReadPs2Zip(dlg.FileName);
+                        if (save == null) return;
+                        foreach (Ps2Save s in _ps2.Saves)
+                        {
+                            if (string.Equals(s.Name, save.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                MessageBox.Show(this, "卡里已有同名存档“" + save.Name + "”。", "导入失败",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                return;
+                            }
+                        }
+                        var list = new List<Ps2Save>(_ps2.Saves);
+                        list.Add(save);
+                        byte[] built;
+                        try { built = Ps2Card.Build(list, _ps2.CapacityBytes, _ps2.HadSpare); }
+                        catch (Exception ex) { MessageBox.Show(this, ex.Message, "空间不足", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                        WriteCard(built);
+                        _status.Text = "已导入 PS2 存档：" + save.Name;
+                        LoadCard(_path);
+                    }
                 }
             }
             catch (Exception ex)
@@ -691,6 +772,7 @@ namespace RetroTool
                 dlg.Title = "选择目标记忆卡（同类型）";
                 dlg.Filter = _kind == CardKind.Ps1 ? "PS1 记忆卡 (*.mcd;*.mcr)|*.mcd;*.mcr"
                     : _kind == CardKind.Saturn ? "Saturn 后备内存 (*.sav;*.bcr)|*.sav;*.bcr"
+                    : _kind == CardKind.Ps2 ? "PS2 记忆卡 (*.ps2)|*.ps2"
                     : "Dreamcast VMU (*.vmu)|*.vmu";
                 dlg.InitialDirectory = Path.GetDirectoryName(_path);
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -760,6 +842,30 @@ namespace RetroTool
                         _status.Text = ok ? "已复制到 " + target : "复制失败（目标卡同名/空间不足）";
                         if (!ok) MessageBox.Show(this, "复制失败：目标卡可能已有同名文件或空间不足。", "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
+                    else if (_kind == CardKind.Ps2)
+                    {
+                        Ps2Card.Card tc;
+                        string terr;
+                        byte[] targetData = File.ReadAllBytes(target);
+                        if (!Ps2Card.Parse(targetData, out tc, out terr))
+                        {
+                            MessageBox.Show(this, "目标 PS2 卡不可用：" + terr, "复制存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        var list = new List<Ps2Save>(tc.Saves);
+                        foreach (Ps2Save s in list)
+                        {
+                            if (string.Equals(s.Name, cs.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                MessageBox.Show(this, "目标卡已有同名存档“" + cs.Name + "”。", "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                return;
+                            }
+                        }
+                        list.Add(((Ps2Save)cs.Handle).Clone());
+                        File.Copy(target, target + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        File.WriteAllBytes(target, Ps2Card.Build(list, tc.CapacityBytes, tc.HadSpare));
+                        _status.Text = "已复制到 " + target;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -793,6 +899,13 @@ namespace RetroTool
                         MessageBox.Show(this, "删除失败：dcvmu-tool 返回错误。", "删除存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
+                }
+                else if (_kind == CardKind.Ps2)
+                {
+                    if (_ps2 == null) return;
+                    var list = new List<Ps2Save>();
+                    foreach (Ps2Save s in _ps2.Saves) if (!ReferenceEquals(s, cs.Handle)) list.Add(s);
+                    WriteCard(Ps2Card.Build(list, _ps2.CapacityBytes, _ps2.HadSpare));
                 }
                 _status.Text = "已删除：" + cs.Name;
                 LoadCard(_path);
@@ -855,6 +968,12 @@ namespace RetroTool
                 {
                     if (!DcVmuTool.CreateBlank(_path)) File.WriteAllBytes(_path, EmbeddedBlankOrZeros());
                 }
+                else if (_kind == CardKind.Ps2)
+                {
+                    int cap = _ps2 != null ? _ps2.CapacityBytes : Ps2Card.Data8Mb;
+                    bool spare = _data.Length == Ps2Card.Raw8Mb || (_ps2 != null && _ps2.HadSpare);
+                    File.WriteAllBytes(_path, Ps2Card.BuildBlank(cap, spare));
+                }
                 else
                 {
                     File.WriteAllBytes(_path, new byte[_data.Length]);
@@ -888,9 +1007,62 @@ namespace RetroTool
             }
         }
 
-        private void BackupBeforeWrite()
+        /// <summary>把一张 PS2 存档目录导出成 ZIP（解压后就是该目录：icon.sys + 图标 + 游戏数据）。</summary>
+        private static void ExportPs2Zip(Ps2Save save, string zipPath)
+        {
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+            using (FileStream fs = new FileStream(zipPath, FileMode.CreateNew))
+            using (ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                foreach (Ps2SaveFile f in save.Files)
+                {
+                    ZipArchiveEntry e = zip.CreateEntry(SafeName(f.Name), CompressionLevel.Optimal);
+                    using (Stream s = e.Open())
+                    {
+                        s.Write(f.Data, 0, f.Data.Length);
+                    }
+                }
+            }
+        }
+
+        private Ps2Save ReadPs2Zip(string zipPath)
         {
             try
+            {
+                string name = Path.GetFileNameWithoutExtension(zipPath).Trim();
+                if (name.Length == 0) name = "PS2SAVE";
+                if (name.Length > 32) name = name.Substring(0, 32);
+                var save = new Ps2Save { Name = name };
+                using (FileStream fs = new FileStream(zipPath, FileMode.Open, FileAccess.Read))
+                using (ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Read))
+                {
+                    foreach (ZipArchiveEntry e in zip.Entries)
+                    {
+                        if (string.IsNullOrEmpty(e.Name)) continue;   // 目录项
+                        using (Stream s = e.Open())
+                        using (MemoryStream ms = new MemoryStream())
+                        {
+                            s.CopyTo(ms);
+                            save.Files.Add(new Ps2SaveFile { Name = e.Name, Data = ms.ToArray() });
+                        }
+                    }
+                }
+                if (save.Files.Count == 0)
+                {
+                    MessageBox.Show(this, "ZIP 里没有文件。", "导入存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return null;
+                }
+                return save;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "读取 ZIP 失败：" + ex.Message, "导入存档", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return null;
+            }
+        }
+
+        private void BackupBeforeWrite()
+        {            try
             {
                 if (File.Exists(_path))
                 {

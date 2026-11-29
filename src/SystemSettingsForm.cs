@@ -1024,6 +1024,107 @@ namespace RetroTool
             };
             page.Controls.Add(b);
         }
+
+        /// <summary>PS2 记忆卡槽：显示固定路径、插入现成卡、新建格式化空卡。</summary>
+        private void AddPs2CardSlot(TabPage page, int slot, int y)
+        {
+            string path = Path.Combine(StorageLayout.PlatformSaveRoot(RetroPlatform.PS2), "memorycard" + slot + ".ps2");
+            Label title = new Label();
+            title.Text = "记忆卡 " + slot + "（PCSX2 槽 " + slot + " / Mcd00" + slot + ".ps2）";
+            title.SetBounds(12, y, 660, 18);
+            page.Controls.Add(title);
+
+            TextBox box = new TextBox();
+            box.Text = path;
+            box.ReadOnly = true;
+            box.SetBounds(12, y + 20, 420, 24);
+            page.Controls.Add(box);
+
+            Button insert = new Button();
+            insert.Text = "插入卡…";
+            insert.SetBounds(440, y + 18, 84, 26);
+            page.Controls.Add(insert);
+
+            Button create = new Button();
+            create.Text = "新建空卡";
+            create.SetBounds(530, y + 18, 90, 26);
+            page.Controls.Add(create);
+
+            Action refresh = delegate
+            {
+                string head = "记忆卡 " + slot + "（槽 " + slot + " / Mcd00" + slot + ".ps2）";
+                try
+                {
+                    if (!File.Exists(path))
+                    {
+                        title.Text = head + " · 还没有卡（载入 PS2 游戏时自动建空白卡）";
+                        return;
+                    }
+                    Ps2Card.Card card;
+                    string err;
+                    if (!Ps2Card.Parse(File.ReadAllBytes(path), out card, out err))
+                    {
+                        title.Text = head + " · " + err;
+                        return;
+                    }
+                    int files = 0;
+                    foreach (Ps2Save s in card.Saves) files += s.Files.Count;
+                    title.Text = head + " · 已格式化：" + card.Saves.Count + " 个存档 / " + files +
+                        " 个文件" + (card.HadSpare ? "（含 ECC）" : "");
+                }
+                catch (Exception ex)
+                {
+                    title.Text = head + " · 读取失败：" + ex.Message;
+                }
+            };
+
+            insert.Click += delegate
+            {
+                using (OpenFileDialog dlg = new OpenFileDialog())
+                {
+                    dlg.Title = "选择要插入 PS2 槽 " + slot + " 的记忆卡";
+                    dlg.Filter = "PS2 记忆卡 (*.ps2)|*.ps2|所有文件|*.*";
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    try
+                    {
+                        byte[] data = File.ReadAllBytes(dlg.FileName);
+                        if (!Ps2Card.LooksLikePs2(data))
+                        {
+                            MessageBox.Show(this, "这个文件不是 PS2 记忆卡镜像。", "插入卡",
+                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        Directory.CreateDirectory(Path.GetDirectoryName(path));
+                        if (File.Exists(path)) File.Copy(path, path + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                        File.Copy(dlg.FileName, path, true);
+                        refresh();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "插入卡失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                    }
+                }
+            };
+
+            create.Click += delegate
+            {
+                if (MessageBox.Show(this, "会清空槽 " + slot + " 当前卡（先自动备份），继续？", "新建空卡",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    if (File.Exists(path)) File.Copy(path, path + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);
+                    File.WriteAllBytes(path, Ps2Card.BuildBlank(Ps2Card.Data8Mb, true));
+                    refresh();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "新建空卡失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+                }
+            };
+
+            refresh();
+        }
         // ---------------------------------------------------------------- 总设置
 
         private void BuildGeneralTab()
@@ -2357,6 +2458,10 @@ namespace RetroTool
                 note.SetBounds(12, 292, 660, 60);
                 note.ForeColor = Color.FromArgb(70, 76, 86);
                 page.Controls.Add(note);
+
+                /* PS2 两个记忆卡槽（PCSX2 只认 cores\...\bios\pcsx2\memcards\Mcd001/002.ps2） */
+                AddPs2CardSlot(page, 1, 356);
+                AddPs2CardSlot(page, 2, 402);
             }
             else if (def.Id == PlatformRegistry.XboxId)
             {

@@ -223,6 +223,8 @@ internal sealed class MainForm : Form
 	private readonly Dictionary<string, string> _coreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 	private string _psMemoryCardPath = MemoryCardManager.DefaultCardPath;
 	private string _psCard2Path;
+	private string _ps2Card1;
+	private string _ps2Card2;
 	private bool _rewindEnabled = true;
 	private int _scanlines;
 	private bool _simpleSettings;
@@ -2203,6 +2205,79 @@ internal sealed class MainForm : Form
 		}
 		catch { }
 	}
+
+	/// <summary>PCSX2 只认 cores\SONY_PLAYSTATION_2\bios\pcsx2\memcards\Mcd00x.ps2；
+	/// 前端把全局卡（saves\SONY_PLAYSTATION_2\memorycard1/2.ps2）在载入前复制过去，退出时复制回来。</summary>
+	private static string Ps2MemcardDir()
+	{
+		return Path.Combine(StorageLayout.BiosDir("ps2"), "pcsx2", "memcards");
+	}
+
+	private void PreparePs2CardFiles()
+	{
+		string dir = StorageLayout.PlatformSaveRoot(RetroPlatform.PS2);
+		Directory.CreateDirectory(dir);
+		if (string.IsNullOrEmpty(_ps2Card1)) _ps2Card1 = Path.Combine(dir, "memorycard1.ps2");
+		if (string.IsNullOrEmpty(_ps2Card2)) _ps2Card2 = Path.Combine(dir, "memorycard2.ps2");
+		EnsurePs2Card(_ps2Card1, Path.Combine(Ps2MemcardDir(), "Mcd001.ps2"));
+		EnsurePs2Card(_ps2Card2, Path.Combine(Ps2MemcardDir(), "Mcd002.ps2"));
+		CardUsage.Mark(_ps2Card1, "PCSX2 核心");
+		CardUsage.Mark(_ps2Card2, "PCSX2 核心");
+		try
+		{
+			Directory.CreateDirectory(Ps2MemcardDir());
+			File.Copy(_ps2Card1, Path.Combine(Ps2MemcardDir(), "Mcd001.ps2"), true);
+			File.Copy(_ps2Card2, Path.Combine(Ps2MemcardDir(), "Mcd002.ps2"), true);
+		}
+		catch { }
+	}
+
+	private static void EnsurePs2Card(string global, string core)
+	{
+		try
+		{
+			if (File.Exists(global) && new FileInfo(global).Length >= Ps2Card.Data8Mb && Ps2CardFormatted(global)) return;
+			Directory.CreateDirectory(Path.GetDirectoryName(global));
+			if (File.Exists(core) && new FileInfo(core).Length >= Ps2Card.Data8Mb && Ps2CardFormatted(core))
+			{
+				/* 第一次接管：把 PCSX2 原来写在 core 目录里的卡迁到 saves\ 下。 */
+				File.Copy(core, global, true);
+				return;
+			}
+			File.WriteAllBytes(global, Ps2Card.BuildBlank(Ps2Card.Data8Mb, true));
+		}
+		catch { }
+	}
+
+	private static bool Ps2CardFormatted(string path)
+	{
+		try
+		{
+			using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+			{
+				byte[] head = new byte[Ps2Card.Magic.Length];
+				if (fs.Read(head, 0, head.Length) < head.Length) return false;
+				for (int i = 0; i < head.Length; i++) if (head[i] != Ps2Card.Magic[i]) return false;
+				return true;
+			}
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	private void CopyBackPs2Cards()
+	{
+		try
+		{
+			string a = Path.Combine(Ps2MemcardDir(), "Mcd001.ps2");
+			string b = Path.Combine(Ps2MemcardDir(), "Mcd002.ps2");
+			if (File.Exists(a) && !string.IsNullOrEmpty(_ps2Card1)) File.Copy(a, _ps2Card1, true);
+			if (File.Exists(b) && !string.IsNullOrEmpty(_ps2Card2)) File.Copy(b, _ps2Card2, true);
+		}
+		catch { }
+	}
 	private void PreparePsMemoryCard(RetroPlatform platform, string gameName)
 	{
 		/* 每次载入游戏先清空“卡占用”登记，再按本次机种登记。 */
@@ -2211,6 +2286,10 @@ internal sealed class MainForm : Form
 		{
 			_psMemoryCardPath = StorageLayout.EnsureCard(platform, out bool _);
 			CardUsage.Mark(_psMemoryCardPath, "PS1 核心");
+		}
+		if (platform == RetroPlatform.PS2)
+		{
+			PreparePs2CardFiles();
 		}
 		if (platform == RetroPlatform.Dreamcast)
 		{
@@ -2233,6 +2312,12 @@ internal sealed class MainForm : Form
 		{
 			if (_platform == RetroPlatform.PS) initial = _psMemoryCardPath;
 			else if (_platform == RetroPlatform.Dreamcast) initial = StorageLayout.CardPath(RetroPlatform.Dreamcast);
+			else if (_platform == RetroPlatform.PS2)
+			{
+				initial = string.IsNullOrEmpty(_ps2Card1)
+					? Path.Combine(StorageLayout.PlatformSaveRoot(RetroPlatform.PS2), "memorycard1.ps2")
+					: _ps2Card1;
+			}
 			else if (_platform == RetroPlatform.SS || _platform == RetroPlatform.PceCd) initial = _sramPath;
 		}
 		catch { }
@@ -8519,6 +8604,7 @@ private void PressButton(int id, bool down)
 			_core.FlushRtc();
 			SaveMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
 			if (_platform == RetroPlatform.PS) CopyBackPsCards();
+			if (_platform == RetroPlatform.PS2) CopyBackPs2Cards();
 			if (_platform == RetroPlatform.Dreamcast) SyncDcCardFromCore();
 			SaveMemoryFile(_core.GetRtcData(), _core.GetRtcSize(), _rtcPath);
 		}
@@ -9772,6 +9858,8 @@ private void PressButton(int id, bool down)
 			_core = null;
 			LibretroCore.ActiveCoreLoaded = false;
 		}
+		/* PCSX2 释放文件句柄后再回写一次 PS2 卡（SaveSram 时它可能还占着 Mcd00x.ps2）。 */
+		if (_platform == RetroPlatform.PS2) CopyBackPs2Cards();
 		/* Dolphin 的 GL 线程在进程收尾时会和 NVIDIA 驱动打架（nvoglv64.dll 0xC0000005），
 		   smoke/正常关窗都复现。存档已在上面落盘，GC/Wii 直接结束进程，避免崩溃弹窗。 */
 		if (_platform == RetroPlatform.GameCube || _platform == RetroPlatform.Wii)
