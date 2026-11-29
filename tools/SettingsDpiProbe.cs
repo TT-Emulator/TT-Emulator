@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -75,6 +75,46 @@ namespace RetroTool
                             ImageFormat.Png);
                     }
                     break;
+                }
+            }
+
+            /* 新机种图标验收：选中 N64 / Xbox 页，导航滚到顶，截整窗 */
+            foreach (string want in new string[] { "n64", "xbox" })
+            {
+                for (int i = 0; i < tabs.TabPages.Count; i++)
+                {
+                    if (string.Equals((string)tabs.TabPages[i].Tag, want, StringComparison.Ordinal))
+                    {
+                        tabs.SelectedIndex = i;
+                        Application.DoEvents();
+                        if (nav != null) nav.AutoScrollPosition = new Point(0, 0);
+                        Application.DoEvents();
+                        using (Bitmap bnew = new Bitmap(f.Width, f.Height))
+                        {
+                            f.DrawToBitmap(bnew, new Rectangle(0, 0, bnew.Width, bnew.Height));
+                            bnew.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_scratch", "settings-dpi-new-" + want + ".png"), ImageFormat.Png);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            /* 选中态截图：不滚回顶部，让新机种图标停在可见区域 */
+            foreach (string want in new string[] { "n64", "xbox" })
+            {
+                for (int i = 0; i < tabs.TabPages.Count; i++)
+                {
+                    if (string.Equals((string)tabs.TabPages[i].Tag, want, StringComparison.Ordinal))
+                    {
+                        tabs.SelectedIndex = i;
+                        Application.DoEvents();
+                        using (Bitmap bsel = new Bitmap(f.Width, f.Height))
+                        {
+                            f.DrawToBitmap(bsel, new Rectangle(0, 0, bsel.Width, bsel.Height));
+                            bsel.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_scratch", "settings-dpi-new-" + want + "-selected.png"), ImageFormat.Png);
+                        }
+                        break;
+                    }
                 }
             }
 

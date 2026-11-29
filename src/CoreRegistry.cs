@@ -44,6 +44,81 @@ namespace RetroTool
             new Dictionary<string, CachedCoreInfo>(StringComparer.OrdinalIgnoreCase);
         private static Dictionary<string, List<CoreChoice>> _allChoices;
         private static string _allChoicesStamp;
+        /* 核心信息的磁盘缓存：冷启动打开系统设置要 LoadLibrary 65 个 DLL（含 108MB 的 RPCS3）读
+           library_name/version，实测 ctor 1450ms；落盘后跨进程复用，降到 ~0.57s（27 个选项卡本身的
+           构造成本）。stamp = 文件长度|mtime，核心 DLL 一换就自动失效。 */
+        private static readonly object InfoDiskLock = new object();
+        private static bool _diskCacheLoaded;
+
+        private static string InfoCachePath
+        {
+            get
+            {
+                return Path.Combine(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config"), "core-info-cache.tsv");
+            }
+        }
+
+        private static string CleanField(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+
+        private static void EnsureDiskCacheLoaded()
+        {
+            lock (InfoDiskLock)
+            {
+                if (_diskCacheLoaded) return;
+                _diskCacheLoaded = true;
+                try
+                {
+                    string path = InfoCachePath;
+                    if (!File.Exists(path)) return;
+                    foreach (string raw in File.ReadAllLines(path, System.Text.Encoding.UTF8))
+                    {
+                        string[] parts = raw.Split('\t');
+                        if (parts.Length < 4 || parts[1].Length == 0 || parts[0].Length == 0) continue;
+                        lock (InfoCache)
+                        {
+                            /* 同一个路径后写的覆盖先写的（核心更新后旧 stamp 会被 TryGetInfo 判失效）。 */
+                            InfoCache[parts[1]] = new CachedCoreInfo { Stamp = parts[0], Name = parts[2], Version = parts[3] };
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void AppendDiskInfo(string full, string stamp, string name, string version)
+        {
+            try
+            {
+                lock (InfoDiskLock)
+                {
+                    string path = InfoCachePath;
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.AppendAllText(path, stamp + "\t" + full + "\t" + CleanField(name) + "\t" + CleanField(version) + "\r\n",
+                        System.Text.Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 首次运行（还没有 config\core-info-cache.tsv）时，在“任何核心都没加载”的干净进程里先扫描一遍并落盘。
+        /// 冷扫描 65 个 DLL 约 0.9s，设置页 ctor 会因此从 ~1.5s 降到 ~0.5s；只在第一次启动多花这一秒。
+        /// 必须在创建 MainForm / 载入游戏之前调用：游戏核心初始化之后再 LoadLibrary 别的框架型核心会崩。
+        /// </summary>
+        public static void WarmInfoCacheIfCold()
+        {
+            try
+            {
+                EnsureDiskCacheLoaded();
+                if (File.Exists(InfoCachePath)) return;
+                ScanAllCores();
+            }
+            catch { }
+        }
 
         static CoreRegistry()
         {
@@ -369,12 +444,13 @@ namespace RetroTool
             return result;
         }
 
-        /// <summary>缓存 retro_get_system_info；按路径 + 文件大小/时间戳失效。</summary>
+        /// <summary>缓存 retro_get_system_info；按路径 + 文件大小/时间戳失效（内存 + 磁盘两级）。</summary>
         private static bool TryGetInfo(string corePath, out string name, out string version)
         {
             name = null;
             version = null;
             if (string.IsNullOrEmpty(corePath)) return false;
+            EnsureDiskCacheLoaded();
             string full;
             string stamp;
             try
@@ -400,6 +476,7 @@ namespace RetroTool
             {
                 InfoCache[full] = new CachedCoreInfo { Name = name, Version = version, Stamp = stamp };
             }
+            AppendDiskInfo(full, stamp, name, version);
             return true;
         }
 

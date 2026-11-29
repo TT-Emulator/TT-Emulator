@@ -166,6 +166,10 @@ namespace RetroTool
 
             TimerResolution.Begin();
             WriteDiagnostics();
+            /* 首次运行：在任何核心加载之前把核心元数据缓存好（约 0.9s，仅一次）。
+               之后第一次打开系统设置也不用再 LoadLibrary 65 个 DLL（含 108MB 的 RPCS3），
+               设置页从 ~1.5s 降到 ~0.5s。必须在 new MainForm 之前，避免和游戏核心的初始化并发。 */
+            CoreRegistry.WarmInfoCacheIfCold();
             try
             {
                 Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort, false, ndsLinkRole, ndsLinkPort, ndsLinkToken, ndsLinkPeer));

@@ -464,6 +464,7 @@ namespace RetroTool
             Dictionary<string, bool> rewindOn = null, Dictionary<string, int> rewindSec = null,
             bool simpleSettings = false, int scanlines = 0, string theme = "light")
         {
+            _traceWatch.Restart();
             _scaleMode = mode;
             _inactiveMode = inactive;
             _volume = volume;
@@ -536,7 +537,7 @@ namespace RetroTool
             Font = new Font("Microsoft YaHei", 9f);
 
             _tabs = new TabControl();
-            _tabs.SetBounds(420, 8, 720, 660);
+            _tabs.SetBounds(420, 8, 720, 596);
             _tabs.Selecting += TabsSelecting;
             /* 程序改 SelectedIndex 不触发 Selecting（WinForms 只在用户切换时给 TCN_SELCHANGING），
                所以再兜一层：一旦落到被锁的页，立刻弹回当前机种页。 */
@@ -551,9 +552,13 @@ namespace RetroTool
             Controls.Add(_tabs);
 
             BuildGeneralTab();
+            STrace("general");
             BuildPlatformTabs();
+            STrace("platform_tabs");
             AddRewindSections();
+            STrace("rewind_sections");
             ApplyThemeToForm();
+            STrace("theme");
 
             // 锁定：运行 ROM 时只放开当前机种（总设置永远可用）
             if (!string.IsNullOrEmpty(_lockedTabId))
@@ -606,10 +611,12 @@ namespace RetroTool
             Controls.Add(_lblLock);
 
             BuildNav();
+            STrace("nav");
             RefreshDevices();
             LogDpi("before ScaleForm");
             Dpi.ScaleForm(this);
             LogDpi("after ScaleForm");
+            STrace("scale_form");
             Shown += delegate { LogDpi("shown"); };
             _device.DropDownWidth = Dpi.S(460);
 
@@ -621,6 +628,23 @@ namespace RetroTool
         }
 
         // ---------------------------------------------------------------- 左侧导航
+
+        /// <summary>设置页构造分阶段耗时（RETROTOOL_SETTINGS_TRACE=1 → notes\settings-trace.log）。</summary>
+        private static readonly System.Diagnostics.Stopwatch _traceWatch = new System.Diagnostics.Stopwatch();
+
+        private static void STrace(string step)
+        {
+            if (Environment.GetEnvironmentVariable("RETROTOOL_SETTINGS_TRACE") != "1") return;
+            try
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "settings-trace.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " +" + _traceWatch.ElapsedMilliseconds + "ms " + step + "\r\n",
+                    System.Text.Encoding.UTF8);
+            }
+            catch { }
+        }
 
         private bool _responsiveBusy;
 
@@ -642,7 +666,10 @@ namespace RetroTool
                     _tabs.Left = _nav.Right + Dpi.S(8);
                 }
                 _tabs.Width = Math.Max(Dpi.S(300), ClientSize.Width - _tabs.Left - Dpi.S(12));
-                _tabs.Height = Math.Max(Dpi.S(300), ClientSize.Height - _tabs.Top - Dpi.S(16));
+                /* 底部要给“确定/取消”留一条按钮栏：tabs 不能再铺到窗口底，
+                   否则 300% DPI 下 TabControl 会压住按钮（SettingsTabsTest 会红）。 */
+                int tabsAvail = ClientSize.Height - _tabs.Top - Dpi.S(64);
+                _tabs.Height = Math.Max(Dpi.S(300), Math.Min(tabsAvail, Dpi.S(596)));
                 if (_btnOk != null)
                 {
                     _btnOk.Left = Math.Max(Dpi.S(8), ClientSize.Width - Dpi.S(180));

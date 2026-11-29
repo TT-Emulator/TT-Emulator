@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**712,192 B**，SHA-256 `27CC826DBB5B0FB7252CAF8BED55844D16AA363200375661D704041600E15E15`；
-> 构建时间 2026-11-29 20:39:27；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**714,240 B**，SHA-256 `56B31188B11B7FE3901066E6A2E7A03A851E5BBC8B78D1C80A4786B22C14A8BB`；
+> 构建时间 2026-11-29 21:09:55；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `a6382e6`（2026-11-29 20:12，源码/交接档同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -14,7 +14,8 @@
 > - NDS 联机误点/关闭 2P 后，自动撤销联机分屏、恢复默认上下双窗口；
 > - **3DS 竖屏**：上屏 400×240、下屏 320×240 物理比例不同，旋转后按真机比例**横中线对齐**；
 >   支持单窗口/双窗口、CW/CCW；横竖屏不记忆，双窗口偏好 `threeddual` 独立记忆；
-> - 系统设置冷启动从 4.4s 降到约 0.3s（核心信息缓存）；
+> - 系统设置冷启动：第二十五轮 4.4s → 0.3s（11 机种时代）；第八十六轮 27 机种/65 DLL 重新做到
+>   ctor 0.49s、按 F1 到可见 0.75~0.81s（核心信息缓存落盘 + 首次启动预扫，见第八十六轮）；
 > - 根目录隐藏 GUID 临时 exe 已按版本归档；验收根目录必须 `Get-ChildItem -Force`。
 > - **SS（世嘉土星）接入**（2026-11-29 第三十八轮）：Beetle Saturn 核心 + `system\sega_101.bin`/`mpr-17933.bin`；
 >   `.cue/.iso/.ccd/.m3u`（`.chd` 先转 CUE），`.mdx` 打开时先问是否转换；真实主窗口跑《恶魔城月下夜想曲》日版
@@ -85,6 +86,16 @@
 >   **exit code 0、无崩溃事件**。
 >   另修：**DC 关窗必崩 0xC0020001（KERNELBASE，Flycast 退出收尾）** —— 现在 `SaveSram`（含 VMU 回写）之后
 >   直接 TerminateProcess，和 GC/Wii 同一策略；实测关窗 exit 0、`memorycard1.vmu` 已落盘。
+> - **设置页打开慢（第八十六轮，用户反馈“又几秒了”，已修）**：上一轮（第二十五轮）的 0.3s 是
+>   ~11 个机种 / ~40 个小 DLL 时代的数字；现在 27 个机种 + 65 个 DLL（含 108MB RPCS3、67MB FBNeo、
+>   41MB xemu），每次新进程第一次打开设置都要 `LoadLibrary` 65 个 DLL 读版本 → ctor **1.5s**。
+>   修法：核心信息缓存**落盘** `config\core-info-cache.tsv`（stamp = 文件大小|mtime，核心换 DLL 自动失效），
+>   且 `Program.Main` 在“任何核心都还没加载”的干净进程里**首次运行预扫一次**（~0.9s，仅一次）。
+>   实测：首次启动到游戏窗口 1.47s（含预扫），之后 0.37s；设置页 ctor **0.49s**、
+>   从按 F1 到可见 **0.75~0.81s**（冷缓存 1.5s）；剩余 0.44s 是 27 个选项卡的 UI 构造，不是读核心。
+>   回归工具 `tools\bin\SettingsOpenTiming.exe`（不载游戏，打印 ctor_ms/show_ms）、
+>   `tools\bin\CoreScanTiming.exe`（逐 DLL 计时）；设置页分阶段耗时用 `RETROTOOL_SETTINGS_TRACE=1`
+>   → `notes\settings-trace.log`。详见 [1-前端与框架 §4.0.5](handover/1-前端与框架.md)。
 >   详见 [3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md §3.5](handover/3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md) 与
 >   [1-前端与框架.md §4.0.4](handover/1-前端与框架.md)，证据 `notes\dc-accept.txt`、`notes\perf.log`、
 >   `notes\dc-180s-fixed.txt`、`screenshots\dc-accept\`。

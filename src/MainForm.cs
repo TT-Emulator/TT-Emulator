@@ -6038,12 +6038,14 @@ internal sealed class MainForm : Form
 		bool coreChanged = false;
 		try
 		{
+			LoadTrace("settings open begin");
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
 			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, (_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath, _psCard2Path,
 				_pad1Index, _pad2Index, _rumbleEnabled,
 				_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off",
 				_threeDsPortrait ? (_threeDsPortraitCw ? "CW" : "CCW") : "Off",
 				_ssRegion, _ssCart, _rewindOn, _rewindSec, _simpleSettings, _scanlines, _theme);
+			LoadTrace("settings form built");
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -6057,6 +6059,7 @@ internal sealed class MainForm : Form
 				try { SaveSettings(SettingsPath); } catch { }
 			};
 			DialogResult settingsResult = systemSettingsForm.ShowDialog(this);
+			LoadTrace("settings closed");
 			if (settingsResult != DialogResult.OK && !string.Equals(backgroundBefore, _backgroundImage, StringComparison.OrdinalIgnoreCase))
 			{
 				/* 取消：恢复原来的背景 */
