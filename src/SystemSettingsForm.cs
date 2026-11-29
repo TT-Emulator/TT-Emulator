@@ -173,6 +173,8 @@ namespace RetroTool
         private Button _btnTest;
         private Button _btnOk;
         private Button _btnCancel;
+        private Button _refreshButton;
+        private Label _refreshStatus;
         private TabControl _tabs;
         private Panel _nav;
         private readonly List<Button> _navButtons = new List<Button>();
@@ -599,6 +601,19 @@ namespace RetroTool
             _btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(_btnCancel);
 
+            /* 设置页平时只读核心缓存、不扫描核心；用户加了新核心/BIOS 时点这个按钮强制重扫。 */
+            _refreshButton = new Button();
+            _refreshButton.Text = "刷新核心/BIOS";
+            _refreshButton.SetBounds(596, 612, 150, 32);
+            _refreshButton.Click += delegate { RefreshCoresAndBios(); };
+            Controls.Add(_refreshButton);
+
+            _refreshStatus = new Label();
+            _refreshStatus.SetBounds(420, 616, 168, 22);
+            _refreshStatus.ForeColor = Color.FromArgb(70, 76, 86);
+            _refreshStatus.AutoEllipsis = true;
+            Controls.Add(_refreshStatus);
+
             AcceptButton = _btnOk;
             CancelButton = _btnCancel;
 
@@ -794,7 +809,7 @@ namespace RetroTool
                 string id = (string)page.Tag;
                 b.Icon = PlatformIcons.Create(id, Dpi.S(52));
                 b.Line1 = id == PlatformRegistry.GeneralId ? "系统设置" : CoreRegistry.FullName(id);
-                b.Line2 = id == PlatformRegistry.GeneralId ? "所有机种通用" : CoreRegistry.CoreSummary(id);
+                b.Line2 = id == PlatformRegistry.GeneralId ? "所有机种通用" : CoreRegistry.CoreSummaryCached(id);
                 b.Font = new Font("Microsoft YaHei", 9.5f);
                 b.Size = new Size(368, 100);
                 b.Location = new Point(8, y);
@@ -2123,7 +2138,7 @@ namespace RetroTool
             page.Controls.Add(title);
 
             Label info = new Label();
-            info.Text = "核心：" + CoreRegistry.CoreSummary(def.Id) + "\r\n\r\n" + def.Note;
+            info.Text = "核心：" + CoreRegistry.CoreSummaryCached(def.Id) + "\r\n\r\n" + def.Note;
             info.SetBounds(12, 50, 690, 150);
             info.AutoEllipsis = true;
             page.Controls.Add(info);
@@ -2383,7 +2398,7 @@ namespace RetroTool
             page.Controls.Add(title);
 
             Label info = new Label();
-            info.Text = "核心：" + CoreRegistry.CoreSummary(def.Id) + "\r\n\r\n" + def.Note;
+            info.Text = "核心：" + CoreRegistry.CoreSummaryCached(def.Id) + "\r\n\r\n" + def.Note;
             info.SetBounds(12, 50, 690, 150);
             info.AutoEllipsis = true;
             page.Controls.Add(info);
@@ -2487,37 +2502,9 @@ namespace RetroTool
             status.ForeColor = Color.FromArgb(70, 76, 86);
             page.Controls.Add(status);
 
-            List<CoreRegistry.CoreChoice> choices = CoreRegistry.ScanCores(def.Id);
-            string current;
-            _coreSelections.TryGetValue(def.Id, out current);
-            int selected = -1;
-            int lastGood = -1;
-            for (int i = 0; i < choices.Count; i++)
-            {
-                box.Items.Add(choices[i]);
-                if (choices[i].Supported && lastGood < 0) lastGood = i;
-                if (choices[i].Supported && !string.IsNullOrEmpty(current) &&
-                    string.Equals(choices[i].FileName, current, StringComparison.OrdinalIgnoreCase))
-                {
-                    selected = i;
-                }
-            }
-            if (box.Items.Count == 0)
-            {
-                box.Items.Add("（cores 文件夹里没有找到该机种核心）");
-                status.Text = "把对应核心 DLL 放到 cores\\ 后重新打开设置。";
-            }
-            else
-            {
-                if (selected < 0) selected = lastGood >= 0 ? lastGood : 0;
-                _coreLastGood[def.Id] = lastGood;
-                box.SelectedIndex = selected;
-                CoreRegistry.CoreChoice c = choices[selected];
-                if (c.Supported) _coreSelections[def.Id] = c.FileName;
-                status.Text = c.Supported ? "当前：" + c.FileName : "该核心暂不支持（未调试），请选择其它核心。";
-            }
             _coreBoxes[def.Id] = box;
             _coreStatus[def.Id] = status;
+            FillCoreBox(def.Id, box, status, false);
             box.SelectedIndexChanged += delegate
             {
                 if (box.SelectedIndex < 0) return;
@@ -2542,6 +2529,103 @@ namespace RetroTool
                 _coreLastGood[def.Id] = box.SelectedIndex;
                 status.Text = "当前：" + c.FileName;
             };
+        }
+
+        /// <summary>
+        /// 填核心下拉。allowLoad=false（普通打开设置）只用缓存，不会 LoadLibrary 新核心；
+        /// allowLoad=true 只由“刷新核心/BIOS”按钮使用。
+        /// </summary>
+        private void FillCoreBox(string id, ComboBox box, Label status, bool allowLoad)
+        {
+            if (box == null) return;
+            box.Items.Clear();
+            List<CoreRegistry.CoreChoice> choices = CoreRegistry.ScanCores(id, allowLoad);
+            string current;
+            _coreSelections.TryGetValue(id, out current);
+            int selected = -1;
+            int lastGood = -1;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                box.Items.Add(choices[i]);
+                if (choices[i].Supported && lastGood < 0) lastGood = i;
+                if (choices[i].Supported && !string.IsNullOrEmpty(current) &&
+                    string.Equals(choices[i].FileName, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    selected = i;
+                }
+            }
+            if (box.Items.Count == 0)
+            {
+                box.Items.Add(allowLoad
+                    ? "（cores 文件夹里没有找到该机种核心）"
+                    : "（核心列表未读取：点“刷新核心/BIOS”）");
+                if (status != null)
+                {
+                    status.Text = allowLoad
+                        ? "把对应核心 DLL 放到 cores\\ 后重新打开设置。"
+                        : "设置页平时不扫描核心；新加的核心/BIOS 点“刷新核心/BIOS”。";
+                }
+                return;
+            }
+            if (selected < 0) selected = lastGood >= 0 ? lastGood : 0;
+            _coreLastGood[id] = lastGood;
+            box.SelectedIndex = selected;
+            CoreRegistry.CoreChoice c = choices[selected];
+            if (c.Supported) _coreSelections[id] = c.FileName;
+            if (status != null)
+            {
+                status.Text = c.Supported ? "当前：" + c.FileName : "该核心暂不支持（未调试），请选择其它核心。";
+            }
+        }
+
+        /// <summary>“刷新核心/BIOS”按钮：强制重扫核心 + 重新检查 BIOS 文件，并就地刷新界面。</summary>
+        private void RefreshCoresAndBios()
+        {
+            if (_refreshButton != null) _refreshButton.Enabled = false;
+            Cursor = Cursors.WaitCursor;
+            UseWaitCursor = true;
+            try
+            {
+                int cores = CoreRegistry.RescanAll();
+                for (int i = 0; i < _tabs.TabPages.Count && i < _navButtons.Count; i++)
+                {
+                    string id = _tabs.TabPages[i].Tag as string;
+                    if (string.IsNullOrEmpty(id) || id == PlatformRegistry.GeneralId) continue;
+                    SettingsNavButton nb = _navButtons[i] as SettingsNavButton;
+                    if (nb != null) nb.Line2 = CoreRegistry.CoreSummaryCached(id);
+                }
+                foreach (KeyValuePair<string, ComboBox> kv in _coreBoxes)
+                {
+                    Label status;
+                    _coreStatus.TryGetValue(kv.Key, out status);
+                    FillCoreBox(kv.Key, kv.Value, status, true);
+                }
+                foreach (TabPage page in _tabs.TabPages)
+                {
+                    string id = page.Tag as string;
+                    string text = BiosStatusText(id);
+                    if (string.IsNullOrEmpty(text)) continue;
+                    foreach (Control c in page.Controls)
+                    {
+                        if (c.Name == "biosStatus") c.Text = text;
+                    }
+                }
+                if (_refreshStatus != null)
+                {
+                    _refreshStatus.Text = "已刷新 " + DateTime.Now.ToString("HH:mm:ss") + "（核心 " + cores + " 个）";
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "刷新失败：\r\n\r\n" + ex.Message, "刷新核心/BIOS",
+                    MessageBoxButtons.OK, MessageBoxIcon.Hand);
+            }
+            finally
+            {
+                UseWaitCursor = false;
+                Cursor = Cursors.Default;
+                if (_refreshButton != null) _refreshButton.Enabled = true;
+            }
         }
 
         private void AddPsMemoryCard(TabPage page)

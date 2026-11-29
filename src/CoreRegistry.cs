@@ -115,7 +115,7 @@ namespace RetroTool
             {
                 EnsureDiskCacheLoaded();
                 if (File.Exists(InfoCachePath)) return;
-                ScanAllCores();
+                ScanAllCores(true);
             }
             catch { }
         }
@@ -363,10 +363,18 @@ namespace RetroTool
             }
         }
 
-        /// <summary>扫描 cores\\ 下属于该机种的核心；未接入/未调试的也列出来，但标记暂不支持。</summary>
+        /// <summary>
+        /// 扫描 cores\\ 下属于该机种的核心；未接入/未调试的也列出来，但标记暂不支持。
+        /// allowLoad=false 时只读缓存（设置页普通打开），不会 LoadLibrary 新核心。
+        /// </summary>
         public static List<CoreChoice> ScanCores(string platformId)
         {
-            Dictionary<string, List<CoreChoice>> all = ScanAllCores();
+            return ScanCores(platformId, true);
+        }
+
+        public static List<CoreChoice> ScanCores(string platformId, bool allowLoad)
+        {
+            Dictionary<string, List<CoreChoice>> all = ScanAllCores(allowLoad);
             List<CoreChoice> list;
             if (!string.IsNullOrEmpty(platformId) && all.TryGetValue(platformId, out list))
             {
@@ -379,8 +387,9 @@ namespace RetroTool
         /// 一次扫描 cores\\ 下所有 DLL，按机种分组。
         /// 以前每个机种页都 ScanCores 一遍，每个 DLL 被 LoadLibrary 两次（Peek + Identify），
         /// 11 个机种页累计 5 秒；现在元数据和分组都按文件时间戳缓存。
+        /// allowLoad=false：缓存里没有的 DLL 直接跳过（不加载），等用户点“刷新核心/BIOS”。
         /// </summary>
-        private static Dictionary<string, List<CoreChoice>> ScanAllCores()
+        private static Dictionary<string, List<CoreChoice>> ScanAllCores(bool allowLoad)
         {
             string[] files;
             try { files = Directory.Exists(CoresDir) ? Directory.GetFiles(CoresDir, "*.dll", SearchOption.AllDirectories) : new string[0]; }
@@ -398,11 +407,14 @@ namespace RetroTool
                 catch { }
             }
             string signature = stamp.ToString();
-            lock (InfoCache)
+            if (allowLoad)
             {
-                if (_allChoices != null && string.Equals(_allChoicesStamp, signature, StringComparison.Ordinal))
+                lock (InfoCache)
                 {
-                    return _allChoices;
+                    if (_allChoices != null && string.Equals(_allChoicesStamp, signature, StringComparison.Ordinal))
+                    {
+                        return _allChoices;
+                    }
                 }
             }
 
@@ -411,7 +423,9 @@ namespace RetroTool
             foreach (string file in files)
             {
                 string name, version;
-                if (!TryGetInfo(file, out name, out version)) continue;
+                bool ok = allowLoad ? TryGetInfo(file, out name, out version)
+                                    : TryGetCachedInfo(file, out name, out version);
+                if (!ok) continue;
                 string id = IdentifyId(name);
                 if (id == null) continue;
                 CoreEntry entry = Get(id);
@@ -436,12 +450,45 @@ namespace RetroTool
                     return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
                 });
             }
-            lock (InfoCache)
+            if (allowLoad)
             {
-                _allChoices = result;
-                _allChoicesStamp = signature;
+                lock (InfoCache)
+                {
+                    _allChoices = result;
+                    _allChoicesStamp = signature;
+                }
             }
             return result;
+        }
+
+        /// <summary>只查缓存（内存 + 磁盘），不 LoadLibrary。设置页正常打开走这条路。</summary>
+        private static bool TryGetCachedInfo(string corePath, out string name, out string version)
+        {
+            name = null;
+            version = null;
+            if (string.IsNullOrEmpty(corePath)) return false;
+            EnsureDiskCacheLoaded();
+            string full;
+            string stamp;
+            try
+            {
+                FileInfo fi = new FileInfo(corePath);
+                if (!fi.Exists) return false;
+                full = fi.FullName;
+                stamp = fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+            }
+            catch { return false; }
+            lock (InfoCache)
+            {
+                CachedCoreInfo cached;
+                if (InfoCache.TryGetValue(full, out cached) && cached.Stamp == stamp)
+                {
+                    name = cached.Name;
+                    version = cached.Version;
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>缓存 retro_get_system_info；按路径 + 文件大小/时间戳失效（内存 + 磁盘两级）。</summary>
@@ -528,6 +575,45 @@ namespace RetroTool
             return Identify(corePath, out id, out label) &&
                 string.Equals(id, platformId, StringComparison.OrdinalIgnoreCase) &&
                 IsKnownCoreFile(platformId, Path.GetFileNameWithoutExtension(corePath));
+        }
+
+        /// <summary>
+        /// 强制重扫：清内存/磁盘缓存 → 重新 LoadLibrary 所有核心 → 写回缓存。
+        /// 只由设置页的“刷新核心/BIOS”按钮调用。游戏运行中 RPCS3 等仍走子进程，不会崩。
+        /// </summary>
+        public static int RescanAll()
+        {
+            lock (InfoCache)
+            {
+                InfoCache.Clear();
+                _allChoices = null;
+                _allChoicesStamp = null;
+            }
+            lock (InfoDiskLock)
+            {
+                try { if (File.Exists(InfoCachePath)) File.Delete(InfoCachePath); } catch { }
+                _diskCacheLoaded = false;
+            }
+            Dictionary<string, List<CoreChoice>> all = ScanAllCores(true);
+            int n = 0;
+            foreach (List<CoreChoice> list in all.Values) n += list.Count;
+            return n;
+        }
+
+        /// <summary>只查缓存的导航副标题（“Flycast 12a7f18”）；不加载核心，设置页普通打开用它。</summary>
+        public static string CoreSummaryCached(string id)
+        {
+            CoreEntry e = Get(id);
+            if (e == null) return "未接入";
+            string path = CorePath(id);
+            if (path == null) return "核心未安装";
+            string name, version;
+            if (TryGetCachedInfo(path, out name, out version))
+            {
+                if (string.IsNullOrEmpty(name)) name = e.DisplayName;
+                return string.IsNullOrEmpty(version) ? name : name + " " + version;
+            }
+            return e.DisplayName + "（版本未缓存）";
         }
 
         public static string CorePath(string id)

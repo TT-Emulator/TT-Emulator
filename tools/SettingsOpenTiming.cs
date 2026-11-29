@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace RetroTool
@@ -35,6 +36,14 @@ namespace RetroTool
                     show.Stop();
                     Console.WriteLine("open#" + i + " ctor_ms=" + ctor + " show_ms=" + show.ElapsedMilliseconds +
                         " tabs=" + f.Tabs.TabCount);
+                    if (args.Length > 1 && args[1] == "refresh")
+                    {
+                        Stopwatch rs = Stopwatch.StartNew();
+                        typeof(SystemSettingsForm).GetMethod("RefreshCoresAndBios", BindingFlags.NonPublic | BindingFlags.Instance)
+                            .Invoke(f, null);
+                        Application.DoEvents();
+                        Console.WriteLine("refresh_ms=" + rs.ElapsedMilliseconds);
+                    }
                     f.Close();
                 }
             }

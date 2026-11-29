@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-29 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**714,240 B**，SHA-256 `56B31188B11B7FE3901066E6A2E7A03A851E5BBC8B78D1C80A4786B22C14A8BB`；
-> 构建时间 2026-11-29 21:09:55；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**716,800 B**，SHA-256 `FD09328B6E494CC6420C6BE35DF6992E9D168A03C4F32070F5653A2022968BB0`；
+> 构建时间 2026-11-29 21:15:15；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **Git 同步：`TT-Emulator-Repo` master 提交 `a6382e6`（2026-11-29 20:12，源码/交接档同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
@@ -15,7 +15,8 @@
 > - **3DS 竖屏**：上屏 400×240、下屏 320×240 物理比例不同，旋转后按真机比例**横中线对齐**；
 >   支持单窗口/双窗口、CW/CCW；横竖屏不记忆，双窗口偏好 `threeddual` 独立记忆；
 > - 系统设置冷启动：第二十五轮 4.4s → 0.3s（11 机种时代）；第八十六轮 27 机种/65 DLL 重新做到
->   ctor 0.49s、按 F1 到可见 0.75~0.81s（核心信息缓存落盘 + 首次启动预扫，见第八十六轮）；
+>   设置页 ctor 0.61~0.69s、按 F1 到可见 ~0.75s；**只有第一次启动扫描核心**，之后打开只读缓存，
+>   新核心/BIOS 用设置页底部“刷新核心/BIOS”按钮手动刷新（见第八十六轮）；
 > - 根目录隐藏 GUID 临时 exe 已按版本归档；验收根目录必须 `Get-ChildItem -Force`。
 > - **SS（世嘉土星）接入**（2026-11-29 第三十八轮）：Beetle Saturn 核心 + `system\sega_101.bin`/`mpr-17933.bin`；
 >   `.cue/.iso/.ccd/.m3u`（`.chd` 先转 CUE），`.mdx` 打开时先问是否转换；真实主窗口跑《恶魔城月下夜想曲》日版
@@ -89,13 +90,20 @@
 > - **设置页打开慢（第八十六轮，用户反馈“又几秒了”，已修）**：上一轮（第二十五轮）的 0.3s 是
 >   ~11 个机种 / ~40 个小 DLL 时代的数字；现在 27 个机种 + 65 个 DLL（含 108MB RPCS3、67MB FBNeo、
 >   41MB xemu），每次新进程第一次打开设置都要 `LoadLibrary` 65 个 DLL 读版本 → ctor **1.5s**。
->   修法：核心信息缓存**落盘** `config\core-info-cache.tsv`（stamp = 文件大小|mtime，核心换 DLL 自动失效），
->   且 `Program.Main` 在“任何核心都还没加载”的干净进程里**首次运行预扫一次**（~0.9s，仅一次）。
->   实测：首次启动到游戏窗口 1.47s（含预扫），之后 0.37s；设置页 ctor **0.49s**、
->   从按 F1 到可见 **0.75~0.81s**（冷缓存 1.5s）；剩余 0.44s 是 27 个选项卡的 UI 构造，不是读核心。
->   回归工具 `tools\bin\SettingsOpenTiming.exe`（不载游戏，打印 ctor_ms/show_ms）、
->   `tools\bin\CoreScanTiming.exe`（逐 DLL 计时）；设置页分阶段耗时用 `RETROTOOL_SETTINGS_TRACE=1`
->   → `notes\settings-trace.log`。详见 [1-前端与框架 §4.0.5](handover/1-前端与框架.md)。
+>   **最终方案（按用户要求）**：
+>   1. 核心信息缓存**落盘** `config\core-info-cache.tsv`（stamp = 文件大小|mtime，核心换 DLL 自动失效）；
+>   2. **只有第一次启动**会扫描：`Program.Main` 在 `new MainForm` 之前、缓存文件不存在时预扫一次
+>      （~0.9s，仅一次，干净进程里顺序安全）；
+>   3. **设置页普通打开只读缓存**：`ScanCores(id, false)` / `CoreSummaryCached()`，缓存里没有的核心
+>      显示“（核心列表未读取：点刷新核心/BIOS）”，**绝不 LoadLibrary 新核心**；
+>   4. 设置页底部新增 **“刷新核心/BIOS”** 按钮：强制清缓存 → 重扫 65 个核心（~1.4s）→ 写回缓存 →
+>      就地刷新左侧导航核心版本、各机种核心下拉、各页 BIOS 状态文字；游戏运行中点击也安全
+>      （RPCS3 等仍走子进程）。
+>   实测：有缓存打开 ctor **0.61~0.69s**、按 F1 到可见 ~0.75s；**没有缓存文件时打开仍是 0.68s**
+>   （不扫描，显示刷新提示）；点刷新 1.37s、写回 65 条；首次启动到游戏窗口 1.47s（含预扫）、之后 0.37s。
+>   `SettingsTabsTest` 149/149 PASS。回归工具 `tools\bin\SettingsOpenTiming.exe [次数] [refresh]`、
+>   `tools\bin\SettingsFullShot.exe`；设置页分阶段耗时 `RETROTOOL_SETTINGS_TRACE=1` → `notes\settings-trace.log`。
+>   详见 [1-前端与框架 §4.0.5](handover/1-前端与框架.md)。
 >   详见 [3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md §3.5](handover/3.11-MSX-X68000-NeoGeo-GG-SMS-NGPC.md) 与
 >   [1-前端与框架.md §4.0.4](handover/1-前端与框架.md)，证据 `notes\dc-accept.txt`、`notes\perf.log`、
 >   `notes\dc-180s-fixed.txt`、`screenshots\dc-accept\`。
