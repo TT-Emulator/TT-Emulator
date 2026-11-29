@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -63,7 +63,7 @@ namespace RetroTool
         private static void Main(string[] args)
         {
             string rom = null;
-            string corePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cores", "melondsds_libretro.dll");
+            string corePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cores", "NINTENDO_DS", "core", "melondsds_libretro.dll");
             string script = "";
             string touchScript = "";
             string loadState = null;

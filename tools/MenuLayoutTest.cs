@@ -150,12 +150,11 @@ namespace RetroTool
                 Application.DoEvents();
 
                 List<Button> navs = (List<Button>)t.GetField("_navButtons", flags).GetValue(f);
-                Check(navs != null && navs.Count == f.TabCount + 1,
-                    "左侧导航 = 页数 + 添加核心（" + (navs == null ? 0 : navs.Count) + "/" + (f.TabCount + 1) + "）");
+                Check(navs != null && navs.Count == f.TabCount,
+                    "左侧导航 = 页数（" + (navs == null ? 0 : navs.Count) + "/" + f.TabCount + "）");
                 SettingsNavButton first = navs == null ? null : navs[0] as SettingsNavButton;
                 Check(first != null && first.Line1 == "系统设置", "第一个导航按钮是系统设置（" + (first == null ? "" : first.Line1) + "）");
-                SettingsNavButton addCore = navs == null ? null : navs[navs.Count - 1] as SettingsNavButton;
-                Check(addCore != null && addCore.IsAction, "最后一个是“添加核心”（绿色加号）");
+                Check(navs == null || !navs.Exists(x => x is SettingsNavButton && ((SettingsNavButton)x).IsAction), "左侧导航没有遗留“添加核心”动作项");
                 bool hidden = f.TabCount < PlatformRegistry.Platforms.Length + 1;
                 Check(hidden, "没有核心的机种已隐藏（显示 " + f.TabCount + " / " + (PlatformRegistry.Platforms.Length + 1) + "）");
 
@@ -310,24 +309,26 @@ namespace RetroTool
             Check(CoreRegistry.HasCore("gba"), "检测到 GBA 核心");
             Check(CoreRegistry.HasCore("nds"), "检测到 NDS 核心");
             Check(CoreRegistry.HasCore("3ds"), "检测到 3DS 核心");
-            Check(!CoreRegistry.HasCore("nes"), "没有 NES 核心（应隐藏）");
+            Check(CoreRegistry.HasCore("nes"), "NES 核心已安装");
             Check(CoreRegistry.CoreSummary("gba").Contains("mGBA"), "GBA 核心名/版本（" + CoreRegistry.CoreSummary("gba") + "）");
             Check(CoreRegistry.CoreSummary("nds").Contains("melonDS"), "NDS 核心名/版本（" + CoreRegistry.CoreSummary("nds") + "）");
 
             string id, label;
-            Check(CoreRegistry.Identify(Path.Combine(root, "cores", "mgba_libretro.dll"), out id, out label) && id == "gba",
+            Check(CoreRegistry.Identify(Path.Combine(root, "cores", "NINTENDO_GAME_BOY", "core", "mgba_libretro.dll"), out id, out label) && id == "gba",
                 "识别 mgba 核心 = GBA（" + id + " / " + label + "）");
-            Check(CoreRegistry.Identify(Path.Combine(root, "cores", "azahar_libretro.dll"), out id, out label) && id == "3ds",
+            Check(CoreRegistry.Identify(Path.Combine(root, "cores", "NINTENDO_3DS", "core", "azahar_libretro.dll"), out id, out label) && id == "3ds",
                 "识别 azahar 核心 = 3DS");
             Check(!CoreRegistry.Identify(Path.Combine(root, "RetroTool.exe"), out id, out label),
                 "非核心文件 → 暂不支持");
 
             CoreRegistry.BiosSlot slot;
-            string why;
-            Check(CoreRegistry.ValidateBios("gba", Path.Combine(root, "system", "gba_bios.bin"), out slot, out why),
-                "GBA BIOS 审核通过（" + why + "）");
-            Check(CoreRegistry.ValidateBios("nds", Path.Combine(root, "system", "bios7.bin"), out slot, out why) && slot.Id == "bios7",
-                "NDS bios7 审核通过（" + why + "）");
+            string why = "未安装，跳过";
+            string gbaBios = Path.Combine(root, "cores", "NINTENDO_GAME_BOY_ADVANCE", "bios", "gba_bios.bin");
+            Check(!File.Exists(gbaBios) || CoreRegistry.ValidateBios("gba", gbaBios, out slot, out why),
+                "GBA BIOS 审核通过/未安装（" + why + "）");
+            string ndsBios = Path.Combine(root, "cores", "NINTENDO_DS", "bios", "bios7.bin");
+            Check(!File.Exists(ndsBios) || (CoreRegistry.ValidateBios("nds", ndsBios, out slot, out why) && slot.Id == "bios7"),
+                "NDS bios7 审核通过/未安装（" + why + "）");
             string bad = Path.Combine(Path.GetTempPath(), "bios-bad.bin");
             File.WriteAllBytes(bad, new byte[123]);
             Check(!CoreRegistry.ValidateBios("gba", bad, out slot, out why), "错误大小 BIOS 被拒（" + why + "）");

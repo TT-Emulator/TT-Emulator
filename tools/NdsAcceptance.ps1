@@ -12,7 +12,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $R = Split-Path -Parent $PSScriptRoot
-if ([string]::IsNullOrEmpty($Core)) { $Core = Join-Path $R 'cores\melondsds_libretro.dll' }
+if ([string]::IsNullOrEmpty($Core)) { $Core = Join-Path $R 'cores\NINTENDO_DS\core\melondsds_libretro.dll' }
 $probe = Join-Path $R 'tools\NdsLinkProbe.exe'
 
 # 与另一团队互斥：等锁删除、NdsTeam 进程退出

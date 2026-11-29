@@ -79,6 +79,17 @@
       "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_pce_libretro.dll.zip"
     },
     {
+      "id": "mednafen_saturn",
+      "name": "Beetle Saturn",
+      "file": "mednafen_saturn_libretro.dll",
+      "platforms": ["ss"],
+      "priority": 10,
+      "version": "nightly 2026-11-28",
+      "license": "GPL-2.0",
+      "sha256": "8FFD5D7D5EDFE2F47FB847B7B8CE056C432937599C9D660CDAC868BA06857873",
+      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_saturn_libretro.dll.zip"
+    },
+    {
       "id": "pcsx_rearmed",
       "name": "PCSX-ReARMed",
       "file": "pcsx_rearmed_libretro.dll",

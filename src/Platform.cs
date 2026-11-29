@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace RetroTool
 {
@@ -17,7 +18,9 @@ namespace RetroTool
         MD,
         Pce,
         PceCd,
-        PS
+        PS,
+        SS,
+        None
     }
 
     /// <summary>
@@ -38,6 +41,7 @@ namespace RetroTool
         public const string PceName = "PCE";
         public const string PceCdName = "PCE CD";
         public const string PsName = "PS";
+        public const string SsName = "SS";
 
         public static string Name(RetroPlatform platform)
         {
@@ -54,6 +58,8 @@ namespace RetroTool
                 case RetroPlatform.Pce: return PceName;
                 case RetroPlatform.PceCd: return PceCdName;
                 case RetroPlatform.PS: return PsName;
+                case RetroPlatform.SS: return SsName;
+                case RetroPlatform.None: return "默认模式";
                 default: return GbaName;
             }
         }
@@ -74,18 +80,57 @@ namespace RetroTool
         /// 倒带靠核心 serialize 做检查点。NDS 的状态一次约 6.5 MB，PPSSPP 约 80 MB，
         /// 60 秒窗口要存近 1 GB / 十几 GB，先不支持（菜单/按键会给出提示）。
         /// </summary>
+        /// <summary>原生双人手柄机种：2P 是本地两个手柄，不经过联机，倒带不受联机影响。</summary>
+        public static bool IsNativeTwoPlayer(RetroPlatform platform)
+        {
+            return platform == RetroPlatform.FC || platform == RetroPlatform.SFC ||
+                platform == RetroPlatform.MD || platform == RetroPlatform.Pce ||
+                platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
+                platform == RetroPlatform.SS;
+        }
+        /// <summary>所有机种都支持倒带；快照间隔按机种状态大小调整（见 RewindRate）。</summary>
         public static bool SupportsRewind(RetroPlatform platform)
         {
-            /* NDS 状态 6.5 MB/次；3DS（Citra/Azahar）与 PSP（PPSSPP 80 MB/次）更大。 */
-            return platform != RetroPlatform.NDS && platform != RetroPlatform.ThreeDS
-                && platform != RetroPlatform.PSP;
+            return true;
+        }
+
+        /// <summary>每秒保存几张倒带快照：轻量机种 5/s；PS/SS 1/s；NDS 2/s；3DS/PSP 1/s。</summary>
+        public static int RewindRate(RetroPlatform platform)
+        {
+            switch (platform)
+            {
+                case RetroPlatform.PS:
+                case RetroPlatform.SS:
+                case RetroPlatform.ThreeDS:
+                case RetroPlatform.PSP:
+                    return 1;
+                case RetroPlatform.NDS:
+                    return 2;
+                default:
+                    return 5;
+            }
+        }
+
+        /// <summary>
+        /// 倒带最小步长（帧）。轻量机种快照密，逐帧；重机种以快照间隔为最小单位，
+        /// 避免为了逐帧回放而频繁重建大状态。PS2/PS3 若接入，把 RewindRate 调低即可自动变粗。
+        /// </summary>
+        public static int RewindStepFrames(RetroPlatform platform)
+        {
+            // 重状态机种按快照间隔走；轻量机种仍逐帧。
+            bool heavy = platform == RetroPlatform.PS || platform == RetroPlatform.SS ||
+                platform == RetroPlatform.NDS || platform == RetroPlatform.ThreeDS ||
+                platform == RetroPlatform.PSP;
+            if (!heavy) return 1;
+            int rate = Math.Max(1, RewindRate(platform));
+            return Math.Max(1, 60 / rate);
         }
 
         public static string RomFilter
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / SS ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
@@ -97,6 +142,7 @@ namespace RetroTool
                        "PCE / PC Engine ROM|*.pce;*.sgx|" +
                        "PCE CD / CD-ROM²|*.cue;*.ccd|" +
                        "PlayStation|*.cue;*.ccd;*.img;*.iso|" +
+                       "SS（世嘉土星）|*.cue;*.ccd;*.iso;*.mdx;*.m3u|" +
                        "所有文件|*.*";
             }
         }
@@ -111,7 +157,8 @@ namespace RetroTool
                 || ext == ".nes" || ext == ".fds" || ext == ".unf"
                 || ext == ".sfc" || ext == ".smc" || ext == ".fig" || ext == ".swc"
                 || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin"
-                || ext == ".pce" || ext == ".sgx" || ext == ".cue" || ext == ".ccd" || ext == ".img";
+                || ext == ".pce" || ext == ".sgx" || ext == ".cue" || ext == ".ccd" || ext == ".img"
+                || ext == ".mdx" || ext == ".m3u";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -148,11 +195,27 @@ namespace RetroTool
             }
             if (ext == ".cue" || ext == ".ccd" || ext == ".img")
             {
+                if (LooksLikeSaturn(path))
+                {
+                    return RetroPlatform.SS;
+                }
                 return LooksLikePlayStation(path) ? RetroPlatform.PS : RetroPlatform.PceCd;
+            }
+            if (ext == ".mdx")
+            {
+                return SniffMdx(path);
+            }
+            if (ext == ".m3u")
+            {
+                return SniffM3u(path);
             }
             if (ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin")
             {
                 return RetroPlatform.MD;
+            }
+            if (ext == ".iso" && LooksLikeSaturn(path))
+            {
+                return RetroPlatform.SS;
             }
             if (ext == ".iso" && LooksLikePlayStation(path))
             {
@@ -172,28 +235,10 @@ namespace RetroTool
         /// <summary>PS1 光盘的 SYSTEM.CNF / PVD 区域有 "PLAYSTATION"；PCE CD 没有。</summary>
         private static bool LooksLikePlayStation(string path)
         {
+            string dataFile = PrimaryDataFile(path);
+            if (dataFile == null || !File.Exists(dataFile)) return false;
             try
             {
-                string ext = Extension(path);
-                string dataFile = path;
-                if (ext == ".cue")
-                {
-                    string text = File.ReadAllText(path, Encoding.UTF8);
-                    int f = text.IndexOf("FILE ", StringComparison.OrdinalIgnoreCase);
-                    if (f < 0) return false;
-                    int q1 = text.IndexOf('"', f);
-                    if (q1 >= 0)
-                    {
-                        int q2 = text.IndexOf('"', q1 + 1);
-                        if (q2 < 0) return false;
-                        dataFile = Path.Combine(Path.GetDirectoryName(path) ?? "", text.Substring(q1 + 1, q2 - q1 - 1));
-                    }
-                }
-                else if (ext == ".ccd")
-                {
-                    dataFile = Path.ChangeExtension(path, ".img");
-                }
-                if (!File.Exists(dataFile)) return false;
                 using (FileStream fs = File.OpenRead(dataFile))
                 {
                     byte[] b = new byte[256 * 1024];
@@ -209,6 +254,142 @@ namespace RetroTool
             }
         }
 
+        /// <summary>
+        /// Saturn 盘的 IP.BIN 从第一个用户扇区开始就是 "SEGA SEGASATURN"。
+        /// Mode1/2352 镜像前面有 12 字节同步 + 4 字节头，直接在开头 256 KB 里找。
+        /// </summary>
+        private static bool LooksLikeSaturn(string path)
+        {
+            string dataFile = PrimaryDataFile(path);
+            if (dataFile == null || !File.Exists(dataFile)) return false;
+            try
+            {
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[256 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    return s.IndexOf("SEGA SEGASATURN", StringComparison.Ordinal) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>cue/ccd 指向的数据文件；.iso/.img 自己就是数据文件。</summary>
+        private static string PrimaryDataFile(string path)
+        {
+            try
+            {
+                string ext = Extension(path);
+                if (ext == ".cue")
+                {
+                    string text = File.ReadAllText(path, Encoding.UTF8);
+                    int f = text.IndexOf("FILE ", StringComparison.OrdinalIgnoreCase);
+                    if (f < 0) return null;
+                    int q1 = text.IndexOf('"', f);
+                    if (q1 < 0) return null;
+                    int q2 = text.IndexOf('"', q1 + 1);
+                    if (q2 < 0) return null;
+                    return Path.Combine(Path.GetDirectoryName(path) ?? "",
+                        text.Substring(q1 + 1, q2 - q1 - 1));
+                }
+                if (ext == ".ccd")
+                {
+                    return Path.ChangeExtension(path, ".img");
+                }
+                return path;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>MDX 是 Daemon Tools 容器：64 字节头 + 数据。按盘面标识判断 SS / PS。</summary>
+        private static RetroPlatform SniffMdx(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    fs.Seek(64, SeekOrigin.Begin);
+                    byte[] b = new byte[256 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    if (s.IndexOf("SEGA SEGASATURN", StringComparison.Ordinal) >= 0)
+                    {
+                        return RetroPlatform.SS;
+                    }
+                    if (s.IndexOf("PLAYSTATION", StringComparison.Ordinal) >= 0 ||
+                        s.IndexOf("PS-X EXE", StringComparison.Ordinal) >= 0)
+                    {
+                        return RetroPlatform.PS;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            /* 本项目最早的 MDX 样本是 PS1 数据 ISO，没标识时按 PS 处理。 */
+            return RetroPlatform.PS;
+        }
+
+        /// <summary>.m3u 是多盘索引；按第一张盘的 cue 判断机种（当前只有 SS 用 m3u）。</summary>
+        private static RetroPlatform SniffM3u(string path)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
+                foreach (string raw in File.ReadAllLines(path))
+                {
+                    string line = raw.Trim().Trim('\uFEFF');
+                    if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                    string cue = Path.Combine(dir, line);
+                    if (LooksLikeSaturn(cue)) return RetroPlatform.SS;
+                    if (LooksLikePlayStation(cue)) return RetroPlatform.PS;
+                    break;
+                }
+            }
+            catch
+            {
+            }
+            return RetroPlatform.SS;
+        }
+
+        /// <summary>
+        /// PS1 光盘区域：从数据轨前 8 MB 里找 SYSTEM.CNF 的 BOOT 行（如 "cdrom:\SLPM_861.92"），
+        /// 按 4 位产品号前缀判断；找不到返回空字符串（交给核心自动判断）。
+        /// </summary>
+        public static string Ps1Region(string path)
+        {
+            try
+            {
+                string dataFile = PrimaryDataFile(path);
+                if (dataFile == null || !File.Exists(dataFile)) return "";
+                string text;
+                using (FileStream fs = File.OpenRead(dataFile))
+                {
+                    byte[] b = new byte[8 * 1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    text = Encoding.ASCII.GetString(b, 0, n);
+                }
+                Match m = Regex.Match(text,
+                    @"(SLPS|SLPM|SCPS|SCPM|SIPS|SIPM|PAPX|PCPX|SLUS|SCUS|LSP|SLES|SCES)[_-][0-9]{3}\.?[0-9]{2}",
+                    RegexOptions.IgnoreCase);
+                if (!m.Success) return "";
+                string prefix = m.Groups[1].Value.ToUpperInvariant();
+                if (prefix == "SLUS" || prefix == "SCUS" || prefix == "LSP") return "ntsc-u";
+                if (prefix == "SLES" || prefix == "SCES") return "pal";
+                return "ntsc-j";
+            }
+            catch
+            {
+                return "";
+            }
+        }
         public static string Extension(string path)
         {
             try

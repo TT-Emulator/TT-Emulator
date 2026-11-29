@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -201,6 +201,21 @@ namespace RetroTool
                     case Y: return "□（Square）";
                 }
             }
+            if (string.Equals(platformId ?? "", "ss", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case A: return "A";
+                    case B: return "B";
+                    case C: return "C";
+                    case X: return "X";
+                    case Y: return "Y";
+                    case MdZ: return "Z";
+                    case L: return "L";
+                    case R: return "R";
+                    case Select: return "Mode";
+                }
+            }
             return Label(id);
         }
 
@@ -227,9 +242,13 @@ namespace RetroTool
                 case "pce":
                     /* PCE：方向、I/II、Run、Select；2P 同布局。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                case "ss":
+                    /* Saturn 标准手柄：方向 + A/B/C + X/Y/Z + L/R + Start/Mode。
+                       Mode 复用 Select 动作（显示名按机种本地化成 Mode）。 */
+                    return new string[] { Up, Down, Left, Right, A, B, C, X, Y, MdZ, L, R, Start, Select };
                 case "ps":
                     /* PS1 DualShock：方向 + △○×□ + L1/R1/L2/R2/L3/R3 + 左右双摇杆 + Start/Select。 */
-                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, L2, R2, L3, R3, Start, Select,
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, L3, R3, Start, Select,
                         StickUp, StickDown, StickLeft, StickRight,
                         Stick2Up, Stick2Down, Stick2Left, Stick2Right };
                 case "gbc":
@@ -243,14 +262,14 @@ namespace RetroTool
                     return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
                 case "3ds":
                     /* 原版 3DS：ABXY + L/R + Start/Select；额外 4 个键盘摇杆方向。 */
-                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, Start, Select,
                         StickUp, StickDown, StickLeft, StickRight,
                         MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
                         MotionRollLeft, MotionRollRight, MotionLock };
                 case "psp":
                     /* PSP：十字键 + △○×□（libretro A/B/X/Y）+ L/R + Start/Select；
                        滑杆用 4 个键盘方向键模拟（可组合成 45°）。没有 6 轴。 */
-                    return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select,
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, Start, Select,
                         StickUp, StickDown, StickLeft, StickRight };
                 default:
                     return GameActions;
@@ -261,7 +280,7 @@ namespace RetroTool
         public static bool SupportsTwoPlayers(string platformId)
         {
             string id = (platformId ?? "").ToLowerInvariant();
-            return id == "nes" || id == "snes" || id == "md" || id == "pce" || id == "ps";
+            return id == "nes" || id == "snes" || id == "md" || id == "pce" || id == "ps" || id == "ss";
         }
 
         public static bool IsGameActionFor(string platformId, string id)
@@ -307,6 +326,23 @@ namespace RetroTool
                     case MdY: return 9;  // RetroPad X = MD Y
                     case MdZ: return 11; // RetroPad R = MD Z
                     case MdMode: return 2; // RetroPad Select = MD Mode
+                }
+            }
+            if (string.Equals(platformId ?? "", "ss", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Beetle Saturn 的 RetroPad 映射（见 libretro 文档）：
+                   RetroPad B=A、A=B、R1=C、Y=X、X=Y、L1=Z、L2=L、R2=R、Select=Mode。 */
+                switch (id)
+                {
+                    case A: return 0;
+                    case B: return 8;
+                    case C: return 11;
+                    case X: return 1;
+                    case Y: return 9;
+                    case MdZ: return 10;
+                    case L: return 12;
+                    case R: return 13;
+                    case Select: return 2;
                 }
             }
             return LibretroId(id);
@@ -422,6 +458,14 @@ namespace RetroTool
             if (player == 2)
             {
                 ApplyPlayer2GameDefaults();
+                if (string.Equals(platformId ?? "", "ss", StringComparison.OrdinalIgnoreCase))
+                {
+                    /* Saturn 2P：A/B/C=1/2/3，X/Y/Z=7/9/-，避免和方向键 8/5/4/6 冲突。 */
+                    _map[Actions.X] = Keys.D7;
+                    _map[Actions.Y] = Keys.D9;
+                    _map[Actions.MdZ] = Keys.OemMinus;
+                    _map[Actions.C] = Keys.D3;
+                }
             }
             string[] allGame = new string[]
             {

@@ -1,4 +1,4 @@
-# PSP（PPSSPP）一键验收：核心/资源 → 画面 → 按键 → 设置 → 即时存档 → SAVEDATA → 性能。
+﻿# PSP（PPSSPP）一键验收：核心/资源 → 画面 → 按键 → 设置 → 即时存档 → SAVEDATA → 性能。
 # 需要先准备 C:\dev\_psp\roms\ 下的 homebrew：
 #   HelloWorldPSP.pbp、savedata.elf（来自 github.com/hrydgard/pspautotests/tree/master/demos）
 # 用法：pwsh -File tools\PspAcceptance.ps1
@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$core = 'cores\ppsspp_libretro.dll'
+$core = 'cores\SONY_PLAYSTATION_PORTABLE\core\ppsspp_libretro.dll'
 $hello = 'C:\dev\_psp\roms\HelloWorldPSP.pbp'
 $savedata = 'C:\dev\_psp\roms\savedata.elf'
 $fail = 0
@@ -23,7 +23,7 @@ function Check([bool]$ok, [string]$name) {
 
 Say ("PSP acceptance @ " + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))
 Check (Test-Path $core) ("核心存在：" + $core)
-Check (Test-Path 'system\PPSSPP\compat.ini') 'PPSSPP 资源存在（system\PPSSPP\compat.ini）'
+Check (Test-Path 'cores\SONY_PLAYSTATION_PORTABLE\bios\PPSSPP\compat.ini') 'PPSSPP 资源存在（cores\SONY_PLAYSTATION_PORTABLE\bios\PPSSPP\compat.ini）'
 Check (Test-Path $hello) ("homebrew 存在：" + $hello)
 Check (Test-Path $savedata) ("savedata homebrew 存在：" + $savedata)
 

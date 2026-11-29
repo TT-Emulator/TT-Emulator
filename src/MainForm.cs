@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -84,7 +84,7 @@ internal sealed class MainForm : Form
 
 	private const int WM_APP_REPAINT = 32769;
 
-	private RetroPlatform _platform = RetroPlatform.GBA;
+	private RetroPlatform _platform = RetroPlatform.None;
 
 	private bool _bootAnimation = true;
 
@@ -157,6 +157,16 @@ internal sealed class MainForm : Form
 	private bool _pspFastMemory = true;
 	private bool _pspFrameDup = true;
 
+	// SS（世嘉土星 / Beetle Saturn）：区域与卡带；载入 ROM 时下发核心选项
+	private string _ssRegion = "auto";
+	private string _ssCart = "auto";
+
+	/// <summary>PS1 光盘区域（ntsc-j/ntsc-u/pal）：Beetle PSX 按它选 BIOS，不然日版盘配美版 BIOS 会进 CD PLAYER。</summary>
+	private string _psRegionHint = "";
+
+	/// <summary>本次载入用了 PS1 2048→2352 适配缓存（决定是否强制用 PCSX：Beetle PSX 不认合成 2352）。</summary>
+	private bool _psAdapterUsed;
+
 	private ToolStripMenuItem _mi3dOff;
 
 	private ToolStripMenuItem _mi3dAnaglyph;
@@ -212,6 +222,14 @@ internal sealed class MainForm : Form
 
 	private readonly Dictionary<string, string> _coreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 	private string _psMemoryCardPath = MemoryCardManager.DefaultCardPath;
+	private string _psCard2Path;
+	private bool _rewindEnabled = true;
+	private int _scanlines;
+	private bool _simpleSettings;
+	private string _theme = "light";
+	private int _rewindSeconds = 10;
+	private readonly Dictionary<string, bool> _rewindOn = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<string, int> _rewindSec = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 	private string _psPcsxSavePath;
 
 	private string _activeSaveDir;
@@ -297,6 +315,13 @@ internal sealed class MainForm : Form
 	private uint _linkFrame;
 
 	private long _lastRewindTick;
+	private long _rewindPressAt;
+	private long _rewindStartFrame;
+	private double _rewindAccum;
+	private byte[] _rewindOriginalState;
+	private bool _rewindPause;
+	private float _rewindSpeedBefore;
+	private bool _rewindFastForwardBefore;
 
 	private long _perfAt;
 
@@ -451,6 +476,18 @@ internal sealed class MainForm : Form
 	private long _ndsPerfUnderrun;
 	private long _ndsPerfClicks;
 	private long _ndsPerfDropped;
+
+	/* 通用逐秒性能日志（RETROTOOL_PERF_LOG=1）：不依赖联机，用来定位“手动玩卡顿”。
+	   写 notes\perf.log：fps/paint/maxFrame/longPaints/音频欠载/倒带快照数/窗口尺寸。 */
+	private readonly bool _plogOn = Environment.GetEnvironmentVariable("RETROTOOL_PERF_LOG") == "1";
+	private DateTime _plogAt = DateTime.MinValue;
+	private long _plogFrames;
+	private long _plogPaints;
+	private long _plogSlow;
+	private long _plogLongPaints;
+	private long _plogUnderrun;
+	private long _plogClicks;
+	private long _plogDropped;
 	private ToolStripMenuItem _miNdsLink;
 	private ToolStripMenuItem _miNdsPortrait;
 	private ToolStripMenuItem[] _miNdsPortraitItems;
@@ -479,6 +516,13 @@ internal sealed class MainForm : Form
 	private int _repaintPending;
 
 	internal long PaintCount;
+
+	/* 绘制用的帧拷贝：每帧只在核心锁内 memcpy 一次（330×240×4 ≈ 0.3ms），
+	   缩放/StretchDIBits 在锁外做；否则大窗口 GDI+ 双线性 100ms/帧会把核心一起堵死。 */
+	private byte[] _framePixels;
+	private Bitmap _frameSnap;
+	private int _frameSnapW;
+	private int _frameSnapH;
 
 	internal long PaintTicks;
 
@@ -600,6 +644,7 @@ internal sealed class MainForm : Form
 		_padMap2 = null;
 		_keys2 = null;
 		LoadSettings(SettingsPath);
+		ApplyTheme();
 		if (string.Equals(linkMode, "host", StringComparison.OrdinalIgnoreCase))
 		{
 			_linkMode = LinkMode.Host;
@@ -621,6 +666,7 @@ internal sealed class MainForm : Form
 			}
 		}
 		BuildMenu();
+		ApplyTheme();
 		ApplyDefaultWindowSize();
 		Shown += delegate
 		{			StartWindowDiag();
@@ -638,7 +684,7 @@ internal sealed class MainForm : Form
 		Update3dMenuState();
 		_coresDir = Path.Combine(baseDirectory, "cores");
 		_cliCorePath = corePath;
-		RetroPlatform platform = ((romPath != null) ? Platforms.Detect(romPath) : RetroPlatform.GBA);
+		RetroPlatform platform = ((romPath != null) ? Platforms.Detect(romPath) : RetroPlatform.None);
 		if (!EnsureCore(platform, SaveDirFor(platform, (romPath == null) ? null : Path.GetFileNameWithoutExtension(romPath))))
 		{
 			_failed = true;
@@ -798,6 +844,11 @@ internal sealed class MainForm : Form
 		{
 			/* 3DS 单窗口也是上下双屏 + 56 转轴；用真实画面高，避免左右黑边。 */
 			return 400.0 / (480.0 + ScreenGeometry.ThreeDsRealGapPx);
+		}
+		if (_platform == RetroPlatform.SS)
+		{
+			/* Saturn 真机是 4:3（320×224 / 352×240 都按 4:3 显示），核心 av 的 352×240 不能直接当宽高比。 */
+			return 4.0 / 3.0;
 		}
 		if (_core != null && _core.HasGame && _core.AvInfo.geometry.base_height != 0)
 		{
@@ -1013,10 +1064,30 @@ internal sealed class MainForm : Form
 	{
 		try
 		{
-			_romPath = Path.GetFullPath(path);
+			_psAdapterUsed = false;
+			string prepared = PrepareDiscImageForLoad(Path.GetFullPath(path));
+			if (prepared == null)
+			{
+				_failed = true;
+				return false;
+			}
+			_romPath = Path.GetFullPath(prepared);
 			_gameName = Path.GetFileNameWithoutExtension(_romPath);
 			_titleInfo = "";
 			_platform = Platforms.Detect(_romPath);
+			ApplyRewindFor(_platform);
+			if (_platform == RetroPlatform.PS)
+			{
+				/* PS1：2048 数据镜像会被核心的防拷校验拒绝（BIOS 进 CD PLAYER），
+				   首次载入时展开成 2352 Mode2 缓存；同时记下区域供 Beetle PSX 选 BIOS。 */
+				_psRegionHint = Platforms.Ps1Region(_romPath);
+				string adapted = Ps1IsoAdapter.Prepare(_romPath, _saveRoot, delegate(string m) { ShowTitleInfo(m); });
+				if (adapted != null && !string.Equals(adapted, _romPath, StringComparison.OrdinalIgnoreCase))
+				{
+					_romPath = adapted;
+					_psAdapterUsed = true;
+				}
+			}
 			if (_platform == RetroPlatform.ThreeDS)
 			{
 				_ndsDualScreen = _threeDsDualPreference;
@@ -1047,6 +1118,7 @@ internal sealed class MainForm : Form
 				_failed = true;
 				return false;
 			}
+			PrepareSaveSelection();
 			if (!LoadGameWithSlot2(_romPath))
 			{
 				MessageBox.Show("核心无法加载这个 ROM。", "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
@@ -1567,6 +1639,42 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	/// <summary>
+	/// MDX（Daemon Tools 容器）核心读不了：先问用户，再走现有的“光盘镜像转换”对话框选目标格式/输出位置。
+	/// 返回 null = 用户取消；否则返回要载入的文件（原文件或转换结果）。
+	/// </summary>
+	private string PrepareDiscImageForLoad(string fullPath)
+	{
+		if (!File.Exists(fullPath) ||
+			!string.Equals(Path.GetExtension(fullPath), ".mdx", StringComparison.OrdinalIgnoreCase))
+		{
+			return fullPath;
+		}
+		DialogResult ask = MessageBox.Show(this,
+			"这个 .mdx 是 Daemon Tools 镜像容器，模拟器核心不能直接读。\r\n\r\n" +
+			"是否现在转换成核心支持的格式？\r\n" +
+			"· CUE/BIN：保留 CD 音轨（PS1/SS 有 BGM 的游戏请选这个）\r\n" +
+			"· ISO：只保留数据轨，文件更小\r\n\r\n" +
+			"下一步可以选择转换后的保存位置。",
+			"需要转换镜像", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+		if (ask != DialogResult.Yes)
+		{
+			return null;
+		}
+		using (DiscImageConvertForm form = new DiscImageConvertForm(fullPath))
+		{
+			if (form.ShowDialog(this) != DialogResult.OK)
+			{
+				return null;
+			}
+			if (string.IsNullOrEmpty(form.OutputPath) || !File.Exists(form.OutputPath))
+			{
+				return null;
+			}
+			return form.OutputPath;
+		}
+	}
+
 	private void LoadRom(string path)
 	{
 		if (_memoryForm != null && !_memoryForm.IsDisposed)
@@ -1588,9 +1696,33 @@ internal sealed class MainForm : Form
 		}
 		try
 		{
+			_psAdapterUsed = false;
 			string fullPath = Path.GetFullPath(path);
+			string prepared = PrepareDiscImageForLoad(fullPath);
+			if (prepared == null)
+			{
+				TryRestore(romPath);
+				return;
+			}
+			if (!string.Equals(prepared, fullPath, StringComparison.OrdinalIgnoreCase))
+			{
+				fullPath = Path.GetFullPath(prepared);
+				path = fullPath;
+			}
 			string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
 			RetroPlatform platform = Platforms.Detect(fullPath);
+			if (platform == RetroPlatform.PS)
+			{
+				/* 同上：2048 数据镜像先展开到 saves\Cache\PS1\…，区域记下来给 Beetle PSX 选 BIOS。 */
+				_psRegionHint = Platforms.Ps1Region(fullPath);
+				string adapted = Ps1IsoAdapter.Prepare(fullPath, _saveRoot, delegate(string m) { ShowTitleInfo(m); });
+				if (adapted != null && !string.Equals(adapted, fullPath, StringComparison.OrdinalIgnoreCase))
+				{
+					fullPath = adapted;
+					path = fullPath;
+					_psAdapterUsed = true;
+				}
+			}
 			_core.UnloadGame();
 			_core.FrameReady = false;
 			for (int i = 0; i < 16; i++)
@@ -1604,6 +1736,7 @@ internal sealed class MainForm : Form
 				return;
 			}
 			_platform = platform;
+			ApplyRewindFor(_platform);
 		RefreshGameKeys();
 			_core.Platform = _platform;
 			bool flag = _linkMode != LinkMode.Off;
@@ -1619,6 +1752,7 @@ internal sealed class MainForm : Form
 				TryRestore(romPath);
 				return;
 			}
+			PrepareSaveSelection();
 			if (!LoadGameWithSlot2(fullPath))
 			{
 				MessageBox.Show("核心无法加载这个 ROM。", "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
@@ -1667,6 +1801,7 @@ internal sealed class MainForm : Form
 			_gameName = Path.GetFileNameWithoutExtension(rom);
 			_titleInfo = "";
 			_platform = Platforms.Detect(rom);
+			ApplyRewindFor(_platform);
 			if (_platform == RetroPlatform.ThreeDS)
 			{
 				_ndsDualScreen = _threeDsDualPreference;
@@ -1688,6 +1823,7 @@ internal sealed class MainForm : Form
 				ApplyLinkOptions();
 				ApplyPlatformOptions();
 				_core.AudioGapHeuristics = Platforms.IsGbFamily(_platform);
+				PrepareSaveSelection();
 				if (LoadGameWithSlot2(rom))
 				{
 					SetupSram();
@@ -1788,8 +1924,28 @@ internal sealed class MainForm : Form
 			_core.CameraImagePath = _camImage;
 			_core.SetCoreOption("citra_swap_screen", "false");
 		}
+		if (_platform == RetroPlatform.SS)
+		{
+			/* Beetle Saturn：区域/卡带按 SS 页设置；自动设 RTC；整盘缓存能减少读盘停顿。
+			   值取自核心的选项表（auto/jp/na/eu/kr/tw/as/br/la；none/backup/extram1/extram4…）。 */
+			_core.SetCoreOption("beetle_saturn_region", string.IsNullOrEmpty(_ssRegion) ? "auto" : _ssRegion);
+			_core.SetCoreOption("beetle_saturn_cart", string.IsNullOrEmpty(_ssCart) ? "auto" : _ssCart);
+			_core.SetCoreOption("beetle_saturn_autortc", "enabled");
+			_core.SetCoreOption("beetle_saturn_cdimagecache", "enabled");
+			_core.SetCoreOption("beetle_saturn_midsync", "disabled");
+			_core.SetCoreOption("beetle_saturn_horizontal_overscan", "0");
+			_core.SetCoreOption("beetle_saturn_save_method", "Libretro");
+			return;
+		}
 		if (_platform == RetroPlatform.PS)
 		{
+			/* Beetle PSX 按区域选 BIOS（scph5500/5501/5502）；区域错了日版盘会进 CD PLAYER。
+			   PCSX/SwanStation 不需要（PCSX 自带区域处理，SwanStation 已关区域检查）。 */
+			if (!string.IsNullOrEmpty(_psRegionHint) && _activeCorePath != null &&
+				Path.GetFileName(_activeCorePath).IndexOf("mednafen_psx", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				_core.SetCoreOption("beetle_psx_region", _psRegionHint);
+			}
 			/* PCSX-ReARMed 用核心默认；强行开 frameskip/线程渲染反而会掉到 40fps。 */
 			if (_activeCorePath != null &&
 				Path.GetFileName(_activeCorePath).IndexOf("swanstation", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1818,7 +1974,7 @@ internal sealed class MainForm : Form
 				Path.GetFileName(_activeCorePath).IndexOf("pcsx_rearmed", StringComparison.OrdinalIgnoreCase) >= 0)
 			{
 				/* PCSX 的记忆卡走核心自己的共享卡；前端负责把文件放到 SaveDirectory。 */
-				_core.SetCoreOption("pcsx_rearmed_memcard1", "Shared Between All Games");
+				_core.SetCoreOption("pcsx_rearmed_memcard1", "libretro");
 				_core.SetCoreOption("pcsx_rearmed_vibration", _rumbleEnabled ? "enabled" : "disabled");
 			}
 			return;
@@ -1860,37 +2016,164 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	/// <summary>PS1 两个手柄口各选一张卡：PCSX/Swan 用 shared 文件，Beetle 用 SaveRAM（只口1）。</summary>
+	private void PreparePsCardFiles()
+	{
+		string root = StorageLayout.PlatformSaveRoot(RetroPlatform.PS);
+		MemoryCardManager.Ensure(_psMemoryCardPath);
+		if (string.IsNullOrEmpty(_psCard2Path)) _psCard2Path = Path.Combine(root, "memorycard2.mcd");
+		MemoryCardManager.Ensure(_psCard2Path);
+		string core = _activeCorePath == null ? "" : Path.GetFileName(_activeCorePath).ToLowerInvariant();
+		if (core.Contains("pcsx"))
+		{
+			File.Copy(_psMemoryCardPath, Path.Combine(root, "pcsx-card1.mcd"), true);
+			File.Copy(_psCard2Path, Path.Combine(root, "pcsx-card2.mcd"), true);
+			_sramPath = null;
+		}
+		else if (core.Contains("swanstation"))
+		{
+			File.Copy(_psMemoryCardPath, Path.Combine(root, "duckstation_shared_card_1.mcd"), true);
+			File.Copy(_psCard2Path, Path.Combine(root, "duckstation_shared_card_2.mcd"), true);
+			_sramPath = null;
+		}
+		else
+		{
+			/* Beetle PSX：libretro 模式只有口1 的 SaveRAM；口2 暂不支持。 */
+			_sramPath = _psMemoryCardPath;
+		}
+	}
+
+	private void CopyBackPsCards()
+	{
+		string root = StorageLayout.PlatformSaveRoot(RetroPlatform.PS);
+		string core = _activeCorePath == null ? "" : Path.GetFileName(_activeCorePath).ToLowerInvariant();
+		try
+		{
+			if (core.Contains("pcsx"))
+			{
+				string a = Path.Combine(root, "pcsx-card1.mcd");
+				string b = Path.Combine(root, "pcsx-card2.mcd");
+				if (File.Exists(a)) File.Copy(a, _psMemoryCardPath, true);
+				if (File.Exists(b)) File.Copy(b, _psCard2Path, true);
+			}
+			else if (core.Contains("swanstation"))
+			{
+				string a = Path.Combine(root, "duckstation_shared_card_1.mcd");
+				string b = Path.Combine(root, "duckstation_shared_card_2.mcd");
+				if (File.Exists(a)) File.Copy(a, _psMemoryCardPath, true);
+				if (File.Exists(b)) File.Copy(b, _psCard2Path, true);
+			}
+		}
+		catch { }
+	}
 	private void PreparePsMemoryCard(RetroPlatform platform, string gameName)
 	{
-		if (platform != RetroPlatform.PS) return;
-		_psMemoryCardPath = MemoryCardManager.Ensure(_psMemoryCardPath);
-		string corePath = ResolveCorePath(platform);
-		if (corePath == null || Path.GetFileName(corePath).IndexOf("pcsx", StringComparison.OrdinalIgnoreCase) < 0) return;
-		string dir = SaveManager.NativeDirectory(_saveRoot, Platforms.Name(platform), gameName);
+		if (platform == RetroPlatform.PS)
+		{
+			_psMemoryCardPath = StorageLayout.EnsureCard(platform, out bool _);
+		}
+	}
+
+	/// <summary>
+	/// 载入前确定本次的存档文件：
+	/// - 记忆卡机种（PS/SS/PCE CD）：整机一个卡文件；
+	/// - PSP/3DS/NDS：核心自己管理目录；
+	/// - 其它（电池/芯片）：游戏文件夹下 scan，多份有效存档让用户选，选中哪份就写回哪份。
+	/// </summary>
+	private void PrepareSaveSelection()
+	{
+		_sramPath = null;
+		_rtcPath = null;
+		string dir = SaveDirFor(_platform, _gameName);
+		if (string.IsNullOrEmpty(dir)) dir = StorageLayout.GameSaveDir(_platform, _gameName);
 		Directory.CreateDirectory(dir);
-		string nativeSave = Path.Combine(dir, SaveManager.Sanitize(gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
-		_psPcsxSavePath = nativeSave;
-		MemoryCardManager.CopyToGame(_psMemoryCardPath, nativeSave);
+
+		if (StorageLayout.IsCardPlatform(_platform))
+		{
+			if (_platform == RetroPlatform.PS)
+			{
+				PreparePsCardFiles();
+				return;
+			}
+			bool created;
+			_sramPath = StorageLayout.EnsureCard(_platform, out created);
+			return;
+		}
+		if (_platform == RetroPlatform.PSP || _platform == RetroPlatform.ThreeDS)
+		{
+			return;   // 整张 Memory Stick / Azahar user 目录，核心自己维护
+		}
+		if (_platform == RetroPlatform.NDS)
+		{
+			return;   // melonDS 自己写 <ROM>.sav，暂不支持多份切换
+		}
+
+		List<SaveCandidate> all = SaveFiles.Scan(_platform, dir);
+		List<SaveCandidate> valid = new List<SaveCandidate>();
+		List<SaveCandidate> invalid = new List<SaveCandidate>();
+		foreach (SaveCandidate c in all)
+		{
+			if (c.Valid) valid.Add(c); else invalid.Add(c);
+		}
+		if (invalid.Count > 0)
+		{
+			StringBuilder sb = new StringBuilder("以下存档无法识别，本次已跳过（不会覆盖）：\r\n\r\n");
+			foreach (SaveCandidate c in invalid)
+			{
+				sb.Append("存档 ").Append(c.Index).Append("：").Append(c.Name)
+				  .Append("（").Append(c.InvalidReason).Append("）\r\n");
+			}
+			MessageBox.Show(sb.ToString(), "存档无效", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+		}
+		SaveCandidate chosen = null;
+		List<SaveCandidate> data = new List<SaveCandidate>();
+		foreach (SaveCandidate c in valid) if (!c.Blank) data.Add(c);
+		if (data.Count == 1)
+		{
+			chosen = data[0];
+		}
+		else if (data.Count > 1)
+		{
+			using (SavePickerForm picker = new SavePickerForm(_gameName, data))
+			{
+				if (picker.ShowDialog(this) == DialogResult.OK) chosen = picker.Selected;
+			}
+			if (chosen == null) chosen = data[0];
+		}
+		else if (valid.Count > 0)
+		{
+			/* 只有空存档（全 0/FF）：直接用第一份，写回这里。 */
+			chosen = valid[0];
+		}
+		if (chosen != null)
+		{
+			_sramPath = chosen.Path;
+		}
+		else
+		{
+			/* 空目录或只有无效存档：新开 saveN.sav（不覆盖无效文件）。 */
+			_sramPath = SaveFiles.DefaultPath(dir);
+			/* 旧布局回退：saves\Native\<机种>\<游戏>\<游戏>.sav */
+			string legacy = Path.Combine(StorageLayout.LegacyNativeDir(_platform, _gameName),
+				SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
+			try
+			{
+				if (File.Exists(legacy) && !File.Exists(_sramPath))
+				{
+					File.Copy(legacy, _sramPath, false);
+				}
+			}
+			catch { }
+		}
+		_rtcPath = SaveFiles.RtcPath(_sramPath);
 	}
 
 	private void SetupSram()
 	{
-		string text = SaveManager.NativeDirectory(_saveRoot, Platforms.Name(_platform), _gameName);
-		Directory.CreateDirectory(text);
-		string nativeSave = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".sav");
-		_psPcsxSavePath = nativeSave;
-		_sramPath = nativeSave;
-		_rtcPath = Path.Combine(text, SaveManager.Sanitize(_gameName) + LinkConfig.SaveSuffix(_linkMode) + ".rtc");
-		if (_platform == RetroPlatform.PS)
-		{
-			_psMemoryCardPath = MemoryCardManager.Ensure(_psMemoryCardPath);
-			/* Beetle/Swan 直接把这张卡当 SaveRAM；PCSX 的 .sav 由启动前/关闭后同步。 */
-			_sramPath = _psMemoryCardPath;
-		}
+		/* 存档文件已在 PrepareSaveSelection（LoadGame 之前）选定；这里只把内容灌进核心。 */
 		LoadSram();
 		StartNdsLinkIfNeeded();
 	}
-
 	/// <summary>
 	/// NDS 本机双实例联机：只对 melonDS DS（支持 netpacket）生效。
 	/// 端口约定：1P 绑 base、2P 绑 base+1，互相发；token 用来区分不同会话。
@@ -2053,7 +2336,7 @@ internal sealed class MainForm : Form
 				MessageBoxButtons.OK, MessageBoxIcon.Information);
 			return;
 		}
-		if (!File.Exists(Path.Combine(_coresDir, "melondsds_libretro.dll")))
+		if (!File.Exists(Path.Combine(StorageLayout.CoreDir("nds"), "melondsds_libretro.dll")) && !File.Exists(Path.Combine(_coresDir, "melondsds_libretro.dll")))
 		{
 			MessageBox.Show("NDS 联机需要新核心 cores\\melondsds_libretro.dll（旧 melonDS 核心不支持本地无线）。\r\n\r\n" +
 				"把 melondsds_libretro.dll 放进 cores 文件夹后再试。", "NDS 联机",
@@ -2244,6 +2527,7 @@ internal sealed class MainForm : Form
 			RetroPlatform.Pce => "mednafen_pce_libretro.dll",
 			RetroPlatform.PceCd => "mednafen_pce_libretro.dll",
 			RetroPlatform.PS => "pcsx_rearmed_libretro.dll",
+			RetroPlatform.SS => "mednafen_saturn_libretro.dll",
 			_ => "mgba_libretro.dll", 
 		};
 	}
@@ -2257,7 +2541,7 @@ internal sealed class MainForm : Form
 		// NDS 联机必须用 melonDS DS（只有它实现 libretro netpacket 本地无线）
 		if (platform == RetroPlatform.NDS && _ndsLinkRole > 0 && Directory.Exists(_coresDir))
 		{
-			string linkCore = Path.Combine(_coresDir, "melondsds_libretro.dll");
+			string linkCore = Path.Combine(StorageLayout.CoreDir("nds"), "melondsds_libretro.dll");
 			if (File.Exists(linkCore))
 			{
 				return linkCore;
@@ -2268,7 +2552,7 @@ internal sealed class MainForm : Form
 		string tabId = PlatformRegistry.TabIdFor(platform);
 		if (_coreSelections.TryGetValue(tabId, out selectedFile) && !string.IsNullOrEmpty(selectedFile))
 		{
-			string selectedPath = Path.Combine(_coresDir, selectedFile);
+			string selectedPath = Path.Combine(StorageLayout.CoreDir(tabId), selectedFile);
 			if (File.Exists(selectedPath) && CoreRegistry.IsCoreForPlatform(selectedPath, tabId))
 			{
 				return selectedPath;
@@ -2276,13 +2560,14 @@ internal sealed class MainForm : Form
 		}
 		if (Directory.Exists(_coresDir))
 		{
-			string text2 = Path.Combine(_coresDir, text);
+			string text2 = Path.Combine(StorageLayout.CoreDir(tabId), text);
 			if (File.Exists(text2))
 			{
 				return text2;
 			}
 			if (platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
-				platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS)
+				platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
+				platform == RetroPlatform.SS)
 			{
 				string fallback = CoreRegistry.CorePath(PlatformRegistry.TabIdFor(platform));
 				if (fallback != null) return fallback;
@@ -2292,15 +2577,17 @@ internal sealed class MainForm : Form
 				string[] array = new string[3] { "azahar_libretro.dll", "citra_libretro.dll", "panda3ds_libretro.dll" };
 				for (int i = 0; i < array.Length; i++)
 				{
-					string text3 = Path.Combine(_coresDir, array[i]);
-					if (File.Exists(text3))
-					{
-						return text3;
-					}
+					string text3 = Path.Combine(StorageLayout.CoreDir("3ds"), array[i]);
+					if (File.Exists(text3)) return text3;
 				}
-				return null;
+				for (int i = 0; i < array.Length; i++)
+				{
+					string text3 = Path.Combine(_coresDir, array[i]);
+					if (File.Exists(text3)) return text3;
+				}
+				return CoreRegistry.CorePath("3ds");
 			}
-			string[] files = Directory.GetFiles(_coresDir, "*_libretro.dll");
+			string[] files = Directory.GetFiles(_coresDir, "*_libretro.dll", SearchOption.AllDirectories);
 			for (int i = 0; i < files.Length; i++)
 			{
 				if (string.Equals(Path.GetFileName(files[i]), text, StringComparison.OrdinalIgnoreCase))
@@ -2311,7 +2598,8 @@ internal sealed class MainForm : Form
 		}
 		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP ||
 			platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
-			platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS)
+			platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
+			platform == RetroPlatform.SS)
 			? null : FindCore();
 	}
 
@@ -2321,28 +2609,45 @@ internal sealed class MainForm : Form
 		{
 			return null;
 		}
-		string dir = platform switch
+		/* 新布局：saves\<机种全称>\<ROM 名>\；记忆卡/整机存储类用平台根目录。 */
+		string dir;
+		if (StorageLayout.IsCardPlatform(platform))
 		{
-			RetroPlatform.NDS => Path.Combine(_saveRoot, "Native", "NDS", SaveManager.Sanitize(gameName)), 
-			RetroPlatform.ThreeDS => Path.Combine(_saveRoot, "Native", "3DS", SaveManager.Sanitize(gameName)), 
-			RetroPlatform.PSP => Path.Combine(_saveRoot, "Native", "PSP", SaveManager.Sanitize(gameName)), 
-			RetroPlatform.FC => Path.Combine(_saveRoot, "Native", "FC", SaveManager.Sanitize(gameName)),
-			RetroPlatform.SFC => Path.Combine(_saveRoot, "Native", "SFC", SaveManager.Sanitize(gameName)),
-			RetroPlatform.MD => Path.Combine(_saveRoot, "Native", "MD", SaveManager.Sanitize(gameName)),
-			RetroPlatform.Pce => Path.Combine(_saveRoot, "Native", "PCE", SaveManager.Sanitize(gameName)),
-			RetroPlatform.PceCd => Path.Combine(_saveRoot, "Native", "PCE-CD", SaveManager.Sanitize(gameName)),
-			RetroPlatform.PS => Path.Combine(_saveRoot, "Native", "PS", SaveManager.Sanitize(gameName)),
-			_ => null, 
-		};
-		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，
-		// 共用一个目录会互相覆盖。
+			dir = StorageLayout.PlatformSaveRoot(platform);
+		}
+		else if (platform == RetroPlatform.PSP)
+		{
+			dir = StorageLayout.PspMemoryStickDir;
+		}
+		else if (platform == RetroPlatform.ThreeDS)
+		{
+			dir = StorageLayout.ThreeDsUserDir;
+		}
+		else
+		{
+			dir = StorageLayout.GameSaveDir(platform, gameName);
+		}
+		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，共用一个目录会互相覆盖。
 		if (dir != null && platform == RetroPlatform.NDS && _ndsLinkRole == 2)
 		{
 			dir = Path.Combine(dir, "P2");
 		}
 		return dir;
 	}
-
+	private static void CopyDirectory(string src, string dst)
+	{
+		Directory.CreateDirectory(dst);
+		foreach (string d in Directory.GetDirectories(src, "*", SearchOption.AllDirectories))
+		{
+			Directory.CreateDirectory(Path.Combine(dst, d.Substring(src.Length).TrimStart('\\')));
+		}
+		foreach (string f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
+		{
+			string to = Path.Combine(dst, f.Substring(src.Length).TrimStart('\\'));
+			Directory.CreateDirectory(Path.GetDirectoryName(to));
+			File.Copy(f, to, true);
+		}
+	}
 	private bool EnsureCore(RetroPlatform platform)
 	{
 		return EnsureCore(platform, null);
@@ -2352,10 +2657,9 @@ internal sealed class MainForm : Form
 	{
 		if (platform == RetroPlatform.PS)
 		{
-			string sys = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
-			bool hasBios = File.Exists(Path.Combine(sys, "scph5500.bin")) ||
-				File.Exists(Path.Combine(sys, "scph5501.bin")) ||
-				File.Exists(Path.Combine(sys, "scph5502.bin"));
+			bool hasBios = File.Exists(CoreRegistry.BiosPath("ps", "scph5500.bin")) ||
+				File.Exists(CoreRegistry.BiosPath("ps", "scph5501.bin")) ||
+				File.Exists(CoreRegistry.BiosPath("ps", "scph5502.bin"));
 			if (!hasBios)
 			{
 				MessageBox.Show(
@@ -2366,7 +2670,7 @@ internal sealed class MainForm : Form
 			}
 		}
 		if (platform == RetroPlatform.PceCd &&
-			!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", "syscard3.pce")))
+			!File.Exists(CoreRegistry.BiosPath("pce", "syscard3.pce")))
 		{
 			MessageBox.Show(
 				"PCE CD 需要 Super CD-ROM² BIOS：system\\syscard3.pce（256 KB）。\r\n\r\n" +
@@ -2375,10 +2679,37 @@ internal sealed class MainForm : Form
 				"缺少 PCE CD BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
+		if (platform == RetroPlatform.SS)
+		{
+			bool hasSsBios = File.Exists(CoreRegistry.BiosPath("ss", "sega_101.bin")) ||
+				File.Exists(CoreRegistry.BiosPath("ss", "mpr-17933.bin"));
+			if (!hasSsBios)
+			{
+				MessageBox.Show(
+					"SS（世嘉土星）需要 BIOS：system\\sega_101.bin（日版）或 system\\mpr-17933.bin（美/欧版），各 512 KB。\r\n\r\n" +
+					"请到 设置 → SS → 添加 BIOS… 安装后重试。\r\n" +
+					"（SSF 的 SEGA101[...].BIN 可以直接用，名字改成 sega_101.bin。）",
+					"缺少 SS BIOS", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				return false;
+			}
+		}
 		string text = ResolveCorePath(platform);
+		if (platform == RetroPlatform.PS && _psAdapterUsed && text != null &&
+			Path.GetFileName(text).IndexOf("mednafen_psx", StringComparison.OrdinalIgnoreCase) >= 0)
+		{
+			/* Beetle PSX（mednafen）不接受“2048 展开出来的合成 2352”镜像（BIOS 直接进 CD PLAYER），
+			   PCSX-ReARMed 可以；设置里保留用户选择，只在这次载入时换核心。 */
+			string pcsx = Path.Combine(StorageLayout.CoreDir("ps"), "pcsx_rearmed_libretro.dll");
+			if (!File.Exists(pcsx)) pcsx = Path.Combine(_coresDir, "pcsx_rearmed_libretro.dll");
+			if (File.Exists(pcsx))
+			{
+				text = pcsx;
+				ShowTitleInfo("这个 PS1 镜像需要 2352 适配：Beetle PSX 不认，已用 PCSX-ReARMed 载入");
+			}
+		}
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll\r\n· PCE/PCE CD：mednafen_pce_libretro.dll\r\n· PS1：pcsx_rearmed_libretro.dll（备用 mednafen_psx_libretro.dll）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll\r\n· PCE/PCE CD：mednafen_pce_libretro.dll\r\n· PS1：pcsx_rearmed_libretro.dll（备用 mednafen_psx_libretro.dll）\r\n· SS/世嘉土星：mednafen_saturn_libretro.dll（Beetle Saturn）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
 		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
@@ -2415,25 +2746,40 @@ internal sealed class MainForm : Form
 			{
 				libretroCore.SaveDirectory = saveDir;
 			}
+						/* 每个机种一个系统目录：cores\<机种全称>\bios\；旧 system\ 里的同名 BIOS 会先复制进来。 */
+			string platformId = PlatformRegistry.TabIdFor(platform);
+			string biosDir = CoreRegistry.EnsureBiosDir(platformId);
 			if (platform == RetroPlatform.ThreeDS)
 			{
-				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system", "3ds");
+				/* Citra/Azahar 需要 sysdata 子目录；把旧的 system\3ds\sysdata 复制到新 BIOS 目录。 */
+				string legacy = Path.Combine(StorageLayout.LegacySystemRoot, "3ds", "sysdata");
+				string dest = Path.Combine(biosDir, "sysdata");
+				if (Directory.Exists(legacy) && !Directory.Exists(dest))
+				{
+					try { CopyDirectory(legacy, dest); } catch { }
+				}
 			}
-			else if (platform == RetroPlatform.FC)
+			else if (platform == RetroPlatform.PSP)
 			{
-				/* FCEUmm 的 FDS BIOS（disksys.rom）从 system\\ 根目录找。 */
-				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
+				/* PPSSPP 的 assets（compat.ini 等）在 system\PPSSPP\。 */
+				string legacy = Path.Combine(StorageLayout.LegacySystemRoot, "PPSSPP");
+				string dest = Path.Combine(biosDir, "PPSSPP");
+				if (Directory.Exists(legacy) && !Directory.Exists(dest))
+				{
+					try { CopyDirectory(legacy, dest); } catch { }
+				}
 			}
-			else if (platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd)
+			libretroCore.SystemDirectory = biosDir;
+			if (platform == RetroPlatform.SS || platform == RetroPlatform.PS)
 			{
-				/* Beetle PCE 的 CD BIOS（syscard3.pce）从 system\\ 根目录找。 */
-				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
-			}
-			else if (platform == RetroPlatform.PS)
-			{
-				/* Beetle PSX / SwanStation 的 BIOS 从 system\\ 根目录找。 */
-				libretroCore.SystemDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system") + Path.DirectorySeparatorChar;
 				libretroCore.AllowHwRender = false;
+			}
+			if (platform == RetroPlatform.ThreeDS)
+			{
+				/* Azahar：存档/系统数据放到前端给的存档目录（saves\NINTENDO_3DS\user），
+				   并启用虚拟 SD；这两个选项在 Init 前设置。 */
+				libretroCore.SetCoreOption("citra_use_libretro_save_path", "LibRetro Default");
+				libretroCore.SetCoreOption("citra_use_virtual_sd", "enabled");
 			}
 			if (platform == RetroPlatform.PS && text.IndexOf("swanstation", StringComparison.OrdinalIgnoreCase) >= 0)
 			{
@@ -2448,11 +2794,29 @@ internal sealed class MainForm : Form
 				libretroCore.SetCoreOption("swanstation_BIOS_PatchFastBoot", "Enabled");
 				libretroCore.SetCoreOption("swanstation_Console_Region", "NTSC-J");
 				libretroCore.SetCoreOption("swanstation_CDROM_RegionCheck", "Disabled");
+				libretroCore.SetCoreOption("swanstation_MemoryCards_Card1Type", "Shared");
+				libretroCore.SetCoreOption("swanstation_MemoryCards_Card2Type", "Shared");
 			}
 			if (platform == RetroPlatform.PS && text.IndexOf("pcsx_rearmed", StringComparison.OrdinalIgnoreCase) >= 0)
 			{
-				libretroCore.SetCoreOption("pcsx_rearmed_memcard1", "Shared Between All Games");
+				libretroCore.SetCoreOption("pcsx_rearmed_memcard1", "shared");
+				libretroCore.SetCoreOption("pcsx_rearmed_memcard2", "shared");
 				libretroCore.SetCoreOption("pcsx_rearmed_vibration", _rumbleEnabled ? "enabled" : "disabled");
+			}
+			if (platform == RetroPlatform.PS && text.IndexOf("mednafen_psx", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				/* Beetle PSX 的 BIOS 选择在 Init/载入前按区域定；日版盘配美版 BIOS 会直接进 CD PLAYER。 */
+				if (!string.IsNullOrEmpty(_psRegionHint))
+				{
+					libretroCore.SetCoreOption("beetle_psx_region", _psRegionHint);
+				}
+				libretroCore.SetCoreOption("beetle_psx_pgxp_mode", "disabled");
+				libretroCore.SetCoreOption("beetle_psx_widescreen_hack", "disabled");
+			}
+			/* 专业核心选项：用户保存的覆盖值最后下发，优先于机种手写选项。 */
+			foreach (KeyValuePair<string, string> kv in CoreOptionStore.Load(PlatformRegistry.TabIdFor(platform)))
+			{
+				libretroCore.SetCoreOption(kv.Key, kv.Value);
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
@@ -2759,6 +3123,8 @@ internal sealed class MainForm : Form
 				stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
 				stringBuilder.Append("pspfastmem=").Append(_pspFastMemory ? "On" : "Off").Append('\n');
 				stringBuilder.Append("pspdup=").Append(_pspFrameDup ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ssregion=").Append(string.IsNullOrEmpty(_ssRegion) ? "auto" : _ssRegion).Append('\n');
+		stringBuilder.Append("sscart=").Append(string.IsNullOrEmpty(_ssCart) ? "auto" : _ssCart).Append('\n');
 				stringBuilder.Append("sgbborders=").Append(_sgbBorders ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndslayout=").Append(_ndsLayout).Append('\n');
 				stringBuilder.Append("ndsconsole=").Append(_ndsConsoleMode).Append('\n');
@@ -3520,44 +3886,46 @@ internal sealed class MainForm : Form
 		if (!HasGame) DrawBackdrop(e.Graphics);
 		if (_core != null)
 		{
-			lock (_core.FrameLock)
+			int fw, fh, fstride;
+			byte[] pixels = _core.CopyFramePixels(ref _framePixels, out fw, out fh, out fstride);
+			if (pixels != null && fw > 0 && fh > 0)
 			{
-				Bitmap frameBitmap = _core.FrameBitmap;
-				if (frameBitmap != null)
+				bool smoothPs = (_platform == RetroPlatform.PS || _platform == RetroPlatform.SS);
+				e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+				e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+				e.Graphics.SmoothingMode = SmoothingMode.None;
+				if (IsTwoScreenPlatform && _ndsDualScreen && fh >= 2)
 				{
-					bool smoothPs = (_platform == RetroPlatform.PS);
-					e.Graphics.InterpolationMode = smoothPs ? InterpolationMode.Bilinear : InterpolationMode.NearestNeighbor;
-					e.Graphics.PixelOffsetMode = smoothPs ? PixelOffsetMode.HighQuality : PixelOffsetMode.Half;
-					e.Graphics.SmoothingMode = SmoothingMode.None;
-					if (IsTwoScreenPlatform && _ndsDualScreen && frameBitmap.Height >= 2)
-					{
-						DrawNdsHalf(e.Graphics, frameBitmap, contentArea, num2, 0);
-					}
-					else if (_platform == RetroPlatform.NDS && _ndsSplitView && frameBitmap.Height >= 2)
-					{
-						DrawNdsSplit(e.Graphics, frameBitmap, contentArea, num2);
-					}
-					else if (_platform == RetroPlatform.NDS && _ndsPortrait && frameBitmap.Height >= 2)
-					{
-						DrawNdsPortraitCombined(e.Graphics, frameBitmap, contentArea, num2);
-					}
-					else if (_platform == RetroPlatform.ThreeDS && _threeDsPortrait && frameBitmap.Height >= 2)
-					{
-						DrawThreeDsPortraitSplit(e.Graphics, frameBitmap, contentArea, num2);
-					}
-					else if (_platform == RetroPlatform.ThreeDS && frameBitmap.Height >= 2)
-					{
-						DrawThreeDsSplit(e.Graphics, frameBitmap, contentArea, num2);
-					}
-					else
-					{
-						Rectangle rect = FrameDestRect(frameBitmap, contentArea, num2);
-						e.Graphics.DrawImage(frameBitmap, rect);
-					}
+					DrawNdsHalf(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2, 0);
+				}
+				else if (_platform == RetroPlatform.NDS && _ndsSplitView && fh >= 2)
+				{
+					DrawNdsSplit(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+				}
+				else if (_platform == RetroPlatform.NDS && _ndsPortrait && fh >= 2)
+				{
+					DrawNdsPortraitCombined(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+				}
+				else if (_platform == RetroPlatform.ThreeDS && _threeDsPortrait && fh >= 2)
+				{
+					DrawThreeDsPortraitSplit(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+				}
+				else if (_platform == RetroPlatform.ThreeDS && fh >= 2)
+				{
+					DrawThreeDsSplit(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+				}
+				else
+				{
+					Rectangle rect = FrameDestRect(fw, fh, contentArea, num2);
+					BlitFramePixels(e.Graphics, pixels, fw, fh, rect, smoothPs);
 				}
 			}
 		}
-		if (_waitingForLink)
+		if (HasGame && _scanlines > 0)
+		{
+			DrawScanlines(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width,
+				Math.Max(0, contentArea.Height - num2)));
+		}		if (_waitingForLink)
 		{
 			if (_noRomFont == null)
 			{
@@ -3565,7 +3933,19 @@ internal sealed class MainForm : Form
 			}
 			TextRenderer.DrawText(e.Graphics, "联机：等待对方连接…", _noRomFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.FromArgb(210, 210, 210), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 		}
-		if (_paused && !_frameMode && !_rewinding)
+		if (_rewindPause)
+		{
+			using (SolidBrush brush = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
+			{
+				e.Graphics.FillRectangle(brush, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2));
+			}
+			if (_overlayFont == null) _overlayFont = new Font("Microsoft YaHei", 12f);
+			string rewindText = "倒带暂停\r\n\r\n" + KeyBindingConfig.KeyName(_systemKeys.Get("rewind")) + " / " + KeyBindingConfig.KeyName(_systemKeys.Get("rewindstep")) + "：后退 " + Platforms.RewindStepFrames(_platform) + " 帧\r\n" + KeyBindingConfig.KeyName(_systemKeys.Get("framestep")) + "：前进 " + Platforms.RewindStepFrames(_platform) + " 帧\r\n其它任意键：恢复游戏（按键直接送入游戏）\r\nESC：取消本次倒带，回到起点\r\n\r\n当前帧 " + _frameIndex + " / 起点 " + _rewindStartFrame;
+			TextRenderer.DrawText(e.Graphics, rewindText, _overlayFont,
+				new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2),
+				Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+		}
+		else if (_paused && !_frameMode && !_rewinding)
 		{
 			using (SolidBrush brush = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
 			{
@@ -3811,9 +4191,18 @@ internal sealed class MainForm : Form
 
 	private Rectangle FrameDestRect(Bitmap frame, Rectangle area, int top)
 	{
+		if (frame == null)
+		{
+			return Rectangle.Empty;
+		}
+		return FrameDestRect(frame.Width, frame.Height, area, top);
+	}
+
+	private Rectangle FrameDestRect(int frameW, int frameH, Rectangle area, int top)
+	{
 		int num = area.Width;
 		int num2 = area.Height - top;
-		if (num <= 0 || num2 <= 0 || frame == null)
+		if (num <= 0 || num2 <= 0 || frameW <= 0 || frameH <= 0)
 		{
 			return Rectangle.Empty;
 		}
@@ -3830,9 +4219,9 @@ internal sealed class MainForm : Form
 		}
 		else if (_scaleMode == ScaleMode.Fit)
 		{
-			double num7 = Math.Min((double)num / (double)frame.Width, (double)num2 / (double)frame.Height);
-			num3 = (int)Math.Round((double)frame.Width * num7);
-			num4 = (int)Math.Round((double)frame.Height * num7);
+			double num7 = Math.Min((double)num / (double)frameW, (double)num2 / (double)frameH);
+			num3 = (int)Math.Round((double)frameW * num7);
+			num4 = (int)Math.Round((double)frameH * num7);
 			if (num3 < 1)
 			{
 				num3 = 1;
@@ -3846,13 +4235,114 @@ internal sealed class MainForm : Form
 		}
 		else
 		{
-			int num8 = Math.Max(1, Math.Min(num / frame.Width, num2 / frame.Height));
-			num3 = frame.Width * num8;
-			num4 = frame.Height * num8;
+			int num8 = Math.Max(1, Math.Min(num / frameW, num2 / frameH));
+			num3 = frameW * num8;
+			num4 = frameH * num8;
 			num5 = (num - num3) / 2;
 			num6 = (num2 - num4) / 2;
 		}
 		return new Rectangle(area.X + num5, area.Y + top + num6, num3, num4);
+	}
+
+	/// <summary>把帧像素拷到一张可复用的 Bitmap（给 NDS/3DS 分屏等还走 GDI+ 的路径用）。</summary>
+	private Bitmap SnapshotFrame(byte[] pixels, int w, int h, int stride)
+	{
+		if (_frameSnap == null || _frameSnapW != w || _frameSnapH != h)
+		{
+			if (_frameSnap != null) _frameSnap.Dispose();
+			_frameSnap = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+			_frameSnapW = w;
+			_frameSnapH = h;
+		}
+		BitmapData bd = _frameSnap.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly,
+			PixelFormat.Format32bppRgb);
+		try
+		{
+			for (int y = 0; y < h; y++)
+			{
+				Marshal.Copy(pixels, y * stride, IntPtr.Add(bd.Scan0, y * bd.Stride), stride);
+			}
+		}
+		finally
+		{
+			_frameSnap.UnlockBits(bd);
+		}
+		return _frameSnap;
+	}
+
+	/// <summary>
+	/// 单屏快速缩放：GDI+ 双线性在 2287×1769 上实测 108ms/帧（直接堵住核心），
+	/// StretchDIBits HALFTONE 只要 ~8ms、COLORONCOLOR ~1.6ms，60fps 足够。
+	/// </summary>
+	/// <summary>软件扫描线：只在游戏画面上每隔一行压暗，模拟 CRT；不碰核心帧。</summary>
+	private void DrawScanlines(Graphics g, Rectangle area)
+	{
+		if (area.Width <= 0 || area.Height <= 0 || _scanlines <= 0) return;
+		int alpha = Math.Max(1, Math.Min(255, (int)(_scanlines * 2.55)));
+		using (Pen pen = new Pen(Color.FromArgb(alpha, 0, 0, 0), 1f))
+		{
+			for (int y = area.Y + 1; y < area.Bottom; y += 2)
+			{
+				g.DrawLine(pen, area.Left, y, area.Right - 1, y);
+			}
+		}
+	}
+	private void BlitFramePixels(Graphics g, byte[] pixels, int w, int h, Rectangle dest, bool smooth)
+	{
+		if (dest.Width <= 0 || dest.Height <= 0) return;
+		/* 大窗口用 HALFTONE 仍然要 ~20ms/帧（GDI 软重采样），跟不上 60fps；
+		   实测 2287×1769 用 COLORONCOLOR 只要几毫秒。小于 160 万像素时保留平滑（PS/SS 的圆润边缘）。 */
+		bool fast = !smooth || (long)dest.Width * dest.Height > 1600000L;
+		IntPtr hdc = g.GetHdc();
+		try
+		{
+			Gdi32.SetStretchBltMode(hdc, fast ? 1 : 4); // 1=COLORONCOLOR（最近邻），4=HALFTONE（平滑）
+			BitmapInfo bi = new BitmapInfo();
+			bi.Header.Size = 40;
+			bi.Header.Width = w;
+			bi.Header.Height = -h;
+			bi.Header.Planes = 1;
+			bi.Header.BitCount = 32;
+			bi.Header.Compression = 0;
+			Gdi32.StretchDIBits(hdc, dest.X, dest.Y, dest.Width, dest.Height, 0, 0, w, h, pixels, ref bi, 0, 0x00CC0020);
+		}
+		finally
+		{
+			g.ReleaseHdc(hdc);
+		}
+	}
+
+	private static class Gdi32
+	{
+		[DllImport("gdi32.dll")]
+		internal static extern int SetStretchBltMode(IntPtr hdc, int mode);
+
+		[DllImport("gdi32.dll")]
+		internal static extern int StretchDIBits(IntPtr hdc, int xDest, int yDest, int wDest, int hDest,
+			int xSrc, int ySrc, int wSrc, int hSrc, byte[] bits, ref BitmapInfo bmi, uint usage, uint rop);
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct BitmapInfoHeader
+	{
+		public int Size;
+		public int Width;
+		public int Height;
+		public short Planes;
+		public short BitCount;
+		public int Compression;
+		public int SizeImage;
+		public int XPelsPerMeter;
+		public int YPelsPerMeter;
+		public int ClrUsed;
+		public int ClrImportant;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct BitmapInfo
+	{
+		public BitmapInfoHeader Header;
+		public int Colors;
 	}
 
 	protected override void OnMouseDown(MouseEventArgs e)
@@ -4527,6 +5017,33 @@ internal sealed class MainForm : Form
 	protected override void OnKeyDown(KeyEventArgs e)
 	{
 		base.OnKeyDown(e);
+		if (_rewindPause)
+		{
+			if (e.KeyCode == Keys.Escape)
+			{
+				CancelRewind();
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "rewind") || MatchesAction(e, "rewindstep"))
+			{
+				StepRewindPause(-1);
+				e.Handled = true;
+				return;
+			}
+			if (MatchesAction(e, "framestep"))
+			{
+				StepRewindPause(1);
+				e.Handled = true;
+				return;
+			}
+			if (TryInjectRewindResumeKey(e.KeyCode))
+			{
+				e.Handled = true;
+				return;
+			}
+			FinishRewindResume();
+		}
 		if (e.KeyCode == Keys.F1)
 		{
 			OpenSystemSettings();
@@ -4855,10 +5372,11 @@ internal sealed class MainForm : Form
 		try
 		{
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, (_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath,
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, (_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath, _psCard2Path,
 				_pad1Index, _pad2Index, _rumbleEnabled,
 				_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off",
-				_threeDsPortrait ? (_threeDsPortraitCw ? "CW" : "CCW") : "Off");
+				_threeDsPortrait ? (_threeDsPortraitCw ? "CW" : "CCW") : "Off",
+				_ssRegion, _ssCart, _rewindOn, _rewindSec, _simpleSettings, _scanlines, _theme);
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
 			{
@@ -4894,7 +5412,14 @@ internal sealed class MainForm : Form
 				_coreSelections.TryGetValue(currentTabId, out newCoreSelection);
 				coreChanged = !string.Equals(oldCoreSelection, newCoreSelection, StringComparison.OrdinalIgnoreCase);
 				_psMemoryCardPath = systemSettingsForm.ResultPsMemoryCard;
+			_psCard2Path = systemSettingsForm.ResultPsCard2;
+			_rewindOn.Clear(); _rewindSec.Clear();
+			foreach (var kv in systemSettingsForm.ResultRewindOn) _rewindOn[kv.Key] = kv.Value;
+			foreach (var kv in systemSettingsForm.ResultRewindSec) _rewindSec[kv.Key] = kv.Value;
+			ApplyRewindFor(_platform);
 				try { MemoryCardManager.Ensure(_psMemoryCardPath); } catch { }
+				_ssRegion = systemSettingsForm.ResultSsRegion;
+				_ssCart = systemSettingsForm.ResultSsCart;
 				bool padChanged = _pad1Index != systemSettingsForm.ResultPad1Index ||
 					_pad2Index != systemSettingsForm.ResultPad2Index;
 				_pad1Index = systemSettingsForm.ResultPad1Index;
@@ -5156,16 +5681,26 @@ internal sealed class MainForm : Form
 		{
 			string legacy = Path.Combine(_configDir, "gamepad.txt");
 			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.SsId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal) ||
 				string.Equals(tabId, "ps", StringComparison.Ordinal);
 			map = (!newPlatform && File.Exists(legacy))
 				? GamepadMapping.Load(legacy)
-				: GamepadMapping.CreateDefault();
+				: GamepadMapping.CreateDefaultFor(tabId);
 			try { map.Save(path); } catch { }
 		}
-		_padMaps[tabId] = map;
+				/* 旧配置若仍是 Xbox 同名默认，按机种物理布局迁移（PS/任天堂系）。 */
+		if (File.Exists(path) && map.IsPlainDefault())
+		{
+			GamepadMapping recommended = GamepadMapping.CreateDefaultFor(tabId);
+			if (!recommended.IsPlainDefault())
+			{
+				map = recommended;
+				try { map.Save(path); } catch { }
+			}
+		}_padMaps[tabId] = map;
 		return map;
 	}
 
@@ -5182,6 +5717,7 @@ internal sealed class MainForm : Form
 		{
 			string legacy = Path.Combine(_configDir, "keys.txt");
 			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.SsId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
 				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal) ||
@@ -5224,12 +5760,20 @@ internal sealed class MainForm : Form
 		GamepadMapping map;
 		if (_padMaps2.TryGetValue(tabId, out map)) return map;
 		string path = Path.Combine(_configDir, "gamepad-" + tabId + "-2p.txt");
-		map = File.Exists(path) ? GamepadMapping.Load(path) : GamepadMapping.CreateDefault();
+		map = File.Exists(path) ? GamepadMapping.Load(path) : GamepadMapping.CreateDefaultFor(tabId);
 		if (!File.Exists(path))
 		{
 			try { map.Save(path); } catch { }
 		}
-		_padMaps2[tabId] = map;
+				if (File.Exists(path) && map.IsPlainDefault())
+		{
+			GamepadMapping recommended = GamepadMapping.CreateDefaultFor(tabId);
+			if (!recommended.IsPlainDefault())
+			{
+				map = recommended;
+				try { map.Save(path); } catch { }
+			}
+		}_padMaps2[tabId] = map;
 		return map;
 	}
 
@@ -5547,7 +6091,7 @@ internal sealed class MainForm : Form
 	{
 		if (_core != null)
 		{
-			bool muteAudio = _fastForward || _frameMode || _rewinding || (_speedMuteAudio && Math.Abs(_speed - 1f) > 0.001f);
+			bool muteAudio = _fastForward || _frameMode || _rewinding || _rewindPause || (_speedMuteAudio && Math.Abs(_speed - 1f) > 0.001f);
 			_core.MuteAudio = muteAudio;
 			_core.AudioSpeed = (_speedMuteAudio ? 1f : _speed);
 		}
@@ -6198,13 +6742,77 @@ private void PressButton(int id, bool down)
 			_inputHistory[(int)(_frameIndex % 7800)] = num;
 			if (Platforms.SupportsRewind(_platform))
 			{
-				int every = (_platform == RetroPlatform.PS) ? 60 : 12;
+				int every = 60 / Math.Max(1, Platforms.RewindRate(_platform));
 				if (_frameIndex % every == 0)
 				{
 					AddSnapshotLocked();
 				}
 			}
 		}
+		if (_plogOn)
+		{
+			LogPerf();
+		}
+	}
+
+	/// <summary>
+	/// RETROTOOL_PERF_LOG=1 时每秒写一行到 notes\perf.log：
+	/// 核心 fps、重绘 fps、核心单帧最长、重绘间隔最长、音频欠载/爆音增量、倒带快照数、内存、客户区尺寸。
+	/// </summary>
+	private void LogPerf()
+	{
+		if (_core == null || !_core.HasGame) return;
+		DateTime now = DateTime.UtcNow;
+		if (_plogAt == DateTime.MinValue)
+		{
+			_plogAt = now;
+			_plogFrames = _core.FrameCount;
+			_plogPaints = PaintCount;
+			_plogSlow = _core.SlowFrames;
+			_plogLongPaints = LongPaintGaps;
+			return;
+		}
+		double dt = (now - _plogAt).TotalSeconds;
+		if (dt < 1.0) return;
+		long frames = _core.FrameCount - _plogFrames;
+		long paints = PaintCount - _plogPaints;
+		long slow = _core.SlowFrames - _plogSlow;
+		long longPaints = LongPaintGaps - _plogLongPaints;
+		double maxFrame = _core.MaxFrameMs;
+		double maxPaintGap = MaxPaintGapMs;
+		_core.MaxFrameMs = 0.0;
+		MaxPaintGapMs = 0.0;
+		string audioStats = _core.AudioStats();
+		long underrun = ParseAudioStat(audioStats, "underrun");
+		long clicks = ParseAudioStat(audioStats, "clicks");
+		long dropped = ParseAudioStat(audioStats, "dropped");
+		long dUnderrun = underrun - _plogUnderrun;
+		long dClicks = clicks - _plogClicks;
+		long dDropped = dropped - _plogDropped;
+		_plogUnderrun = underrun;
+		_plogClicks = clicks;
+		_plogDropped = dropped;
+		int snaps = 0;
+		lock (_rewindLock) { snaps = _snapshots.Count; }
+		string line = string.Format(
+			"{0:HH:mm:ss} platform={1} fps={2:0.0} paint={3:0.0} maxFrame={4:0.0} slow+={5} maxPaintGap={6:0.0} longPaints+={7} audio[underrun+{8} clicks+{9} dropped+{10}] snaps={11} mem={12}MB client={13}x{14} scale={15}",
+			DateTime.Now, Platforms.Name(_platform), frames / dt, paints / dt, maxFrame, slow, maxPaintGap,
+			longPaints, dUnderrun, dClicks, dDropped, snaps, Environment.WorkingSet / (1024 * 1024),
+			ClientSize.Width, ClientSize.Height, _scaleMode);
+		try
+		{
+			string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "perf.log");
+			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			File.AppendAllText(path, line + "\r\n", Encoding.UTF8);
+		}
+		catch
+		{
+		}
+		_plogAt = now;
+		_plogFrames = _core.FrameCount;
+		_plogPaints = PaintCount;
+		_plogSlow = _core.SlowFrames;
+		_plogLongPaints = LongPaintGaps;
 	}
 
 	private void ResetRewindHistory(bool resetFrame)
@@ -6241,7 +6849,7 @@ private void PressButton(int id, bool down)
 
 	private void AddSnapshotLocked()
 	{
-		if (_core == null || !_core.HasGame || !Platforms.SupportsRewind(_platform) || (_snapshots.Count > 0 && _snapshots[_snapshots.Count - 1].Frame == _frameIndex))
+		if (_core == null || !_core.HasGame || !Platforms.SupportsRewind(_platform) || RewindBlockedByLink() || (_snapshots.Count > 0 && _snapshots[_snapshots.Count - 1].Frame == _frameIndex))
 		{
 			return;
 		}
@@ -6250,9 +6858,13 @@ private void PressButton(int id, bool down)
 		{
 			return;
 		}
-		if (_platform == RetroPlatform.PS)
+		if (_platform == RetroPlatform.PS || _platform == RetroPlatform.SS ||
+			_platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS || _platform == RetroPlatform.PSP)
 		{
-			/* PS1：序列化 ~2ms，压缩 ~37ms。序列化留在渲染线程，压缩交给后台。 */
+			/* 大状态机种：序列化留在渲染线程，压缩交给后台；队列最多留 3 份，防止压缩跟不上时吃内存。 */
+			RawRewindSnapshot dropped;
+			int cap = _platform == RetroPlatform.PSP ? 1 : (_platform == RetroPlatform.ThreeDS ? 2 : 3);
+			while (_rawRewind.Count >= cap) _rawRewind.TryDequeue(out dropped);
 			_rawRewind.Enqueue(new RawRewindSnapshot { Frame = _frameIndex, Data = array });
 			EnsureRewindWorker();
 			return;
@@ -6264,7 +6876,7 @@ private void PressButton(int id, bool down)
 			rewindSnapshot.Frame = _frameIndex;
 			rewindSnapshot.Data = array2;
 			_snapshots.Add(rewindSnapshot);
-			int max = (_platform == RetroPlatform.PS) ? 60 : 300;
+			int max = Math.Max(1, _rewindSeconds * Platforms.RewindRate(_platform));
 			while (_snapshots.Count > max)
 			{
 				_snapshots.RemoveAt(0);
@@ -6296,7 +6908,7 @@ private void PressButton(int id, bool down)
 			lock (_rewindLock)
 			{
 				_snapshots.Add(new RewindSnapshot { Frame = raw.Frame, Data = packed });
-				int max = (_platform == RetroPlatform.PS) ? 60 : 300;
+				int max = Math.Max(1, _rewindSeconds * Platforms.RewindRate(_platform));
 				while (_snapshots.Count > max) _snapshots.RemoveAt(0);
 			}
 		}
@@ -6354,7 +6966,7 @@ private void PressButton(int id, bool down)
 				RewindSnapshot rewindSnapshot = null;
 				for (int num = _snapshots.Count - 1; num >= 0; num--)
 				{
-					if (_snapshots[num].Frame < target || (target == 0 && _snapshots[num].Frame == 0))
+					if (_snapshots[num].Frame <= target)
 					{
 						rewindSnapshot = _snapshots[num];
 						break;
@@ -6428,69 +7040,235 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	/// <summary>按当前机种应用倒带开关/时长（快照每 12 帧一张 ≈ 5 张/秒）。</summary>
+	private void ApplyTheme()
+	{
+		ThemeManager.Apply(this, _theme, ThemeManager.AccentFor(PlatformRegistry.TabIdFor(_platform)));
+		if (_menu != null)
+		{
+			if (string.Equals(_theme, "dark", StringComparison.OrdinalIgnoreCase))
+			{
+				_menu.Renderer = new ToolStripSystemRenderer();
+				_menu.BackColor = Color.FromArgb(48, 51, 56);
+				_menu.ForeColor = Color.FromArgb(235, 236, 238);
+			}
+			else
+			{
+				_menu.Renderer = new ToolStripProfessionalRenderer();
+				_menu.BackColor = SystemColors.Control;
+				_menu.ForeColor = SystemColors.ControlText;
+			}
+		}
+	}
+	private void ApplyRewindFor(RetroPlatform platform)
+	{
+		string id = PlatformRegistry.TabIdFor(platform);
+		bool on = true; int sec = 10;
+		if (_rewindOn.TryGetValue(id, out on)) { } 
+		if (_rewindSec.TryGetValue(id, out sec)) { }
+		if (sec != 5 && sec != 10 && sec != 30 && sec != 60) sec = 10;
+		_rewindEnabled = on;
+		_rewindSeconds = sec;
+	}
+	/// <summary>联机模式下禁用倒带：GBA 联机线 / NDS 本地无线；原生双手柄机种不受影响。</summary>
+	private bool RewindBlockedByLink()
+	{
+		if (Platforms.IsNativeTwoPlayer(_platform)) return false;
+		if (_platform == RetroPlatform.GBA && _linkMode != LinkMode.Off) return true;
+		if (_platform == RetroPlatform.NDS && _ndsLinkRole > 0) return true;
+		return false;
+	}
+	private void StepRewindPause(int direction)
+	{
+		if (!_rewindPause || !HasGame)
+		{
+			return;
+		}
+		int step = Platforms.RewindStepFrames(_platform);
+		long target = _frameIndex + (direction < 0 ? -step : step);
+		ShowTitleInfo("倒带步长 " + step + " 帧");
+		if (target < 0 || !RewindTo(target))
+		{
+			ShowTitleInfo(direction < 0 ? "已经到倒带范围的最前面" : "已经到倒带范围的最后面");
+			return;
+		}
+		_paused = true;
+		_rewinding = false;
+		UpdateTitle();
+		Invalidate();
+	}
 	private void StartRewind()
 	{
-		if (HasGame && !_rewindHeld)
+		if (!HasGame || _rewindHeld || _rewindPause)
 		{
-			if (!Platforms.SupportsRewind(_platform))
-			{
-				ShowTitleInfo("这个机种暂不支持倒带（状态太大）");
-				return;
-			}
-			if (_linkMode != LinkMode.Off)
-			{
-				ShowTitleInfo("联机中已禁用倒带");
-				return;
-			}
-			_frameCombo.Clear();
-			_rewindHeld = true;
-			_rewinding = true;
-			_pausedBeforeRewind = _paused;
-			_paused = true;
-			_lastRewindTick = 0L;
-			UpdateAudioMute();
-			UpdateTitle();
-			Invalidate();
+			return;
+		}
+		if (!Platforms.SupportsRewind(_platform))
+		{
+			ShowTitleInfo("这个机种暂不支持倒带（状态太大）");
+			return;
+		}
+		if (_linkMode != LinkMode.Off || RewindBlockedByLink())
+		{
+			ShowTitleInfo("联机中已禁用倒带");
+			return;
+		}
+		_frameCombo.Clear();
+		_pausedBeforeRewind = _paused;
+		_rewindSpeedBefore = _speed;
+		_rewindFastForwardBefore = _fastForward;
+		_paused = true;
+		_rewindStartFrame = _frameIndex;
+		_rewindPressAt = Stopwatch.GetTimestamp();
+		_rewindAccum = 0;
+		_rewindOriginalState = null;
+		lock (_emuLock)
+		{
+			if (_core != null && _core.HasGame) _rewindOriginalState = _core.Serialize();
+		}
+		_rewindHeld = true;
+		_rewinding = true;
+		_rewindPause = false;
+		_lastRewindTick = 0L;
+		_core.FlushAudio();
+		UpdateAudioMute();
+		UpdateTitle();
+		Invalidate();
+		if (!RewindTo(_frameIndex - Platforms.RewindStepFrames(_platform)))
+		{
+			ShowTitleInfo("已经到倒带范围的最前面");
 		}
 	}
 
 	private void StopRewind()
 	{
-		if (_rewindHeld)
+		if (!_rewindHeld) return;
+		_rewindHeld = false;
+		_rewinding = false;
+		_rewindPause = true;
+		_paused = true;
+		_rewindAccum = 0;
+		_pacingReset = true;
+		UpdateAudioMute();
+		UpdateTitle();
+		Invalidate();
+	}
+
+	private void FinishRewindResume()
+	{
+		if (!_rewindPause) return;
+		_rewindPause = false;
+		_rewindHeld = false;
+		_rewinding = false;
+		_rewindOriginalState = null;
+		_rewindAccum = 0;
+		_fastForward = _rewindFastForwardBefore;
+		_speed = _rewindSpeedBefore;
+		_paused = false;
+		_pacingReset = true;
+		UpdateAudioMute();
+		UpdateTitle();
+		Invalidate();
+	}
+
+	private void CancelRewind()
+	{
+		if (!_rewindPause) return;
+		lock (_emuLock)
 		{
-			_rewindHeld = false;
-			_rewinding = false;
-			_paused = _frameMode || _pausedBeforeRewind;
-			_pacingReset = true;
-			UpdateAudioMute();
-			UpdateTitle();
-			Invalidate();
+			if (_rewindOriginalState != null && _core != null)
+			{
+				_core.Unserialize(_rewindOriginalState);
+				_frameIndex = _rewindStartFrame;
+				ApplyLiveButtons();
+			}
 		}
+		_rewindPause = false;
+		_rewindHeld = false;
+		_rewinding = false;
+		_rewindOriginalState = null;
+		_rewindAccum = 0;
+		_fastForward = _rewindFastForwardBefore;
+		_speed = _rewindSpeedBefore;
+		_paused = _pausedBeforeRewind;
+		_pacingReset = true;
+		UpdateAudioMute();
+		UpdateTitle();
+		Invalidate();
+	}
+
+	private bool TryInjectRewindResumeKey(Keys keyCode)
+	{
+		bool injected = false;
+		if (HandleStickKey(keyCode, true, 0))
+		{
+			injected = true;
+		}
+		else
+		{
+			string tabId = PlatformRegistry.TabIdFor(_platform);
+			int id = _keys == null ? -1 : _keys.LibretroIdFor(keyCode, tabId);
+			if (id >= 0)
+			{
+				PressButton(0, id, true);
+				injected = true;
+			}
+			else if (HandleStickKey(keyCode, true, 1))
+			{
+				injected = true;
+			}
+			else if (_keys2 != null)
+			{
+				int id2 = _keys2.LibretroIdFor(keyCode, tabId);
+				if (id2 >= 0)
+				{
+					PressButton(1, id2, true);
+					injected = true;
+				}
+			}
+		}
+		// 先把按键写进核心输入，再放开 _paused；这样恢复后的第一帧就带着这个方向。
+		if (injected) FinishRewindResume();
+		return injected;
 	}
 
 	private void RewindTick()
 	{
-		if (!_rewindHeld)
+		if (!_rewindHeld) return;
+		long now = Stopwatch.GetTimestamp();
+		double held = (now - _rewindPressAt) / (double)Stopwatch.Frequency;
+		if (held < 0.18) return; // 点按：StartRewind 已经倒了一帧，不继续
+		if (_lastRewindTick == 0L)
 		{
+			_lastRewindTick = now;
 			return;
 		}
-		long timestamp = Stopwatch.GetTimestamp();
-		if (timestamp - _lastRewindTick >= Stopwatch.Frequency / 50)
+		double dt = (now - _lastRewindTick) / (double)Stopwatch.Frequency;
+		if (dt <= 0) return;
+		_lastRewindTick = now;
+		// 从 5 帧/秒平滑加速到 120 帧/秒；逐帧点按仍然由 StartRewind 负责。
+		int step = Platforms.RewindStepFrames(_platform);
+		double rate = Math.Min(120.0, 5.0 + (held - 0.18) * 70.0);
+		_rewindAccum += (rate / step) * dt;
+		int steps = 0;
+		while (_rewindAccum >= 1.0 && steps < 4)
 		{
-			_lastRewindTick = timestamp;
-			if (!RewindTo(_frameIndex - 1))
+			if (!RewindTo(_frameIndex - step))
 			{
+				_rewindAccum = 0;
 				StopRewind();
 				ShowTitleInfo("已经到倒带范围的最前面");
+				return;
 			}
-			else
-			{
-				UpdateTitle();
-				Invalidate();
-			}
+			_rewindAccum -= 1.0;
+			steps++;
+		}
+		if (steps > 0)
+		{
+			UpdateTitle();
+			Invalidate();
 		}
 	}
-
 	private void ToggleFullscreen()
 	{
 		_fullscreen = !_fullscreen;
@@ -6521,7 +7299,7 @@ private void PressButton(int id, bool down)
 		string text;
 		if (!HasGame)
 		{
-			text = "RetroTool (" + Platforms.Name(_platform) + ")";
+			text = (_platform == RetroPlatform.None) ? "RetroTool（默认模式）" : ("RetroTool (" + Platforms.Name(_platform) + ")");
 		}
 		else
 		{
@@ -6888,14 +7666,8 @@ private void PressButton(int id, bool down)
 		if (_core != null && _core.HasGame)
 		{
 			_core.FlushRtc();
-			if (_platform == RetroPlatform.PS && IsPcsxCore())
-			{
-				MemoryCardManager.CopyFromGame(_psPcsxSavePath, _psMemoryCardPath);
-			}
-			else
-			{
-				SaveMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
-			}
+			SaveMemoryFile(_core.GetSaveRam(), _core.GetSaveRamSize(), _sramPath);
+			if (_platform == RetroPlatform.PS) CopyBackPsCards();
 			SaveMemoryFile(_core.GetRtcData(), _core.GetRtcSize(), _rtcPath);
 		}
 	}
@@ -6970,6 +7742,8 @@ private void PressButton(int id, bool down)
 		_pspAutoFrameSkip = false;
 		_pspFastMemory = true;
 		_pspFrameDup = true;
+		_ssRegion = "auto";
+		_ssCart = "auto";
 		_micSource = "none";
 		_camImage = "";
 		_bottomAutoAligned = true;
@@ -7077,9 +7851,30 @@ private void PressButton(int id, bool down)
 				string id = text3.Substring(5);
 				if (id.Length > 0 && !string.IsNullOrEmpty(text4)) _coreSelections[id] = text4;
 			}
-			else if (string.Equals(text3, "psmemcard", StringComparison.OrdinalIgnoreCase))
+			else if (text3.StartsWith("rewind_on_", StringComparison.OrdinalIgnoreCase))
+			{
+				_rewindOn[text3.Substring(10)] = text4 == "1";
+			}
+			else if (text3.StartsWith("rewind_sec_", StringComparison.OrdinalIgnoreCase))
+			{
+				int sec; if (int.TryParse(text4, out sec)) _rewindSec[text3.Substring(11)] = sec;
+			}			else if (string.Equals(text3, "psmemcard", StringComparison.OrdinalIgnoreCase))
 			{
 				_psMemoryCardPath = string.IsNullOrEmpty(text4) ? MemoryCardManager.DefaultCardPath : text4;
+			}
+			else if (string.Equals(text3, "theme", StringComparison.OrdinalIgnoreCase))
+			{
+				_theme = string.IsNullOrEmpty(text4) ? "light" : text4;
+			}			else if (string.Equals(text3, "scanlines", StringComparison.OrdinalIgnoreCase))
+			{
+				int sv; if (int.TryParse(text4, out sv)) _scanlines = Math.Max(0, Math.Min(100, sv));
+			}
+			else if (string.Equals(text3, "settingssimple", StringComparison.OrdinalIgnoreCase))
+			{
+				_simpleSettings = text4 == "1";
+			}			else if (string.Equals(text3, "pscard2", StringComparison.OrdinalIgnoreCase))
+			{
+				_psCard2Path = string.IsNullOrEmpty(text4) ? Path.Combine(StorageLayout.PlatformSaveRoot(RetroPlatform.PS), "memorycard2.mcd") : text4;
 			}
 			else if (string.Equals(text3, "pad1", StringComparison.OrdinalIgnoreCase))
 			{
@@ -7286,6 +8081,24 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "pspdup", StringComparison.OrdinalIgnoreCase))
 			{
 				_pspFrameDup = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "ssregion", StringComparison.OrdinalIgnoreCase))
+			{
+				/* 核心选项值：auto/jp/na/eu/kr/tw/as/br/la */
+				if (text4 == "auto" || text4 == "jp" || text4 == "na" || text4 == "eu" ||
+					text4 == "kr" || text4 == "tw" || text4 == "as" || text4 == "br" || text4 == "la")
+				{
+					_ssRegion = text4;
+				}
+			}
+			else if (string.Equals(text3, "sscart", StringComparison.OrdinalIgnoreCase))
+			{
+				/* 核心选项值：auto/none/backup/extram1/extram4/kof95/ultraman */
+				if (text4 == "auto" || text4 == "none" || text4 == "backup" ||
+					text4 == "extram1" || text4 == "extram4" || text4 == "kof95" || text4 == "ultraman")
+				{
+					_ssCart = text4;
+				}
 			}
 		}
 	}
@@ -7931,11 +8744,22 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("pspfs=").Append(_pspAutoFrameSkip ? "On" : "Off").Append('\n');
 		stringBuilder.Append("pspfastmem=").Append(_pspFastMemory ? "On" : "Off").Append('\n');
 		stringBuilder.Append("pspdup=").Append(_pspFrameDup ? "On" : "Off").Append('\n');
+		stringBuilder.Append("ssregion=").Append(string.IsNullOrEmpty(_ssRegion) ? "auto" : _ssRegion).Append('\n');
+		stringBuilder.Append("sscart=").Append(string.IsNullOrEmpty(_ssCart) ? "auto" : _ssCart).Append('\n');
 		foreach (KeyValuePair<string, string> kv in _coreSelections)
 		{
 			if (!string.IsNullOrEmpty(kv.Value)) stringBuilder.Append("core.").Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
 		}
 		stringBuilder.Append("psmemcard=").Append(string.IsNullOrEmpty(_psMemoryCardPath) ? MemoryCardManager.DefaultCardPath : _psMemoryCardPath).Append('\n');
+		stringBuilder.Append("pscard2=").Append(string.IsNullOrEmpty(_psCard2Path) ? Path.Combine(StorageLayout.PlatformSaveRoot(RetroPlatform.PS), "memorycard2.mcd") : _psCard2Path).Append('\n');
+		foreach (KeyValuePair<string, bool> kv in _rewindOn)
+		{
+			stringBuilder.Append("rewind_on_").Append(kv.Key).Append('=').Append(kv.Value ? "1" : "0").Append('\n');
+		}
+		foreach (KeyValuePair<string, int> kv in _rewindSec)
+		{
+			stringBuilder.Append("rewind_sec_").Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
+		}
 		stringBuilder.Append("pad1=").Append(_pad1Index).Append('\n');
 		stringBuilder.Append("pad2=").Append(_pad2Index).Append('\n');
 		stringBuilder.Append("rumble=").Append(_rumbleEnabled ? "On" : "Off").Append('\n');
@@ -7963,7 +8787,7 @@ private void PressButton(int id, bool down)
 		{
 			text2 = _core.AudioOutputName + " / " + _core.AudioRate + " Hz / " + _volume + "%";
 		}
-		MessageBox.Show("RetroTool 0.8（GBA / GB 原型）\r\n\r\n核心：" + text + "\r\n音频：" + text2 + "\r\n\r\n开源项目，GPLv3。\r\nROM 与 BIOS 需自备。", "关于", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+		MessageBox.Show("RetroTool 0.8（GBA / GB 原型）\r\n\r\n核心：" + text + "\r\n音频：" + text2 + "\r\n构建：" + File.GetLastWriteTime(Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm") + "\r\n\r\n开源项目，GPLv3。\r\nROM 与 BIOS 需自备。", "关于", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
 	}
 
 	private void FlushNdsSaveOnClose()

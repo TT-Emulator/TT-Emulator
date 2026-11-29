@@ -1,8 +1,17 @@
-# 下载 FC/SFC/MD 的三个 libretro 核心到 cores\；已存在且哈希匹配就跳过。
+# 下载 FC/SFC/MD/PS1 的核心到 cores\<机种全称>\core\；已存在且哈希匹配就跳过。
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $cores = Join-Path $root "cores"
-New-Item -ItemType Directory -Force $cores | Out-Null
+$folderMap = @{
+    "mesen" = "NINTENDO_ENTERTAINMENT_SYSTEM"
+    "fceumm" = "NINTENDO_ENTERTAINMENT_SYSTEM"
+    "snes9x" = "SUPER_NINTENDO_ENTERTAINMENT_SYSTEM"
+    "genesis_plus_gx" = "SEGA_MEGA_DRIVE"
+    "mednafen_pce" = "NEC_PC_ENGINE"
+    "pcsx_rearmed" = "SONY_PLAYSTATION"
+    "swanstation" = "SONY_PLAYSTATION"
+    "mednafen_psx" = "SONY_PLAYSTATION"
+}
 $items = @(
     @{ Name = "mesen"; Sha = "58E3FD1D52CA73699BB6B289383789E1A539A04D2AD7B044F609C002A6BF2392" },
     @{ Name = "fceumm"; Sha = "A13B122918E059E55463B47F5C55180525DCB57E876B1E947716237BF9DAE47F" },
@@ -16,7 +25,11 @@ $items = @(
 $tmp = Join-Path $root "_scratch\core-download"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 foreach ($it in $items) {
-    $dll = Join-Path $cores ($it.Name + "_libretro.dll")
+    $folder = $folderMap[$it.Name]
+    if (!$folder) { $folder = "OTHER" }
+    $dir = Join-Path $cores "$folder\core"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $dll = Join-Path $dir ($it.Name + "_libretro.dll")
     if (Test-Path $dll) {
         $h = (Get-FileHash $dll -Algorithm SHA256).Hash
         if ($h -eq $it.Sha) { Write-Host "[ok] $($it.Name) 已存在"; continue }
@@ -32,4 +45,4 @@ foreach ($it in $items) {
     Copy-Item $src $dll -Force
     Write-Host "[ok] $dll"
 }
-Write-Host "完成。重启 RetroTool 后设置/按键页会出现 FC/SFC/MD。"
+Write-Host "完成。重启 RetroTool 后，设置/按键盘页会出现对应机种。"

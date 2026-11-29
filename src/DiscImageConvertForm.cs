@@ -17,6 +17,7 @@ namespace RetroTool
         private readonly ProgressBar _bar = new ProgressBar();
         private readonly Button _btnStart = new Button();
         private readonly Button _btnClose = new Button();
+        private readonly CheckBox _chkOpen = new CheckBox();
         private readonly Label _lblInfo = new Label();
         private Thread _worker;
         private volatile bool _busy;
@@ -87,6 +88,11 @@ namespace RetroTool
             _btnClose.SetBounds(Dpi.S(574), Dpi.S(168), Dpi.S(92), Dpi.S(30));
             _btnClose.Click += delegate { Close(); };
             Controls.Add(_btnClose);
+
+            _chkOpen.Text = "转换完成后直接启动";
+            _chkOpen.Checked = true;
+            _chkOpen.SetBounds(Dpi.S(230), Dpi.S(173), Dpi.S(330), Dpi.S(22));
+            Controls.Add(_chkOpen);
 
             _bar.SetBounds(Dpi.S(12), Dpi.S(210), Dpi.S(654), Dpi.S(18));
             _bar.Minimum = 0;
@@ -224,6 +230,10 @@ namespace RetroTool
                         _busy = false;
                         _btnStart.Enabled = true;
                         MessageBox.Show(this, "转换完成：\r\n" + result, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        if (_chkOpen.Checked)
+                        {
+                            DialogResult = DialogResult.OK;
+                        }
                     });
                 }
                 catch (Exception ex)

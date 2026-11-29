@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
@@ -35,7 +35,7 @@ namespace RetroTool
             Application.SetCompatibleTextRenderingDefault(false);
             try
             {
-                MainForm mf = new MainForm(args[0], "cores\\ppsspp_libretro.dll", false, null, null, 0, true);
+                MainForm mf = new MainForm(args[0], "cores\\SONY_PLAYSTATION_PORTABLE\\core\\ppsspp_libretro.dll", false, null, null, 0, true);
                 mf.Shown += delegate
                 {
                     Timer t = new Timer();

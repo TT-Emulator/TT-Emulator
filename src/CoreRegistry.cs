@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -127,6 +127,16 @@ namespace RetroTool
                     new BiosSlot { Id = "scph5502", FileName = "scph5502.bin", Label = "PS1 BIOS（欧版）", Size = 524288, Kind = 1 },
                 },
             });
+            Add(new CoreEntry
+            {
+                PlatformId = "ss", DisplayName = "Beetle Saturn", Integrated = true,
+                CoreFiles = new[] { "mednafen_saturn_libretro", "saturn_libretro", "yabause_libretro", "kronos_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "sega101", FileName = "sega_101.bin", Label = "Saturn BIOS（日版 1.01）", Size = 524288, Kind = 1 },
+                    new BiosSlot { Id = "mpr17933", FileName = "mpr-17933.bin", Label = "Saturn BIOS（美/欧版 1.01）", Size = 524288, Kind = 1 },
+                },
+            });
         }
 
         private static void Add(CoreEntry e) { Map[e.PlatformId] = e; }
@@ -194,7 +204,7 @@ namespace RetroTool
         private static Dictionary<string, List<CoreChoice>> ScanAllCores()
         {
             string[] files;
-            try { files = Directory.Exists(CoresDir) ? Directory.GetFiles(CoresDir, "*.dll") : new string[0]; }
+            try { files = Directory.Exists(CoresDir) ? Directory.GetFiles(CoresDir, "*.dll", SearchOption.AllDirectories) : new string[0]; }
             catch { files = new string[0]; }
             Array.Sort(files, StringComparer.OrdinalIgnoreCase);
             StringBuilder stamp = new StringBuilder();
@@ -300,7 +310,7 @@ namespace RetroTool
             if (key.Contains("genesis") || key.Contains("picodrive")) return "md";
             if (key.Contains("mednafen") && key.Contains("pce")) return "pce";
             if (key.Contains("mednafen") && (key.Contains("wswan") || key.Contains("wonderswan"))) return "ws";
-            if (key.Contains("yabause") || key.Contains("kronos")) return "ss";
+            if (key.Contains("saturn") || key.Contains("yabause") || key.Contains("kronos")) return "ss";
             if (key.Contains("pcsx") || key.Contains("beetle psx") || key.Contains("duckstation") || key.Contains("swanstation")) return "ps";
             if (key.Contains("ppsspp")) return "psp";
             if (key.Contains("vita")) return "psv";
@@ -337,8 +347,23 @@ namespace RetroTool
             if (e == null) return null;
             foreach (string baseName in e.CoreFiles)
             {
+                string p = Path.Combine(StorageLayout.CoreDir(id), baseName + ".dll");
+                if (File.Exists(p)) return p;
+            }
+            /* 旧布局回退：扁平 cores\，以及任意机种子目录（mgba 同时服务 GB/GBA，只放一份也能找到）。 */
+            foreach (string baseName in e.CoreFiles)
+            {
                 string p = Path.Combine(CoresDir, baseName + ".dll");
                 if (File.Exists(p)) return p;
+            }
+            foreach (string baseName in e.CoreFiles)
+            {
+                try
+                {
+                    string[] found = Directory.GetFiles(CoresDir, baseName + ".dll", SearchOption.AllDirectories);
+                    if (found.Length > 0) return found[0];
+                }
+                catch { }
             }
             return null;
         }
@@ -394,9 +419,10 @@ namespace RetroTool
             message = null;
             CoreEntry e = Get(id);
             if (e == null) { message = "暂不支持该核心（没有对应机种）。"; return false; }
-            Directory.CreateDirectory(CoresDir);
+            string coreDir = StorageLayout.CoreDir(id);
+            Directory.CreateDirectory(coreDir);
             string canonical = e.CoreFiles[0] + ".dll";
-            string dest = Path.Combine(CoresDir, canonical);
+            string dest = Path.Combine(coreDir, canonical);
             try
             {
                 if (File.Exists(dest) && !string.Equals(Path.GetFullPath(srcPath), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
@@ -407,7 +433,7 @@ namespace RetroTool
                 {
                     File.Copy(srcPath, dest, true);
                 }
-                message = "已添加核心：" + Path.GetFileName(srcPath) + " → " + canonical;
+                message = "已添加核心：" + Path.GetFileName(srcPath) + " → cores\\" + StorageLayout.CoreFolder(id) + "\\core\\" + canonical;
                 return true;
             }
             catch (Exception ex)
@@ -507,6 +533,32 @@ namespace RetroTool
             return true;
         }
 
+        /// <summary>BIOS 文件路径：新目录优先，找不到回退 system\（迁移前兼容）。</summary>
+        public static string BiosPath(string id, string fileName)
+        {
+            string p = Path.Combine(StorageLayout.BiosDir(id), fileName);
+            if (File.Exists(p)) return p;
+            string legacy = Path.Combine(StorageLayout.LegacySystemRoot, fileName);
+            return File.Exists(legacy) ? legacy : p;
+        }
+
+        /// <summary>确保新 BIOS 目录存在；把 system\ 里同名槽位文件复制进来（不删旧文件）。</summary>
+        public static string EnsureBiosDir(string id)
+        {
+            string dir = StorageLayout.BiosDir(id);
+            Directory.CreateDirectory(dir);
+            foreach (BiosSlot s in BiosSlots(id))
+            {
+                string dest = Path.Combine(dir, s.FileName);
+                string src = Path.Combine(StorageLayout.LegacySystemRoot, s.FileName);
+                try
+                {
+                    if (!File.Exists(dest) && File.Exists(src)) File.Copy(src, dest, false);
+                }
+                catch { }
+            }
+            return dir;
+        }
         public static bool InstallBios(string id, string srcPath, out BiosSlot slot, out string message)
         {
             slot = null;
@@ -520,8 +572,9 @@ namespace RetroTool
             }
             try
             {
-                Directory.CreateDirectory(SystemDir);
-                string dest = Path.Combine(SystemDir, s.FileName);
+                string biosDir = StorageLayout.BiosDir(id);
+                Directory.CreateDirectory(biosDir);
+                string dest = Path.Combine(biosDir, s.FileName);
                 if (File.Exists(dest))
                 {
                     File.Copy(dest, dest + ".bak_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"), true);

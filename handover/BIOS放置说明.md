@@ -1,4 +1,4 @@
-﻿# GB / GBC / SGB 开机画面（BIOS）放置说明
+# GB / GBC / SGB 开机画面（BIOS）放置说明
 
 > 适用：RetroTool 2026-11-26 及以后版本（`设置 → 开机画面（启动动画）`）。
 > NDS 的 BIOS/固件见第 3.5 节。
@@ -63,6 +63,21 @@ CRC 不在表里（包括网上的“通用 boot rom”、开源替代品）→ 
 - melonDS 会改写 `firmware.bin`（存触摸校准/昵称等），并在旁边留 `.bak`；这是核心行为；
 - NDS 的“开机画面”对应 `melonds_boot_directly`：设置页“跳过开机动画直接启动”勾选=直接进游戏，
   取消=进 DS 固件菜单。
+
+## 3.6 SS / 世嘉土星（Beetle Saturn）
+
+| 文件（放 `system\`） | 大小 | 用途 / 标准 md5 |
+|---|---|---|
+| `sega_101.bin` | 524,288 B | 日版 BIOS 1.01；md5 `85ec9ca47d8f6807718151cbcca8b964`（**日版游戏必需**） |
+| `mpr-17933.bin` | 524,288 B | 美/欧版 BIOS 1.01；md5 `3240872c70984b6cbfda1586cab68dbe`（美/欧版游戏） |
+
+- 两个文件都是 512 KB；日版《恶魔城月下夜想曲》用 `sega_101.bin` 即可；
+- 本机实际使用的是 SSF（`D:\模拟器\SS_SSF\Bios`）里的两个 dump：
+  `SEGA101[C]_V0.11.BIN`（md5 `B451E55134077A5734E1026E756C9E14`，已复制为 `sega_101.bin`）和
+  `V-Saturn 1.01 region free.bin`（md5 `A50889262B8DFCA5F6E200EECD554DF6`，已复制为 `mpr-17933.bin`）；
+  它们的 md5 与 libretro 文档不同（改版 dump），但 Beetle Saturn 实测能正常启动日版游戏；
+- 缺少时核心会报 `Cannot open BIOS file "sega_101.bin"` / 黑屏；前端会先弹“缺少 SS BIOS”；
+- 卡带类固件（`mpr-18811-mx.ic1` 拳皇 95、`mpr-19367-mx.ic1` 奥特曼）**不需要**，只有那两个游戏要用。
 
 ## 4. 校验 / 安装（推荐）
 

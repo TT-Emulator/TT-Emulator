@@ -32,7 +32,7 @@ namespace RetroTool
                 for (int i = 0; i < n; i++) c.Run();
                 sw.Stop();
                 double ms = sw.Elapsed.TotalMilliseconds / n;
-                Console.WriteLine("core=" + Path.GetFileName(args[0]) + " avfps=" + c.AvInfo.timing.fps.ToString("0.000") + " pixel=" + c.PixelFormatName + " ms/frame=" + ms.ToString("0.00") + " fps=" + (1000.0 / ms).ToString("0.0"));
+                Console.WriteLine("core=" + Path.GetFileName(args[0]) + " avfps=" + c.AvInfo.timing.fps.ToString("0.000") + " pixel=" + c.PixelFormatName + " sram=" + c.GetSaveRamSize() + " rtc=" + c.GetRtcSize() + " ms/frame=" + ms.ToString("0.00") + " fps=" + (1000.0 / ms).ToString("0.0"));
                 c.Dispose();
             }
             catch (Exception ex)

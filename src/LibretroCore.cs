@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -232,6 +232,20 @@ namespace RetroTool
         public IntPtr protocol_version;
     }
 
+    /// <summary>从 SET_CORE_OPTIONS(_V2) 捕获的核心选项定义（供专业设置/功能矩阵使用）。</summary>
+    internal sealed class CoreOptionDef
+    {
+        public string Key;
+        public string Desc;
+        public string Info;
+        public string Category;
+        public string DefaultValue;
+        public readonly List<KeyValuePair<string, string>> Values = new List<KeyValuePair<string, string>>();
+        public override string ToString()
+        {
+            return string.IsNullOrEmpty(Category) ? Key : Category + " / " + Key;
+        }
+    }
     internal sealed class LibretroCore : IDisposable
     {
         private const uint DEVICE_JOYPAD = 1;
@@ -342,6 +356,8 @@ namespace RetroTool
 
         private readonly List<IntPtr> _envStrings = new List<IntPtr>();
         private readonly Dictionary<string, string> _coreOptions = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly List<CoreOptionDef> _coreOptionDefs = new List<CoreOptionDef>();
+        public IReadOnlyList<CoreOptionDef> CoreOptions { get { return _coreOptionDefs; } }
         private readonly bool[] _buttons = new bool[16];
         private readonly bool[] _buttons2 = new bool[16];
         private readonly int[] _inputHits = new int[16];
@@ -629,6 +645,12 @@ namespace RetroTool
         {
             _corePath = Path.GetFullPath(corePath);
             string dir = Path.GetDirectoryName(_corePath);
+            /* 新布局：cores\<机种>\core\xxx.dll → 自动用同机种 bios\ 作为系统目录（探针/测试直接受益）。 */
+            if (string.Equals(Path.GetFileName(dir), "core", StringComparison.OrdinalIgnoreCase))
+            {
+                string bios = Path.Combine(Path.GetDirectoryName(dir), "bios");
+                if (Directory.Exists(bios)) _systemDir = bios;
+            }
             SetDllDirectory(dir);
             _handle = LoadLibrary(_corePath);
             if (_handle == IntPtr.Zero)
@@ -1115,6 +1137,16 @@ namespace RetroTool
         /// 关闭并用当前 AudioDeviceName / AudioVolume 重新打开音频。
         /// 调用方必须持有模拟锁（与 retro_run 互斥），避免送数据和关闭并发。
         /// </summary>
+        /// <summary>倒带/暂停时清空已排队音频，避免松开倒带后还听到旧声音。</summary>
+        public void FlushAudio()
+        {
+            try
+            {
+                FlushSamples();
+                if (_audio != null) _audio.Flush();
+            }
+            catch { }
+        }
         public bool ReopenAudio()
         {
             if (_audio != null)
@@ -1410,6 +1442,175 @@ namespace RetroTool
         /// 设置 libretro 核心选项；核心通过 RETRO_ENVIRONMENT_GET_VARIABLE 读取。
         /// 必须在 retro_load_game 之前设置才生效（核心一般在初始化时读取一次）。
         /// </summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroCoreOptionValue
+        {
+            public IntPtr Value;
+            public IntPtr Label;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroCoreOptionV2Def
+        {
+            public IntPtr Key;
+            public IntPtr Desc;
+            public IntPtr DescCategorized;
+            public IntPtr Info;
+            public IntPtr InfoCategorized;
+            public IntPtr CategoryKey;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
+            public RetroCoreOptionValue[] Values;
+            public IntPtr DefaultValue;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroCoreOptionV1Def
+        {
+            public IntPtr Key;
+            public IntPtr Desc;
+            public IntPtr Info;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
+            public RetroCoreOptionValue[] Values;
+            public IntPtr DefaultValue;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroCoreOptionV2Category
+        {
+            public IntPtr Key;
+            public IntPtr Desc;
+            public IntPtr Info;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroCoreOptionsV2
+        {
+            public IntPtr Definitions;
+            public IntPtr Categories;
+        }
+
+        private static string ReadUtf8(IntPtr p)
+        {
+            if (p == IntPtr.Zero) return "";
+            int n = 0;
+            while (true)
+            {
+                byte b;
+                try { b = Marshal.ReadByte(p, n); } catch { break; }
+                if (b == 0) break;
+                n++;
+                if (n > 8192) break;
+            }
+            if (n <= 0) return "";
+            byte[] buf = new byte[n];
+            Marshal.Copy(p, buf, 0, n);
+            return Encoding.UTF8.GetString(buf);
+        }
+
+        private static List<KeyValuePair<string, string>> ReadValues(RetroCoreOptionValue[] values)
+        {
+            var list = new List<KeyValuePair<string, string>>();
+            if (values == null) return list;
+            foreach (var v in values)
+            {
+                if (v.Value == IntPtr.Zero) break;
+                list.Add(new KeyValuePair<string, string>(ReadUtf8(v.Value), ReadUtf8(v.Label)));
+            }
+            return list;
+        }
+
+        private void AddCapturedOption(string key, string desc, string info, string category, string def,
+            List<KeyValuePair<string, string>> values)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            foreach (var existing in _coreOptionDefs)
+            {
+                if (string.Equals(existing.Key, key, StringComparison.Ordinal)) return;
+            }
+            var d = new CoreOptionDef
+            {
+                Key = key, Desc = desc, Info = info, Category = category, DefaultValue = def
+            };
+            if (values != null) d.Values.AddRange(values);
+            _coreOptionDefs.Add(d);
+        }
+
+        private void ParseCoreOptionsV1(IntPtr defs)
+        {
+            if (defs == IntPtr.Zero) return;
+            int size = Marshal.SizeOf(typeof(RetroCoreOptionV1Def));
+            for (int i = 0; i < 4096; i++)
+            {
+                IntPtr p = new IntPtr(defs.ToInt64() + (long)i * size);
+                var d = (RetroCoreOptionV1Def)Marshal.PtrToStructure(p, typeof(RetroCoreOptionV1Def));
+                if (d.Key == IntPtr.Zero) break;
+                AddCapturedOption(ReadUtf8(d.Key), ReadUtf8(d.Desc), ReadUtf8(d.Info), "", ReadUtf8(d.DefaultValue),
+                    ReadValues(d.Values));
+            }
+        }
+
+        private void ParseCoreOptionsV1Intl(IntPtr data)
+        {
+            if (data == IntPtr.Zero) return;
+            IntPtr us = Marshal.ReadIntPtr(data, 0);
+            if (us != IntPtr.Zero) ParseCoreOptionsV1(us);
+        }
+
+        private void ParseCoreOptionsV2(IntPtr data)
+        {
+            if (data == IntPtr.Zero) return;
+            var top = (RetroCoreOptionsV2)Marshal.PtrToStructure(data, typeof(RetroCoreOptionsV2));
+            var cats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (top.Categories != IntPtr.Zero)
+            {
+                int cs = Marshal.SizeOf(typeof(RetroCoreOptionV2Category));
+                for (int i = 0; i < 1024; i++)
+                {
+                    IntPtr p = new IntPtr(top.Categories.ToInt64() + (long)i * cs);
+                    var c = (RetroCoreOptionV2Category)Marshal.PtrToStructure(p, typeof(RetroCoreOptionV2Category));
+                    if (c.Key == IntPtr.Zero) break;
+                    cats[ReadUtf8(c.Key)] = ReadUtf8(c.Desc);
+                }
+            }
+            if (top.Definitions == IntPtr.Zero) return;
+            int size = Marshal.SizeOf(typeof(RetroCoreOptionV2Def));
+            for (int i = 0; i < 4096; i++)
+            {
+                IntPtr p = new IntPtr(top.Definitions.ToInt64() + (long)i * size);
+                var d = (RetroCoreOptionV2Def)Marshal.PtrToStructure(p, typeof(RetroCoreOptionV2Def));
+                if (d.Key == IntPtr.Zero) break;
+                string catKey = ReadUtf8(d.CategoryKey);
+                string cat;
+                if (!cats.TryGetValue(catKey, out cat)) cat = catKey;
+                AddCapturedOption(ReadUtf8(d.Key), ReadUtf8(d.Desc), ReadUtf8(d.Info), cat,
+                    ReadUtf8(d.DefaultValue), ReadValues(d.Values));
+            }
+        }
+
+        private void ParseCoreOptionsV2Intl(IntPtr data)
+        {
+            if (data == IntPtr.Zero) return;
+            IntPtr us = Marshal.ReadIntPtr(data, 0);
+            if (us != IntPtr.Zero) ParseCoreOptionsV2(us);
+        }
+        /// <summary>只加载核心并 Init，读取 SET_CORE_OPTIONS 定义（供专业设置弹窗）。</summary>
+        public static List<CoreOptionDef> ProbeCoreOptions(string corePath)
+        {
+            var list = new List<CoreOptionDef>();
+            if (string.IsNullOrEmpty(corePath) || !File.Exists(corePath)) return list;
+            try
+            {
+                using (LibretroCore c = new LibretroCore())
+                {
+                    c.UseAudio = false;
+                    c.Load(corePath);
+                    c.Init();
+                    list.AddRange(c.CoreOptions);
+                }
+            }
+            catch { }
+            return list;
+        }
         public void SetCoreOption(string key, string value)
         {
             if (string.IsNullOrEmpty(key)) return;
@@ -1607,11 +1808,14 @@ namespace RetroTool
                 case 51: // GET_INPUT_BITMASKS
                     return false;
                 case 52: // GET_CORE_OPTIONS_VERSION
-                    Marshal.WriteInt32(data, 0);
+                    /* 仅探针/专业设置捕获时声明 v2；正常运行仍用 v0，避免行为变化。 */
+                    Marshal.WriteInt32(data, 1);
                     return true;
                 case 53: // SET_CORE_OPTIONS
+                    ParseCoreOptionsV1(data);
                     return true;
                 case 54: // SET_CORE_OPTIONS_INTL
+                    ParseCoreOptionsV1Intl(data);
                     return true;
                 case 55: // SET_CORE_OPTIONS_DISPLAY
                     return true;
@@ -1622,8 +1826,10 @@ namespace RetroTool
                     if (data != IntPtr.Zero) Marshal.WriteInt32(data, 1);
                     return true;
                 case 67: // SET_CORE_OPTIONS_V2
+                    ParseCoreOptionsV2(data);
                     return true;
                 case 68: // SET_CORE_OPTIONS_V2_INTL
+                    ParseCoreOptionsV2Intl(data);
                     return true;
                 case 69: // SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK
                     return true;
@@ -1911,6 +2117,50 @@ namespace RetroTool
             }
 
             FrameReady = true;
+        }
+
+        /// <summary>
+        /// 把当前帧像素拷到调用方缓冲（只在这段拷贝期间持有 FrameLock）。
+        /// 绘制线程拿这份拷贝慢慢缩放/画，绝不能在画的时候一直占着 FrameLock：
+        /// 大窗口下 GDI+ 缩放一帧要 100ms 量级，会把核心 Run() 一起堵住（表现为掉到 25fps + 音频欠载）。
+        /// </summary>
+        public byte[] CopyFramePixels(ref byte[] buffer, out int width, out int height, out int stride)
+        {
+            width = 0;
+            height = 0;
+            stride = 0;
+            lock (FrameLock)
+            {
+                if (_frame == null) return null;
+                width = _frame.Width;
+                height = _frame.Height;
+                BitmapData bd = null;
+                try
+                {
+                    bd = _frame.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly,
+                        PixelFormat.Format32bppRgb);
+                    stride = bd.Stride;
+                    int need = stride * height;
+                    if (buffer == null || buffer.Length < need) buffer = new byte[need];
+                    for (int y = 0; y < height; y++)
+                    {
+                        Marshal.Copy(IntPtr.Add(bd.Scan0, y * bd.Stride), buffer, y * stride, stride);
+                    }
+                    return buffer;
+                }
+                catch (InvalidOperationException)
+                {
+                    width = height = stride = 0;
+                    return null;
+                }
+                finally
+                {
+                    if (bd != null)
+                    {
+                        try { _frame.UnlockBits(bd); } catch { }
+                    }
+                }
+            }
         }
 
         /// <summary>硬件渲染帧：核心画进我们的 FBO（data 就是 FBO id），这里读回来转成 Bitmap。</summary>

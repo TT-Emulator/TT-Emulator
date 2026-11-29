@@ -28,6 +28,9 @@ namespace RetroTool
             public string Mode;          // AUDIO / MODE1/2352 / MODE1/2048 / MODE2/2352
             public int Number;
 
+            /// <summary>音轨前面的 pregap（扇区数，通常 150 = 2 秒）；CUE 里写 PREGAP。</summary>
+            public int PregapFrames;
+
             public bool IsAudio { get { return Mode.StartsWith("AUDIO", StringComparison.OrdinalIgnoreCase); } }
             public int SectorSize { get { return Mode.EndsWith("/2048", StringComparison.OrdinalIgnoreCase) ? 2048 : 2352; } }
             public int DataOffset
@@ -129,45 +132,150 @@ namespace RetroTool
             return l;
         }
 
+        /// <summary>
+        /// MDX v2：64 字节头 + 数据区 +（可选）CD 音轨 + 加密尾部。
+        /// 头里只有 footer_offset / blockinfo_size，尾部 TOC 是加密的（libmirage 也只能猜成单轨），
+        /// 所以这里用「数据区长度 + PVD 的 volume_space_size」反推数据轨/音轨分界：
+        ///   · PVD 只算数据轨：dataUnit*D = 数据区，余下按 2352 就是音轨；
+        ///   · PVD 把音轨也算进卷大小（土星盘常见）：V = D + 音轨总扇区（含 150 pregap），
+        ///     解出 D = (2352*V - 数据区字节 - 2352*150) / 304。
+        /// 数据轨既可能是 2048/扇区（ISO 式），也可能是 2352/扇区（PS1 式 Mode1/2）。
+        /// </summary>
         private static Layout ParseMdx(string path)
         {
             long len = new FileInfo(path).Length;
             if (len < 64 + 2048) throw new InvalidDataException("MDX 文件太小。");
             byte[] head = new byte[64];
-            using (FileStream fs = File.OpenRead(path)) fs.Read(head, 0, 64);
-            string tag = Encoding.ASCII.GetString(head).TrimEnd('\0');
+            using (FileStream hf = File.OpenRead(path))
+            {
+                if (hf.Read(head, 0, 64) != 64) throw new InvalidDataException("MDX 头读取失败。");
+            }
+            string tag = Encoding.ASCII.GetString(head, 0, 16).TrimEnd('\0');
             if (tag.IndexOf("MEDIA DESCRIPTOR", StringComparison.OrdinalIgnoreCase) < 0)
                 throw new InvalidDataException("不是 Daemon Tools MDX（缺少 MEDIA DESCRIPTOR 头）。");
-            // 7-Zip 的 MDX 解析结果：Offset 64，物理 ISO 大小 = 文件大小 - 64 - 尾部元数据。
-            // 尾部通常是 0~20 KB 的 MDX 元数据；只取 2048 整数倍部分。
-            long payload = len - 64;
-            long isoLen = payload - (payload % 2048);
-            /* MDX 尾部可能有 0~20 KB 元数据；用 ISO9660 PVD 的 volume_space_size 精确截断，
-               否则尾部会被当成第 206042 个扇区写进 ISO。 */
+
+            long footerOffset = BitConverter.ToInt64(head, 0x30);
+            long blockInfoSize = BitConverter.ToInt64(head, 0x38);
+            if (footerOffset < 64 || footerOffset > len)
+                throw new InvalidDataException("MDX 头里的 footer 偏移不合理：0x" + footerOffset.ToString("X"));
+            long regionLen = footerOffset - 64;
+
+            /* 数据轨是 2048 还是 2352/扇区？看数据区开头有没有 CD 同步头 */
+            bool raw2352 = false;
+            int userOffset = 0;
+            using (FileStream fs = File.OpenRead(path))
+            {
+                fs.Seek(64, SeekOrigin.Begin);
+                byte[] sync = new byte[16];
+                if (fs.Read(sync, 0, 16) == 16 && sync[0] == 0 && sync[1] == 0xFF && sync[11] == 0)
+                {
+                    raw2352 = true;
+                    userOffset = (sync[15] == 2) ? 24 : 16;
+                }
+            }
+            long dataUnit = raw2352 ? 2352L : 2048L;
+
+            long volumeSectors = -1;
             try
             {
                 using (FileStream fs = File.OpenRead(path))
                 {
-                    fs.Seek(64 + 16 * 2048 + 80, SeekOrigin.Begin);
-                    byte[] sizeBuf = new byte[4];
-                    if (fs.Read(sizeBuf, 0, 4) == 4)
+                    long pvdOffset = 64 + 16 * dataUnit + userOffset;
+                    fs.Seek(pvdOffset, SeekOrigin.Begin);
+                    byte[] pvd = new byte[256];
+                    if (fs.Read(pvd, 0, 256) == 256 &&
+                        Encoding.ASCII.GetString(pvd, 1, 5) == "CD001")
                     {
-                        uint sectors = BitConverter.ToUInt32(sizeBuf, 0);
-                        long byPvd = (long)sectors * 2048L;
-                        if (byPvd > 0 && byPvd <= payload) isoLen = byPvd;
+                        volumeSectors = BitConverter.ToUInt32(pvd, 80);
                     }
                 }
             }
-            catch { }
-            if (isoLen <= 0) throw new InvalidDataException("MDX 中没有 2048 字节 ISO 数据。");
+            catch
+            {
+            }
+
+            long dataSectors = -1;
+            long audioSectors = -1;
+            if (volumeSectors > 0)
+            {
+                long remaining = regionLen - volumeSectors * dataUnit;
+                if (remaining >= 0 && remaining % 2352 == 0)
+                {
+                    dataSectors = volumeSectors;
+                    audioSectors = remaining / 2352;
+                }
+                else if (!raw2352)
+                {
+                    /* 卷大小含音轨：V = D + 音轨总扇区；音轨总扇区 = 内容 + 150 pregap */
+                    long num = 2352L * volumeSectors - regionLen - 2352L * 150;
+                    if (num > 0 && num % (2352L - 2048L) == 0)
+                    {
+                        long d = num / (2352L - 2048L);
+                        long rest = regionLen - d * 2048L;
+                        if (d > 0 && rest >= 0 && rest % 2352 == 0)
+                        {
+                            dataSectors = d;
+                            audioSectors = rest / 2352;
+                        }
+                    }
+                }
+            }
+            if (dataSectors < 0)
+            {
+                /* 没有 PVD / 推不出来：只能按单条轨道猜 */
+                if (regionLen % 2048 == 0)
+                {
+                    dataSectors = regionLen / 2048;
+                    audioSectors = 0;
+                }
+                else if (regionLen % 2352 == 0)
+                {
+                    raw2352 = true;
+                    dataUnit = 2352;
+                    dataSectors = regionLen / 2352;
+                    audioSectors = 0;
+                }
+                else
+                {
+                    throw new NotSupportedException(
+                        "无法从 MDX 推导轨道布局（尾部 TOC 是加密的，且没有可用的 ISO9660 PVD）。\r\n" +
+                        "请先用 Daemon Tools 挂载后另存为 CUE/BIN，再转换。");
+                }
+            }
+
+            if (audioSectors < 0) audioSectors = 0;
+            long dataLen = dataSectors * dataUnit;
+            long audioLen = audioSectors * 2352;
+            if (64 + dataLen + audioLen != footerOffset)
+            {
+                throw new InvalidDataException(
+                    "MDX 轨道长度与 footer 偏移对不上（数据 " + dataSectors + " 扇区 / 音频 " + audioSectors + " 扇区）。\r\n" +
+                    "这个 MDX 可能是多段/多音轨布局，尾部 TOC 加密无法解析；请用 Daemon Tools 转 CUE/BIN。");
+            }
+
             Layout l = new Layout
             {
                 SourcePath = path,
                 Format = "MDX",
-                TotalBytes = isoLen,
-                Warning = "MDX 按数据 ISO 处理；若原盘含 CD 音轨，ISO 会丢失音轨。"
+                TotalBytes = dataLen + audioLen
             };
-            l.Tracks.Add(new Track { FilePath = path, Offset = 64, Length = isoLen, Mode = "MODE1/2048", Number = 1 });
+            string dataMode = !raw2352 ? "MODE1/2048" : (userOffset == 24 ? "MODE2/2352" : "MODE1/2352");
+            l.Tracks.Add(new Track { FilePath = path, Offset = 64, Length = dataLen, Mode = dataMode, Number = 1 });
+            if (audioSectors > 0)
+            {
+                l.Tracks.Add(new Track
+                {
+                    FilePath = path,
+                    Offset = 64 + dataLen,
+                    Length = audioLen,
+                    Mode = "AUDIO",
+                    Number = 2,
+                    PregapFrames = 150
+                });
+            }
+            l.Warning = "MDX：数据轨 " + dataSectors + " 扇区（" + dataMode + "）" +
+                (audioSectors > 0 ? " + 音频轨 " + audioSectors + " 扇区（转 CUE/BIN 会保留）" : "，无 CD 音轨") +
+                "；尾部 TOC 加密，布局由 PVD 推导，footer " + (len - footerOffset) + " B。";
             return l;
         }
 
@@ -182,7 +290,7 @@ namespace RetroTool
             string[] lines = text.Replace("\r", "").Split('\n');
             foreach (string raw in lines)
             {
-                string line = raw.Trim();
+                string line = raw.Trim().TrimStart('\uFEFF');
                 if (line.Length == 0 || line.StartsWith("REM", StringComparison.OrdinalIgnoreCase)) continue;
                 if (line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
                 {
@@ -200,6 +308,11 @@ namespace RetroTool
                     current = new Track { FilePath = currentFile, Mode = p[2].ToUpperInvariant(), Number = number };
                     current.Offset = 0;
                     l.Tracks.Add(current);
+                    continue;
+                }
+                if (line.StartsWith("PREGAP ", StringComparison.OrdinalIgnoreCase) && current != null)
+                {
+                    current.PregapFrames = (int)FramesFromMsf(line.Substring(7).Trim());
                     continue;
                 }
                 if (line.StartsWith("INDEX ", StringComparison.OrdinalIgnoreCase) && current != null)
@@ -259,6 +372,15 @@ namespace RetroTool
             return sp < 0 ? value : value.Substring(0, sp);
         }
 
+        private static long FramesFromMsf(string mmssff)
+        {
+            string[] p = mmssff.Split(':');
+            if (p.Length != 3) throw new InvalidDataException("CUE 时间格式错误：" + mmssff);
+            int m = int.Parse(p[0], CultureInfo.InvariantCulture);
+            int s = int.Parse(p[1], CultureInfo.InvariantCulture);
+            int f = int.Parse(p[2], CultureInfo.InvariantCulture);
+            return (long)m * 60L * 75L + (long)s * 75L + f;
+        }
         private static long FramesToBytes(string mmssff, int sectorSize)
         {
             string[] p = mmssff.Split(':');
@@ -416,11 +538,23 @@ namespace RetroTool
                 }
                 cue.AppendLine("FILE \"" + binName + "\" BINARY");
                 cue.AppendLine("  TRACK " + (i + 1).ToString("00") + " " + t.Mode);
+                if (t.PregapFrames > 0)
+                {
+                    cue.AppendLine("    PREGAP " + FramesToMsf(t.PregapFrames));
+                }
                 cue.AppendLine("    INDEX 01 00:00:00");
             }
-            File.WriteAllText(cuePath, cue.ToString(), Encoding.UTF8);
+            File.WriteAllText(cuePath, cue.ToString(), new UTF8Encoding(false));
             if (l.Warning != null && progress != null) progress(100, l.Warning);
             return cuePath;
+        }
+
+        private static string FramesToMsf(int frames)
+        {
+            int m = frames / (60 * 75);
+            int s = (frames / 75) % 60;
+            int f = frames % 75;
+            return m.ToString("00") + ":" + s.ToString("00") + ":" + f.ToString("00");
         }
 
         private static string WriteChd(Layout l, string dest, Action<int, string> progress)

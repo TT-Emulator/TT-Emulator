@@ -1,10 +1,11 @@
-# RetroTool 交接文档（索引）
+﻿# RetroTool 交接文档（索引）
 
-> **项目状态：2026-11-29 当前版本（3DS/NDS 竖屏完成）**
-> 当前 `RetroTool.exe`：**536,576 B**，SHA-256 `8D59072A6DD9E00B689FD4A204DD9B75E6E6CCFE241D93CEC75F748AD4FC9823`；
-> 构建时间 2026-11-29 00:16:41；Git 最近功能/清理提交 `f3605f2`（本交接文档的修订提交以 `git log -1` 为准），工作区干净。
+> **项目状态：2026-11-29 当前版本（SS 世嘉土星接入）**
+> 当前 `RetroTool.exe`：**649,216 B**，SHA-256 `4CAE733FD0BE5BFF606C444B4E01429BE289DCBD21C628E1AE7DCE0969033D83`；
+> 构建时间 2026-11-29 13:29:43；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
-> **本会话新增/修复摘要（详细见第二十三～三十七轮）**：
+> **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
+> - **存储布局重构（第四十四轮）**：`cores\<机种全称>\core|bios`、`saves\<机种全称>\…`；PS/SS/PCE-CD 单卡文件，PSP/3DS 整机目录；多份存档用户选择并写回选中文件；旧数据已迁移（备份在 `notes\backups\storage-*`）。详见 [4-存储布局.md](handover/4-存储布局.md)。
 > - **NDS 竖屏双方向**（CW/CCW），分离式/贴合/自由双窗口三种呈现都保留，切换即时生效；
 > - NDS 双窗口默认上下排列（主上/下下，4px），竖屏左右排列按**游戏画面顶边**对齐、不加 TopInset 黑边；
 > - NDS 横竖屏**不记忆**（默认横屏），呈现方式只在设置里手动改时记忆；关闭下屏不覆盖呈现偏好；
@@ -14,10 +15,41 @@
 >   支持单窗口/双窗口、CW/CCW；横竖屏不记忆，双窗口偏好 `threeddual` 独立记忆；
 > - 系统设置冷启动从 4.4s 降到约 0.3s（核心信息缓存）；
 > - 根目录隐藏 GUID 临时 exe 已按版本归档；验收根目录必须 `Get-ChildItem -Force`。
+> - **SS（世嘉土星）接入**（2026-11-29 第三十八轮）：Beetle Saturn 核心 + `system\sega_101.bin`/`mpr-17933.bin`；
+>   `.cue/.iso/.ccd/.m3u`（`.chd` 先转 CUE），`.mdx` 打开时先问是否转换；真实主窗口跑《恶魔城月下夜想曲》日版
+>   **59.8fps / 0 长帧**、到标题与存档选择；1P/2P、即时存档、倒带快照、32KB 后备内存、设置页都验过；
+>   一键 `tools\SsAcceptance.ps1` PASS。详见 [3.8-SS.md](handover/3.8-SS.md)。
+> - **PS1 2048 数据镜像修复**（第四十二轮）：`.iso` / MODE1/2048 cue 被 PS1 防拷校验拒绝（BIOS 进 CD PLAYER）；
+>   载入时自动展开成 2352 Mode2 缓存 `saves\Cache\PS1\…`，Beetle PSX 不认合成 2352 时本次自动用 PCSX-ReARMed；
+>   Beetle PSX 按 SYSTEM.CNF 产品号选区域 BIOS；PCSX 记忆卡选项值修正为 `libretro`。
+>   Silent Hill 与 SOTN 都已实测进入游戏，见 [3.7-PS §8](handover/3.7-PS.md)。
+> - **Silent Hill 片头无音乐**（第四十三轮）：`TestRoms` 的 Silent Hill ISO 是 2048 提取（丢 Mode2 Form2 的 STR/XA 数据），
+>   音乐无法从该镜像恢复；要音乐需原始 2352 镜像重新转换。见 [3.7-PS §8.1](handover/3.7-PS.md)。
+> - **镜像转换支持 MDX 全轨**（第四十一轮）：MDX→CUE/BIN 拆成“数据轨 2048/扇区 + CD 音轨 2352/扇区 + PREGAP”，
+>   实测土星月下数据 419,457,024 B + 警告轨 2,516,640 B，转出的 cue 能启动到标题；ISO 仍只留数据轨。
+>   PS1/PCE 的“缺音轨”也一并复核：没 CDDA ≠ 没 BGM（PS1 Silent Hill 官方只有 1 条数据轨、SOTN 只有警告轨；
+>   PCE 血之轮回 19 条 AUDIO 轨都在），详见 [2-扩展功能 §6](handover/2-扩展功能.md)、[3.7-PS](handover/3.7-PS.md)、[3.6-PCE §4.1](handover/3.6-PCE.md)。
+> - **大窗口渲染卡顿修复**（2026-11-29 第三十九轮）：根因是 `OnPaint` 一直占着 `FrameLock` 做 GDI+ 双线性缩放，
+>   2287×1769 实测 **108ms/帧**，把核心 `Run()` 一起堵死 → 核心 25fps、音频欠载 5.2 万/秒；
+>   改为锁内 memcpy 快照 + `StretchDIBits`（>160 万像素用 COLORONCOLOR，小窗口 HALFTONE）：
+>   同一窗口 **fps 59.8 / paint 59.8 / maxFrame≈3ms / 音频欠载 0**。新增 `RETROTOOL_PERF_LOG=1` → `notes\perf.log`。
 >
-> 新会话先读本文件顶部摘要 → 第二十三～三十七轮 → `handover\0-项目总目标.md` → 对应层；
-> 构建用根目录 `build.ps1`，回归清单见 `1-前端与框架.md` 第 8 节。
+> **本次同步摘要（第七十三轮）**：
+> - 启动默认模式改为 `RetroPlatform.None`，无 ROM 时标题为 `RetroTool（默认模式）`，不加载 GBA 核心。
+> - 专业核心选项窗口重做：搜索、分类分组、中文括号说明、备选项中文值、下拉宽度自适应、DPI 自适应。
+> - 设置页全页自适应：按实际窗口/工作区/Dpi 调整导航、标签页、按钮；窄窗口滚动兜底；100%/300% 审计无控件重叠。
+> - “简易预设”从倒带组移到“专业核心选项…”按钮下方。
+> - 倒带：点按 1 步、按住 5→120 帧/秒加速、松开进入暂停；暂停内倒带键/逐帧键前后步进，任意键注入后恢复，ESC 取消回起点；倒带静音并清空音频队列；重机种按快照间隔（NDS 30、PS/SS/3DS/PSP 60）为最小步长。
+> - 诊断/审计工具统一补 `[STAThread]`，不再弹拖放 STA 错误。
+> - 回归：`RewindBehaviorTest`（点按/暂停步进/按键注入/ESC）、`SsAcceptance.ps1`、`SettingsShot`（100%/300%）、`KeySettingsTest` 均通过。
+>> 新会话先读本文件顶部摘要 → 第二十三～七十三轮 → `handover\0-项目总目标.md` → 对应层；
+> 构建用根目录 `build.ps1`（本机 execution policy 禁止脚本时用 `powershell -ExecutionPolicy Bypass -File`），
+> 回归清单见 `1-前端与框架.md` 第 8 节。
 
+- **2026-11-29 第七十三轮：交接档整理并同步 GitHub**
+  - 把本轮默认模式、专业选项、设置自适应、简易预设、倒带暂停/步进/静音、诊断工具 STA 修复写入本交接档。
+  - 将当前 `src/`、`handover/`、`tools/` 源码、根目录文档同步到 `C:\Users\wxj85\Desktop\TT-Emulator-Repo` 后提交推送。
+  - 具体提交号以 `git log -1` 为准；exe 构建号见文档顶部。
 ## 开发环境：Git 代理（2026-11-28 配置）
 
 - 配置位置：`C:\Users\wxj85\.gitconfig`（Git **global**，不是本仓库配置）
@@ -375,6 +407,461 @@ git config --global --unset https.proxy
   - 现在根目录 exe 严格只有一个 `RetroTool.exe`（536,576 B @2026-11-29 00:16:41）；
   - **以后根目录清理/验收必须用 `Get-ChildItem -Force`，并检查 `Attributes` 含 Hidden 的文件；**
     历史版本 README 已补这条规则。
+
+- **2026-11-29 第三十八轮：SS（世嘉土星）第一版**
+  - 核心：libretro buildbot 的 `mednafen_saturn_libretro.dll`（Beetle Saturn v1.32.1，
+    **8,072,333 B**，SHA-256 `8FFD5D7D…7873`）；纯软件渲染、`needs_fullpath=true`；
+  - BIOS：用户提供 `D:\模拟器\SS_SSF\Bios`，复制为 `system\sega_101.bin`（`SEGA101[C]_V0.11.BIN`）和
+    `system\mpr-17933.bin`（`V-Saturn 1.01 region free.bin`），各 524,288 B；md5 与 libretro 标准值不同但能启动日版；
+  - 镜像：`E:\baidudownload\恶魔城月下夜想曲日版.mdx`（421,974,384 B）实测布局 =
+    64 B 头 + 数据轨 204,813×2048 + 警告音轨 1,070×2352 + 656 B 尾（逐字节吻合）；
+    按 2048/扇区展开成 `TestRoms\SS\Castlevania-SOTN-SS.iso`（**206,033 扇区 / 421,955,584 B**）+ `.cue`（MODE1/2048）；
+    `.m3u`（单盘）也验过；
+  - **音频纠错（2026-11-29 用户实测完整序章后）**：游戏 BGM/音效全在数据轨 `SD\*.PCM`
+    （**62 个 / 310,489,484 B = 296.1 MB**，`DVI.` ADPCM），不依赖 CD 音轨；盘上唯一 CD 音轨是
+    “勿放 CD 机”的警告（Alucard 日配，1,220 扇区 / 16.27 s，含 150 扇区 pregap），本 MDX 完整保留，
+    已导出 `_scratch\ss-warning-track.wav`（14.27 s）。之前“没有 BGM”的说法作废；
+  - 前端：`Platform.cs` 加 SS 与 `SEGA SEGASATURN` 识别（cue/ccd/img/iso/mdx/m3u）；`PlatformRegistry` SS 页；
+    `CoreRegistry` SS 核心 + 两个 BIOS 槽；`MainForm` 核心解析/存档目录/BIOS 检查/system 目录/核心选项/
+    4:3 画面/Bilinear/倒带 1 秒快照/MDX 转换流程（启动参数与“打开 ROM”两条路径）；
+    `SystemSettingsForm` 的 SS 页（BIOS 状态+安装、区域、卡带）；`KeyBindingConfig` SS 14 键与 RetroPad 映射；
+  - 按键：A/B/C/X/Y/Z → RetroPad 0/8/11/1/9/10，L/R=12/13，Start=3，Mode(Select)=2；1P/2P 都验；
+  - 验收：`PspSoakTest` 50 秒 **avg_fps=59.8 / 0 长帧 / audio clicks=0**；
+    截图 `_scratch\ss-soak1\t050.png`（标题）、`_scratch\ss-input3\t057.png`（GAME START）、
+    `t066.png`（SELECT YOUR DESTINY 存档选择）；`TwoPlayerTest ss` 18 项 PASS；
+    `SsStateTest` 存档/读档/倒带快照/32KB 后备内存 PASS；`SsSettingsTest` PASS；
+    `KeySettingsTest` 31/31、`SettingsTabsTest` 74/74；
+    一键 `tools\SsAcceptance.ps1` → **SS ACCEPTANCE: PASS**（18 项，`_scratch\ss-acceptance-last.txt`）；
+  - 已知问题：开机到标题约 **45 秒**（转 2352、换 V-Saturn BIOS 后逐秒一致 → 与音轨无关，
+    怀疑核心 CD 读速或游戏自身加载，未定论）；游戏内存档已由用户手动验证（**存档还在**）；
+  - 工具：`tools\SsProbe.cs`（核心级逐秒 fps/截图/按键）、`SsStateTest.cs`、`SsSettingsTest.cs`、
+    `Ss2352.cs`（2048→2352 实验转换）、`SsAcceptance.ps1`。
+
+- **2026-11-29 第三十九轮：大窗口“画面和音乐都非常卡顿”根因修复**
+  - 现象（用户手动打开 SS 月下）：真实窗口 2287×1769、`scale=Fit`，画面明显卡、音乐断续；
+  - 先加通用逐秒日志（`RETROTOOL_PERF_LOG=1` → `notes\perf.log`），实测：
+    `fps=25 / paint=12.5 / maxFrame=66ms / longPaints=13/s / audio underrun+52,000/s`；
+  - 定位：`OnPaint` 在 `lock (_core.FrameLock)` 里用 **GDI+ Bilinear** 缩放整帧，2287×1769 实测
+    **108ms/帧**（`tools\bin\ScaleBench.exe` 数据：GDI+ Bilinear 108ms、GDI+ Nearest 4ms、
+    StretchDIBits COLORONCOLOR 1.6ms、HALFTONE 8.4ms）；慢画期间核心 `Run()` 拿不到 FrameLock，
+    被拖到 25fps，音频缓冲随之饿死；
+  - 处理：
+    ① `LibretroCore.CopyFramePixels()`：只在锁内把 330×240×4 拷到调用方缓冲（≈0.3ms），绘制在锁外；
+    ② `MainForm.BlitFramePixels()`：`StretchDIBits` 直接缩放（不再经 GDI+），
+       >160 万像素用 COLORONCOLOR（最近邻，几毫秒）、小窗口 PS/SS 仍用 HALFTONE（平滑）；
+    ③ NDS/3DS 分屏路径照旧走 GDI+，但改成在锁外的帧拷贝（`SnapshotFrame`）上画，不再堵核心；
+    ④ 新增 `RETROTOOL_PERF_LOG=1` 逐秒日志（fps/paint/maxFrame/longPaints/欠载/快照数/内存/窗口），
+       以后“卡不卡”直接看数字；
+  - 实测（同一 2287×1769 窗口、SS 月下、连跑 89 秒）：
+    `fps=59.8 / paint=59.8 / maxFrame 2.8~4.2ms / maxPaintGap≈18ms / longPaints=0 /
+    audio underrun 0 clicks 0`（仅第 1 秒启动阶段 underrun+1222）；内存 ~289MB（60 个倒带快照）；
+    日志存档 `notes\reports\ss-perf-20261129.log`；截图 `screenshots\ss-bigwindow.png`；
+  - 回归：GBA（2572×1769）/3DS（1280×1769）/PS1（2287×1769）各跑 9 秒均 59.7~59.9fps、0 长帧、
+    音频 0 欠载；NDS 画面正常（`_scratch\nds-regress\t010.png`）；`SsAcceptance.ps1` 仍 PASS；
+  - 边界：大窗口下 PS/SS 由双线性改为最近邻（像素更锐利、边缘更硬），≤160 万像素窗口仍平滑；
+    这是用“跟得上 60fps”换“4K 下的柔和边缘”，见 [3.8-SS.md §2.2](handover/3.8-SS.md)。
+
+- **2026-11-29 第四十轮：SS 音频结论纠正（用户实机验证）**
+  - 用户反馈：完整序章玩到第一个存档点，**BGM/音乐没有任何缺失**；游戏内存档成功（重开档还在）；
+  - 复核盘面（redump T-9527G TOC）：**数据轨 204,813 扇区 + 警告音轨 1,220 扇区**
+    （pregap 150，实际内容 1,070×2352 = 2,516,640 B ≈ 14.27 s），合计 206,033 扇区；
+  - 游戏声音来源：数据轨 `SD\` 下 **62 个 `*.PCM`，310,489,484 B = 296.1 MB**（`SD01.PCM` 头 `DVI.`，ADPCM），
+    **不读 CD 音轨** → 之前“没有 CD 音轨 = 没有 BGM”的判断作废；
+  - MDX 实测布局：64 B 头 + 204,813×2048 数据 + 1,070×2352 音频 + 656 B 尾 = **421,974,384 B**
+    （与文件大小完全一致）；警告轨是从 `419,457,088` 起的 14.27 s 16-bit stereo PCM，
+    已导出 `_scratch\ss-warning-track.wav` 供试听；
+  - 转换流程不变（`64 B 头 + 2048/扇区` 展开成 206,033×2048 的 ISO，末尾 2.5 MB 是音轨区被当数据扇区，
+    游戏不读）；要“放进 CD 机播放警告轨”需要 CUE+BIN 保留音轨（未做，暂无需求）；
+  - 键位：用户把 SS 键位改成 `a=H / b=J / c=K / x=Y / y=U / z=I / l=B / r=N / start=G / mode=F`
+    （`config\keys-ss.txt` 06:37）；`TwoPlayerTest` 原来硬编码默认键 → 误报 FAIL，已改为按实际配置取键，
+    `SsAcceptance.ps1` 重新 **PASS**；
+  - “开机 45 秒”归因更新：转 2352 / 换 BIOS 都一样，且与音轨无关，仍怀疑核心 CD 读速或游戏加载，未定论。
+
+- **2026-11-29 第四十一轮：镜像转换修成“MDX 全轨”版 + PS1/PCE 音轨复核**
+  - **转换器（`DiscImageConverter`）**：
+    - MDX v2 解析改为读 64 B 头的 `footer_offset`（0x30，数据区 = footer−64）与 `blockinfo_size`
+      （0x38，footer 大小 = 值+448）；尾部 TOC 加密无法直接读，改用 PVD 反推数据/音轨分界：
+      `D = (2352*V − 数据区字节 − 2352*150) / 304`（V 含音轨的土星盘）或 `V` 就是数据轨；
+    - 数据轨支持 2048/扇区（ISO 式）与 2352/扇区（PS1 Mode1/2，按同步头判断）；
+    - CUE/BIN 输出保留音轨：数据轨一个 bin、音频轨一个 bin（2352/扇区），CUE 写
+      `TRACK 02 AUDIO` + `PREGAP 00:02:00`；ISO 输出只留数据轨并提示；
+    - 修掉 cue 读写两个坑：写出的 cue 带 BOM 导致再解析时第一条 `FILE` 丢失；解析 `PREGAP` 行；
+  - **实测**：Saturn 月下 MDX（421,974,384 B）→ `SOTN (Track 1).bin` **419,457,024 B（204,813 扇区）**
+    + `SOTN (Track 2).bin` **2,516,640 B（1,070 扇区 / 14.27 s）**，与 redump TOC 一致；
+    转出的 cue 用 `CoreTest` 加载、`SsProbe` 55 秒跑到标题（t050 与原来一致）；
+    cue→cue 再转换后 PREGAP 与两轨大小保持不变；
+  - **PS1 复核**：Silent Hill 官方盘（SLPM-86192）**只有 1 条数据轨**（psxdatacenter 的 Number Of Tracks=1），
+    音乐/语音在 `SILENT.`/`HILL.` 数据文件里；SOTN PS1 cue 只有 1 条预警音轨（18,594 扇区 ≈ 4:08,
+    即 Alucard 警告），BGM 走 XA → 之前“没 CDDA 就没 BGM”的结论同样作废，已在 3.7 改正；
+  - **PCE CD 复核**：血之轮回 cue 共 22 轨（track 1 AUDIO 52 s、track 2 数据、tracks 3–21 AUDIO、
+    track 22 数据）；标 AUDIO 的轨无同步头、标 MODE1 的两轨有同步头+mode1，cue 类型与镜像一致；
+    抽测 tracks 3/4/10/20 的 PCM RMS ≈ 1662/1689/556/536（非静音）→ **CD-DA BGM 轨完整**；
+    两条数据轨布局不常见，若以后选曲/音轨错位先怀疑 cue；
+  - **“转 2352”说明**：`tools\Ss2352.exe` 只是诊断实验——把 2048 的 ISO **人工展开**成
+    2352/扇区（12 B 同步 + MSF 头 + 2048 数据 + 288 B 零 ECC），生成 484,589,616 B 的 Mode1/2352 镜像，
+    用来验证“45 秒开机是不是 2048/2352 格式导致”；结果逐秒画面和 45 秒完全一样 → 不是格式问题。
+    它不是可用的盘（ECC 全 0、音轨区还当数据），也没进程序；没有报错是因为 mednafen 不校验 ECC，
+    游戏读到的用户数据与 2048 镜像一致。
+  - exe：`550,912 B`（第四十二轮后为 `555,008 B` / `E575DCA8…F1A9`）。
+
+- **2026-11-29 第四十二轮：PS1 2048 数据镜像 BIOS 进 CD PLAYER 修复**
+  - 现象：用户手动载入 `TestRoms\PS\SilentHill-JP.cue`，BIOS 直接进 **CD PLAYER**；
+  - 核心日志（`RETROTOOL_CORE_LOG=1`）：PCSX `CheckCdrom: missing lic sector?` → `unsupported/invalid CD image`；
+    镜像本身没问题（SYSTEM.CNF `BOOT = cdrom:\SLPM_861.92;1`、PS-X EXE、license sector 4 都在）；
+  - 根因：PS1 防拷校验按 **2352/扇区 Mode2** 读盘；MDX 转出的 `.iso` 是 **2048/扇区**（cue=MODE1/2048），
+    PCSX / Beetle PSX 都不接受这种 cue，BIOS 就把盘当音频 CD；
+  - 修复：
+    1. 新增 `src\Ps1IsoAdapter.cs`：载入 PS1 的 2048 数据镜像时自动展开成合成 Mode2/2352
+       （sync+MSF+subheader+2048+零 EDC/ECC），缓存到 `saves\Cache\PS1\<游戏>\disc.bin` + `disc.cue`，
+       `source.txt` 记录源路径/大小/时间戳，命中直接复用；多轨 cue 不动（避免丢音轨）；
+    2. Beetle PSX 不认合成 2352（仍 CD PLAYER）：检测到这种镜像且当前核心是 `mednafen_psx` 时，
+       本次载入自动改用 `pcsx_rearmed_libretro.dll`，标题栏提示；设置里的核心选择保留；
+    3. Beetle PSX 区域：从数据轨前 8 MB 找 SYSTEM.CNF 产品号（SLPM/SLUS/SLES），
+       在 `Init` 前设 `beetle_psx_region=ntsc-j/ntsc-u/pal`（否则日版盘配美版 BIOS 也进 CD PLAYER）；
+    4. PCSX 记忆卡选项值修正：`pcsx_rearmed_memcard1` 必须写 `libretro`（旧值
+       `Shared Between All Games` 在新核心是无效值 → `non memcard1 config?` + `memcard 1 is disabled`）；
+  - 实测：Silent Hill（PCSX，缓存 616,503,888 B / 262,119 扇区）：`CD-ROM Label: SLPM86192`、
+    `memcard 1 is libretro-managed`、BIOS `scph5500`，进到开场 60fps（截图 `_scratch\sh-issue\shot8.png`）；
+    SOTN（真实 Mode2/2352，Beetle PSX）：`scph5500` + 汉化版启动画面正常（`_scratch\sh-issue\sotn.png`）；
+  - 边界：合成 2352 的 EDC/ECC 全 0，PCSX 不校验、Beetle PSX 会拒绝；要 Beetle 也直接吃 2048 ISO，
+    需要算真实 EDC/ECC（未做）；缓存可删，下次重新展开。
+
+- **2026-11-29 第四十三轮：Silent Hill 片头动画没有音乐（2048 提取丢 Form2）**
+  - 现象：用户听 Silent Hill 开场动画，应有音乐但完全没听到；
+  - 查证：redump SLPM-86192（Rev 1）整盘只有 **1 条 Data/Mode 2 轨**，
+    bin = **616,506,240 B = 262,120 × 2352**；而 `TestRoms\PS\SilentHill-JP.iso` =
+    **536,819,712 B = 262,119 × 2048**，正好是“每 2352 扇区只取 2048”的比例（2048/2352 = 0.8707）；
+  - 根因：PS1 的 **Mode 2 Form 2** 扇区（STR 动画 / XA 音频）每扇区有 2328 B 数据，
+    按 2048 提取会丢尾部 276 B/扇区 → STR/XA 音频被截断，画面还能放、音乐没了；
+    这是当年把 `F:\NewImage.mdx` 转成 2048 ISO 时的损失（7-Zip/旧解析路径），
+    **不是**这轮 2352 适配器造成的；适配器只重包现有字节，**无法恢复已丢的 Form2 数据**；
+  - 结论：要恢复音乐，必须拿 **原始 2352 镜像**（CUE+BIN，或含 2352 数据轨的 MDX）重新转换；
+    新版 `DiscImageConverter` 已识别 2352 数据轨并原样保留（raw2352 分支），拿到原文件即可；
+    若原 MDX 本身就是 2048 重打包，则音轨已永久丢失；
+  - 旁证：Saturn 月下 MDX 的数据轨本来就是 2048/扇区（Saturn 盘），所以 Saturn 不受影响；
+    PCE 血之轮回的 cue 带 19 条 AUDIO 轨，也不受影响；
+  - `TestRoms\manifest.tsv` 的 Silent Hill 备注已改成“2048 提取（丢 Form2/STR-XA）：片头无音乐，需 2352 原盘”。
+  - **用户提供 `F:\NewImage.mdx` 后复核**：536,820,400 B = 64 B 头 + 262,119×2048 + 624 B 尾；
+    数据区 SHA-256 `DAFE1497…DDE3A75` 与现有 ISO **逐字节相同** → 这份“原始抓取”本身就是 2048 镜像，
+    音频在制作 MDX 时已丢，重新转换也救不回；需要 2352 原始 bin/cue
+    （redump：616,506,240 B / SHA-1 `37A9938D…5A1AC`）。
+
+- **2026-11-29 第四十四轮：核心/BIOS/存档按机种全称重构 + 迁移**
+  - 决定（用户拍板）：记忆卡机种按真机只留**一个卡文件**；核心/BIOS 按机种分；文件夹名统一“厂商+全称”；
+    旧文件直接移动（先备份）；同目录多份有效存档由用户选，游戏内存档写回选中那份；即时存档仍放 ROM 同目录。
+  - 新布局：
+    - `cores\<全称>\core\*.dll`、`cores\<全称>\bios\…`；全称：NINTENDO_GAME_BOY / NINTENDO_GAME_BOY_COLOR /
+      NINTENDO_GAME_BOY_ADVANCE / NINTENDO_DS / NINTENDO_3DS / NINTENDO_ENTERTAINMENT_SYSTEM /
+      SUPER_NINTENDO_ENTERTAINMENT_SYSTEM / SEGA_MEGA_DRIVE / SEGA_SATURN / NEC_PC_ENGINE / NEC_PC_ENGINE_CD /
+      SONY_PLAYSTATION / SONY_PLAYSTATION_PORTABLE；
+    - 卡类：`saves\SONY_PLAYSTATION\memorycard1.mcd`（128 KB）、`saves\SEGA_SATURN\memorycard1.sav`（32 KB）、
+      `saves\NEC_PC_ENGINE_CD\memorycard1.sav`（2 KB）；PSP 整张 `memorystick1`；3DS 整个 `user\Azahar`；
+    - 电池/芯片类：`saves\<全称>\<ROM 名>\save1.sav`（RTC `save1.rtc`）；NDS 由核心写 `<ROM>.sav`。
+  - 代码：新增 `StorageLayout.cs`、`SaveFiles.cs`、`SavePickerForm.cs`；`CoreRegistry` 递归扫描/安装新路径；
+    `MainForm` 的 SaveDirFor/SetupSram/PrepareSaveSelection/BIOS 系统目录全部改新布局；旧扁平 cores、`system\`、
+    `saves\Native\...` 保留只读回退。
+  - 存档选择：尺寸校验 + 全 0/FF 记为空存档；多份**有数据**的存档弹窗选择，选中路径就是 `_sramPath`，
+    保存写回该文件；尺寸不对弹“存档 N 无效”，另建 `saveN.sav` 不覆盖。实测 GBA 两份非空存档 → 选择框；
+    选第二份后关闭，只有 `save2.sav` 的 mtime 变化，`save1.sav` 不变。
+  - 3DS：Azahar 用 `citra_use_libretro_save_path=LibRetro Default` + `citra_use_virtual_sd=enabled`，
+    保存目录 `saves\NINTENDO_3DS\user`；核心生成 `Azahar\{nand,sdmc,sysdata}`。卡带 ROM 存档实测在
+    `sdmc\…\title\00040000\0008b400\data\…`（Title ID 目录），extdata/系统数据在 `nand`；导出/导入按 Title ID 即可，
+    不需要区分卡带/数字版。迁移时旧的 per-game `Azahar` 目录按 Title ID 合并到 user，冲突保留较新。
+  - 迁移：`tools\MigrateStorage.ps1` 已执行；备份在 `notes\backups\storage-20261129_082923\`（含 Native/MemoryCards/system）
+    和 `notes\backups\3ds-pergame-*`。PS/SS 卡文件、PSP memorystick、3DS user 均已生成；旧 `saves\Native` 暂留作对照。
+  - 实测：GBA/NDS/PS/SS/PCE-CD/3DS 载入正常；PS/Saturn 卡在正常关窗时 mtime 更新；3DS 标题正常、user 目录生成。
+  - 待办：记忆卡管理器（读卡/识别机种/按游戏导出导入/容量与重复校验，用户已列要求）；工具里少数硬编码
+    `cores\xxx.dll` / `system\` 的测试脚本还没逐个改；旧 `saves\Native` 可在确认后删除。
+  - exe：`565,248 B`，SHA-256 `464CD65F89F34388ECC62B046E873E6E0F4275B199CE77AC813BAE05068CF5FF`（2026-11-29 08:38:55）。
+- **2026-11-29 第四十五轮：PS1 双端口记忆卡选择**
+  - PS 设置页改成 **1 号口 / 2 号口** 两张卡（各自可浏览 128 KB `.mcd/.mcr/.sav`），
+    设置键 `psmemcard` / `pscard2` 持久化；默认 `saves\SONY_PLAYSTATION\memorycard1.mcd`、`memorycard2.mcd`。
+  - 核心接线：
+    - PCSX-ReARMed：`memcard1=shared`、`memcard2=shared`，载入前把选中的两张卡复制成
+      `pcsx-card1.mcd` / `pcsx-card2.mcd`，关窗时再复制回选中的卡文件（实测两个文件都生成/回写）；
+    - SwanStation：`Card1Type=Shared`、`Card2Type=Shared`，文件 `duckstation_shared_card_1/2.mcd`；
+    - Beetle PSX：仍是 libretro 单卡 SaveRAM，**只有 1 号口生效**（口2 留待核心支持）。
+  - `config\settings.txt` 已写入 `psmemcard` / `pscard2`；PS 页布局改成两口 + 新建/清空/状态。
+  - 未完成：记忆卡管理器（读卡/识别机种/按游戏导出导入/容量与重复校验）还没做；
+    工具里少量硬编码旧 `cores\xxx.dll` 的测试也还没逐个改。
+  - exe：`567,296 B`，SHA-256 `D8FD596CB78D6C0F25D71BE78E6EBC5B0A4CFFDBFAF3CECF195C4ADD2AC54D95`（2026-11-29 08:45:37）。
+- **2026-11-29 第四十六轮：工具/验收脚本路径修正 + 双端口边界**
+  - 工具与验收脚本统一到新布局：`SsAcceptance.ps1`（核心/BIOS）、`PspAcceptance.ps1`、`NdsAcceptance.ps1`、
+    `MenuLayoutTest.cs`、`PadMapTest.cs`、`PadMaskTest.cs`、`PsControllerTest.cs`、`NdsLinkProbe.cs`、
+    `run-mb-matrix.ps1`、`check-bios.ps1`、`InstallClassicCores.ps1`（改成按机种目录安装）、`tools/README.md`；
+    `LibretroCore.Load` 现在会从 `cores\<机种>\core\*.dll` 自动推导同机种 `bios\`，直接跑探针/测试也不用再手设系统目录。
+  - `SsAcceptance.ps1` 重新跑：**PASS 18/18**（核心/BIOS/帧率/按键/设置/即时存档）；
+    `SsSettingsTest`、`SettingsTabsTest`、`MenuLayoutTest`、`PsControllerTest` 均恢复通过。
+  - 双端口边界：只有**原生双记忆卡口**的 PS1（以及未来 PS2）在设置页提供 1/2 号口；
+    Saturn / PCE CD 是主机内置后备内存（原生单卡），保持单卡文件，不做双口 UI。
+  - exe：`567,808 B`，SHA-256 `A75CBBD67EE08A69C72403FFC1FC4A2D474B51C6D38617C907DECF28E97720C6`（2026-11-29 08:51:44）。
+- **2026-11-29 第四十七轮：记忆卡管理器（PS1 单存档 + 整卡）**
+  - 新增 `src\Ps1Card.cs`（PS1 128 KB 卡文件系统：15 个 8 KB 块、目录项 0x51/0x52/0x53/0xA0、
+    `.mcs` 128 B 目录帧 + 数据块）和 `src\MemoryCardManagerForm.cs`。
+  - 设置 → PS1 页新增“记忆卡管理器…”，可列出 PS1 卡内每个存档（名字/块数/大小/空闲块），
+    导出选中存档为 `.mcs`，导入 `.mcs` 到卡；导入前检查：
+    - 同名存档 → 拒绝覆盖；
+    - 需要块数 > 空闲块 → 报“空间不足（需要 N 块，只剩 M 块）”；
+    - 整卡备份/恢复、新建空卡（写卡前自动 `.bak_时间` 备份）。
+  - SS/PCE CD 等非 PS1 卡：能识别类型（32 KB Saturn / 2 KB PCE CD / 8 MB PS2），
+    当前只支持整卡备份/恢复；按游戏导出/导入要各自的后备内存文件系统，尚未实现（不冒充已支持）。
+  - 自测 `tools\Ps1CardTest.exe`：空卡 15 块 → 导入 1 块 → 列表 1/空闲 14；重复导入被拒；
+    15 块存档在剩 14 块时被拒；14 块存档成功；导出 `.mcs` 8320 B。
+  - 设置页回归：`SettingsTabsTest` 74 项、`SsSettingsTest` PASS。
+  - exe：`577,024 B`，SHA-256 `1C07676BE3579993E2632F7EFB077C29FE438B26120818587A9A86AD1907A22C`（2026-11-29 08:56:39）。
+- **2026-11-29 第四十八轮：Saturn 后备内存管理器 + 扩展卡结论**
+  - 新增 `src\SaturnCard.cs`：Saturn 后备内存卷（内置 32 KB / 扩展 512 KB `.bcr`）文件系统，
+    支持按块解析（块 0/1 保留、块大小由 "BackUpRam Format" 重复次数决定、存档首块 0x80 标签、
+    名字 11 B/注释 10 B/长度/块列表），导出/导入单个 `.BUP`，按空闲块检查容量、同名拒绝。
+  - `MemoryCardManagerForm`：PS1 之外增加 Saturn 分支（列表/导出 `.BUP`/导入 `.BUP`），卡选择列表加入
+    `saves\SEGA_SATURN\*.bcr`；PCE CD 2 KB 没有标准目录，仍只支持整卡备份/恢复。
+  - 自测 `tools\SaturnCardTest.exe`：32 KB 空卷空闲 510 块；导入 100 B 存档占 3 块；导出 `.BUP` 164 B；
+    同名再次导入被拒。
+  - Saturn 扩展卡调研：Backup RAM（512 KB/1 MB/2 MB/4 MB）、Extended RAM（1 MB/4 MB）、
+    ROM 卡（KOF'95、Ultraman）、NetLink 调制解调器、Video CD/MPEG 卡。
+    必要的是 1 MB/4 MB 扩展内存（已通过 SS 设置“卡带”下拉实现）和 Backup RAM（存档容量，核心 `backup` 选项 + `.bcr`）；
+    ROM 卡只有两款游戏且需要原卡数据、NetLink/Video CD 不影响游戏，暂不实现。
+  - exe：`582,144 B`，SHA-256 `2F08A4F66D8EB4771EF21996C5627048C08CA1DFD141FBEA781AA3856FCA13E9`（2026-11-29 09:01:16）。
+- **2026-11-29 第四十九轮：每机种倒带开关/时长 + 容量估算**
+  - 倒带快照**只在内存**（`List<RewindSnapshot>` + 后台压缩队列），不写盘；关窗时新增 `ClearRewindHistory()`
+    清空列表/队列/输入历史，进程退出即释放。
+  - 每个机种设置页底部新增“倒带”组：启用开关 + 5/10/30/60 秒（下拉项直接显示该机种/时长的估算占用），
+    并注明“仅运行游戏时占用内存，关闭游戏/程序自动释放”。设置键 `rewind_on_<机种>` / `rewind_sec_<机种>` 持久化。
+  - 快照间隔 12 帧 = 5 张/秒；容量按实测 GZip 后快照大小估算（PS 270 KB、SS 156 KB、SFC 28 KB、
+    PCE-CD 8.4 KB、GBC 5.6 KB、GBA 3.7 KB、PCE 3.5 KB、MD 1.6 KB、FC 1.4 KB）。
+  - NDS/3DS/PSP 原实现就不支持倒带（状态 6.5 MB/8 MB/80 MB 级），设置页显示“该机种暂不支持”。
+  - 代码：`MainForm` 增加 `_rewindEnabled/_rewindSeconds` 与 `ApplyRewindFor`；`StartRewind` 检查开关；
+    快照上限改为 `秒数×5`；`SystemSettingsForm` 增加每页倒带区与结果字典。
+  - 回归：`SettingsTabsTest` 74 项、`SsSettingsTest` PASS；截图 `tools\bin\_scratch\ss-settings\tab-ss.png`
+    显示 SS 页“启用倒带 / 10 秒（约 7.5 MB）/ 仅运行游戏时占用”。
+  - exe：`585,728 B`，SHA-256 `A8C5DC3BDF6E0C0C36EDB1DB82DCAD4FD94FDDD4AB02F8EC7154FF8A69103D53`（2026-11-29 09:05:20）。
+- **2026-11-29 第五十轮：补全 NDS/3DS/PSP 倒带**
+  - `Platforms.SupportsRewind` 全部机种 true；新增 `RewindRate`：轻量 5/s、PS/SS 1/s、NDS 2/s、3DS/PSP 1/s
+    （快照间隔 = 60/rate 帧，容量上限 = 秒数×rate）。
+  - 大状态机种（PS/SS/NDS/3DS/PSP）走后台压缩队列；队列上限 PSP 1、3DS 2、其他 3 份，
+    压缩跟不上时丢最旧，避免 3DS 8 MB / PSP 128 MB 序列化缓冲堆积。
+  - 设置页不再对 NDS/3DS/PSP 置灰；估算按实测压缩快照：NDS 10 KB（2/s）、3DS 8.2 MB（1/s）、
+    PSP 130 KB（1/s）；PSP 额外标注约 128 MB 序列化缓冲（不累积）。
+  - 实测（8 秒，`RETROTOOL_PERF_LOG=1`）：NDS 60fps、snaps 正常增长；3DS 能记录快照（8 MB/张）；
+    PSP 60fps、能记录快照；关闭仍 `ClearRewindHistory()`，仅内存占用。
+  - exe：`586,752 B`，SHA-256 `C65EFBD6BB8128C6A5E36F3B484E9A3F940C0FA6D379637A6DE8BE9850CE150E`（2026-11-29 09:25:06）。
+- **2026-11-29 第五十一轮：联机模式自动禁用倒带**
+  - 新增 `Platforms.IsNativeTwoPlayer`（FC/SFC/MD/PCE/PCE-CD/PS/SS：原生双手柄，联机不涉及）。
+  - 新增 `MainForm.RewindBlockedByLink()`：GBA 联机线（`_linkMode != Off`）、NDS 本地无线（`_ndsLinkRole > 0`）时返回 true；
+    其它非原生 2P 机种按各自联机状态扩展。
+  - `StartRewind` 拒绝并提示“联机模式下已禁用倒带”；`RewindTick` 若联机中途开始会停止倒带；
+    快照记录循环也跳过，不再占内存。
+  - 设置页 GBA/NDS 的倒带估算后追加“联机时自动禁用”；原生双手柄机种（PS/SS/FC/SFC/MD/PCE）不受影响。
+  - exe：`586,752 B`，SHA-256 `5FE45314AA7474FB00A88AD1ECEF8A3E5024819A4273F499AFFB35B373F25A16`（2026-11-29 09:26:33）。
+
+- **2026-11-29 第五十二轮：功能矩阵 + 核心选项捕获**
+  - 新增 [6-功能矩阵.md](handover/6-功能矩阵.md)：逐机种/核心列出 **适配 / 兼容 / 无必要 / 预留占位**，
+    选定改造主核心（mGBA、melonDS、Azahar、PPSSPP、Mesen、Snes9x、Genesis Plus GX、Beetle PCE、
+    Beetle PSX、Beetle Saturn），并明确跨机种红线（PS 的 A/B/X/Y、PS1 记忆卡/存档类型不能套到别的机种）。
+  - `LibretroCore` 新增核心选项定义捕获：`SET_CORE_OPTIONS`/V2 回调解析，`CoreOptions` 列表；
+    正常启动仍返回 v0（不改变现有行为），只有 `RETROTOOL_CAPTURE_CORE_OPTIONS=1` 时声明 v1 供探针读取。
+  - 新增 `tools\CoreOptionsProbe.exe`：实际读出各核心选项数（mGBA 13、melonDS 25、Azahar 33、PPSSPP 72、
+    Mesen 24、Snes9x 43、GPGX 62、Beetle PCE 42、PCSX 53、Beetle PSX 57、SwanStation 113、Saturn 34），
+    明细写 `notes\core-options-*.txt`，作为后续专业设置的数据源。
+  - 设置页架构未改；键位/摇杆仍在“按键设置”窗口。下一步按矩阵做“专业核心选项页 + 简易页预设”。
+  - exe：`589,824 B`，SHA-256 `AF9B4CACCB5D8C7796FB5FCB124735769FA68D0A8DFFF144FA9E2BE5873A013B`（2026-11-29 10:58:44）。
+
+- **2026-11-29 第五十三轮：纠正 PS/任天堂手柄 ABXY 误映射**
+  - 问题：以前把 Xbox 的 A/B/X/Y 按同名套到 PS/任天堂手柄，物理位置错位（PS 的 ○ 在东、× 在南、△ 在北、□ 在西）。
+  - 修正：
+    - PS/PSP 的按键列表顺序改为 **△○×□**（不再出现 A/B/X/Y 字样）；`LabelFor` 输出 ○/×/△/□ 全名；
+    - 新增 `GamepadMapping.CreateDefaultFor(platformId)`：PS/PSP 与 GB/GBC/GBA/FC/SFC/NDS/3DS 按真机物理位置交换 A/B、X/Y；
+    - 旧 `gamepad-*.txt` 若仍是 Xbox 同名默认，首次加载自动迁移（只迁移完全默认的配置，用户自定义不动）；
+    - Key Settings 的新建/重置/2P 默认都改用按机种默认。
+  - 验证：`padprobe` 输出 PS 顺序“△ ○ × □”，PS 默认手柄 `a=B, b=A, x=Y, y=X`；`KeySettingsTest` 31 项通过。
+  - 说明：MD/SS/PCE 的默认手柄映射暂未改（各自键位布局不同，需单独确认后再动），避免再次拍脑袋。
+  - exe：`590,336 B`，SHA-256 `D21FF04ABA9EA3D2943C13D1F7CA0429955E6D1BD6397C2A9DE46CC10D7C0211`（2026-11-29 11:10:26）。
+
+- **2026-11-29 第五十四轮：专业核心选项页**
+  - `LibretroCore` 正常启动也声明 `GET_CORE_OPTIONS_VERSION=1`，捕获核心 `SET_CORE_OPTIONS` 定义（`CoreOptions`）。
+  - 新增 `CoreOptionStore`（`config\core-options\<机种>.txt`）与 `CoreOptionsForm`：按分类列出核心全部选项，
+    只保存与默认不同的覆盖值；支持“恢复核心默认”。
+  - 设置 → 每个机种页新增“专业核心选项…”按钮（`CoreOptionsForm`）；载入 ROM 时在核心 Init 前下发覆盖值，
+    优先级高于机种手写选项；界面注明“下次载入生效”。
+  - 设置页架构未变，键位/摇杆仍在“按键设置”窗口。
+  - 验证：`CoreOptionsUiTest ps` 打开 PCSX 选项页（112 个控件）；GBA/PS 冒烟正常。
+  - exe：`595,456 B`，SHA-256 `01C9CC53194D7FACDBFED4E9E9B1D44B4D6F280DC37BED126F591818FBB2B713`（2026-11-29 11:20:16）。
+
+- **2026-11-29 第五十五轮：扫描线 + 简易设置开关**
+  - 总设置新增“扫描线”（关/轻/中/强，0/25/50/75），设置键 `scanlines`；`OnPaint` 在游戏画面上叠加水平暗线，
+    实测 GBA 大窗口 59.9fps、0 长帧；不改变核心渲染/存档。
+  - 总设置新增“简易设置（隐藏专业核心选项入口）”，设置键 `settingssimple`；简易模式下每个机种页不显示
+    “专业核心选项…”按钮，专业模式才显示。
+  - 专业核心选项页保持每机种弹窗，键位/摇杆仍在“按键设置”窗口。
+  - 回归：`SettingsTabsTest` 74 项、`SsSettingsTest` PASS。
+  - 未完成：每机种预设（原汁原味/清晰/CRT/低延迟/低配）、主题皮肤、预留占位灰置、逐机种回归。
+  - exe：`596,992 B`，SHA-256 `B3743E2571C9B4C47D6A450077F724EC267DD58C7148704E4B889BF87A475F36`（2026-11-29 11:21:43）。
+
+- **2026-11-29 第五十六轮：每机种预设 + 预留占位**
+  - 倒带区新增“画面预设”（原汁原味/清晰/CRT/低延迟/低配）+“应用预设”：
+    预设只清理自己管理的核心选项键，不动用户其它专业设置；CRT 同时把扫描线设为 50%，其余设 0。
+  - 预留占位：每机种倒带区灰字注明当前核心不支持的功能（GB/GBA 内部分辨率、SS 宽屏/高清、
+    PS1 纹理替换/shader、NDS 宽屏、3DS 通用 shader、PSP 通用 shader 等），不写“已支持”。
+  - 预设控件放在倒带 GroupBox 第二行；实测 `SsSettingsTest` 运行时子控件 7 个（含预设/占位），
+    截图工具在布局前截取会只看到第一行，这是截图时序问题，实际窗口布局完整。
+  - 回归：`SettingsTabsTest` 74 项、`SsSettingsTest` PASS。
+  - exe：`600,064 B`，SHA-256 `41C8650B775D2865D0417854C95CDD472DE97EB5964602545572B07F6BD3EBA7`（2026-11-29 11:23:34）。
+
+- **2026-11-29 第五十七轮：全机种回归 + 设置页布局收口**
+  - 13 个机种/形态冒烟（各 10 秒）：GBA/GB/GBC/NDS/FC/SFC/MD/PCE/PCE-CD/PS/SS 均为 59.6–60.4fps；
+    PSP 57.8fps；3DS 38.9fps（Azahar 本机基线，非本轮回退）。
+  - `SsAcceptance.ps1` 重新 PASS 18/18（核心/BIOS/帧率/按键/设置/即时存档）。
+  - 设置页布局：核心选择行上移到 y=460，“专业核心选项…”按钮放在核心下拉右侧；倒带组固定在 y=548，
+    预设/应用/容量估算收进第一行，避免第二行被标签页底部裁掉；预留说明改为按钮 ToolTip。
+  - 所有机种载入正常；专业选项、简易模式、扫描线、预设均保留。
+  - 未完成：主题皮肤（深浅色/机种主题）尚未做；下一轮处理并做最终文档/验收。
+  - exe：`600,576 B`，SHA-256 `13EECA13A9CF6EE7A73D2A9B620D739B17389C12E9B3232CAAD2ED6386980987`（2026-11-29 11:31:24）。
+
+- **2026-11-29 第五十八轮：界面主题（设置页）+ 收尾**
+  - 总设置新增“界面主题”（浅色/深色/机种主题），键 `theme`；`ThemeManager` 递归应用到设置窗口；
+    机种主题按当前机种取低饱和强调色。
+  - 主窗口也尝试应用主题（菜单渲染器/颜色）；受 WinForms MenuStrip 专业渲染器限制，深色菜单效果不稳定，
+    设置窗口的深浅色是确定的；后续若要彻底换肤，需要自绘菜单/ToolStrip 渲染器。
+  - 全机种回归见第五十七轮；本轮未改核心行为。
+  - exe：`604,160 B`，SHA-256 `9717D11DE4BDE0128A5EE95579BBFA32907FB270D181114F1C66C48D39215C55`（2026-11-29 11:34:22）。
+
+- **2026-11-29 第五十九轮：设置页 UI 自动布局审计与修复**
+  - 新增 `tools\UiAudit.exe`（源码 `tools\UiAudit.cs`）：实例化设置窗口，逐页检查越界、控件互相遮挡、
+    文字超出控件宽度；报告 `notes\reports\ui-audit-20261129.txt`。
+  - 首轮发现 43 个问题：倒带组宽 1100 超出 712 宽的标签页；预设/时长下拉互相压 47%；核心状态文字越界；
+    主题下拉超出页宽；NDS 帮助按钮压“清除”；PSP 帮助按钮压 Fast Memory/补帧复选框；3DS 自由布局复选框越界。
+  - 修复：设置窗口高度 760、标签区 660；倒带组收窄到 680，预设/时长/应用/估算重新排位；
+    核心选择行上移；专业选项按钮放到核心下拉右侧；主题下拉改到 500；帮助按钮移到右边缘未占用区；
+    3DS 复选框缩到 540；估算文字缩短并把“联机禁用/PSP 缓冲”放到占位 ToolTip。
+  - 复测：`UiAudit` 从 43 降到 **1**；仅剩 SS 页核心说明 Label 长文本需要省略号（已设 `AutoEllipsis`，
+    不再压到其它控件）。`SsSettingsTest` PASS。
+  - exe：`603,648 B`，SHA-256 `4E7E466BD994A4EB45EA7649648BBF1547F36266A120BB24867FFFA8A269B725`（2026-11-29 11:39:35）。
+
+- **2026-11-29 第六十轮：按键设置/专业选项/主菜单布局审计**
+  - `UiAuditExtra` 覆盖按键设置（12 页）与专业核心选项弹窗（10 个核心）：未发现控件重叠/越界；
+    仅按键设置“说明”Label 236 宽需 243/249，已改 x=440、宽 250。
+  - 主菜单：`MainForm(smoke)` 实例化会阻塞（核心/线程初始化），自动审计未完成；运行截图显示五个顶级菜单
+    在窗口宽度内、无重叠。
+  - 设置页（`UiAudit`）复测仍为 1 个问题：SS 页核心说明长文本，已 AutoEllipsis，不遮挡其它控件。
+  - 报告：`notes\reports\ui-audit-20261129.txt`、`ui-audit-extra-20261129.txt`。
+  - exe：`603,648 B`，SHA-256 `EA9B247D464D81C0138907DE8B888E89F6266DA1C653BBE47A9D471B55AA8E8C`（2026-11-29 11:52:48）。
+
+- **2026-11-29 第六十一轮：主菜单/记忆卡管理器/存档选择框审计**
+  - 新增 `UiAuditDialogs`：主菜单顶级项/下拉宽度、记忆卡管理器、存档选择框。
+  - 结果：主菜单 840 宽内无顶级项越界、无超宽下拉；记忆卡管理器（720×480）、存档选择框（560×300）
+    无控件越界/重叠，**DIALOG_ISSUES=0**。
+  - 按键设置“说明”Label 宽度从 236 加到 250；`KeySettingsTest` 31 项通过。
+  - 设置页 `UiAudit` 仍为 1：SS 页核心说明长文本（AutoEllipsis，不遮挡）。
+  - 报告：`notes\reports\ui-audit-dialogs-20261129.txt`。
+  - exe：`603,648 B`，SHA-256 `EA9B247D464D81C0138907DE8B888E89F6266DA1C653BBE47A9D471B55AA8E8C`（2026-11-29 11:52:48）。
+
+- **2026-11-29 第六十二轮：专业核心选项窗口重做（用户反馈“所有选项堆叠”）**
+  - 根因：核心上报的选项 value 的 label 允许为空（PPSSPP 布尔项多为空），旧 UI 在 label 为空时拼出空字符串，
+    下拉框全部空白，看起来像一堵没有区分的选项墙；旧 UiAudit 只查控件越界/重叠，没查数据绑定，所以漏掉。
+  - 重做 `CoreOptionsForm`：1080×720；顶部搜索框 + “显示 X / 共 N 项”；按推断分类连续分组
+    （CPU/性能、画面、声音、输入、存储、其他），不再按核心顺序来回跳；每行 31px，描述省略号，完整说明放 ToolTip。
+  - label 为空时显示 value 本身（如 enabled/disabled）；有 label 时显示“label — value”。
+  - 保存/过滤保留未保存值；搜索时先收集当前编辑值再重建；重置仍清空覆盖。
+  - 验证：PSP 截图显示 72 项、分类连续、布尔项 enabled/disabled 正常显示；PS 页同样正常。
+  - 备份：`notes\backups\CoreOptionsForm-20261129_122704.cs`。
+  - exe：`606,208 B`，SHA-256 `C23D8ECAE08B6F111BC3D770A3C42EA4DF4618D04B505EEDC0914CBC52A09CD7`（2026-11-29 12:27:56）。
+
+- **2026-11-29 第六十三轮：专业核心选项 300% DPI 修复（用户实测仍旧效果）**
+  - 实际抓运行窗口（PID 3940，`--hwnd` + PrintWindow）确认：窗口只有 1116×823，字体按 300% DPI 放大，
+    控件仍是 96 DPI 尺寸，文字互相压住/被裁，看起来“全部堆叠”。不是旧 exe。
+  - 根因：`CoreOptionsForm` 没做 DPI 缩放；应用 manifest 是 system DPI aware，WinForms 只放大了字体，没放大控件。
+  - 修复：按 `Dpi.Factor` 和屏幕工作区计算 `_scale`，所有 bounds/行高/按钮位置用 `S()` 缩放，
+    `AutoScaleMode=None`，动态搜索重建也走同一比例；300% 下窗口约 2904×1936，控件不再互相压。
+  - 验证：DPI-aware 截图 `screenshots\coreopt-psp-dpi.png`、`coreopt-ps-dpi.png`；GBA 冒烟正常。
+  - exe：`607,232 B`，SHA-256 `EF56A44A7217683350CC5CBCA996BC6CADB971D4E12977A5032BCC13CA3024E7`（2026-11-29 12:34:41）。
+
+- **2026-11-29 第六十四轮：默认模式 + 专业选项中文括号说明**
+  - 新增 `RetroPlatform.None`；无 ROM 启动不再默认加载 GBA 核心，标题栏为 **RetroTool（默认模式）**；
+    `EnsureCore(None)` 直接返回 true，不创建 `_core`；有 ROM 仍按扩展名识别。
+  - 专业核心选项每行增加第二行灰色中文括号：“（中文：译名；说明：功能说明）”；下拉备选项也追加
+    “（中文值说明）”，如 `Dynarec (JIT) — JIT（动态重编译，最快）`、`enabled（开启）`。
+  - 新增 `CoreOptionText`：600+ 核心键按词表/专有映射生成中文；常见 PSP/PS/SS/NDS/3DS/经典机种选项有专门说明；
+    搜索也匹配中文。
+  - 300% DPI 下按 `Dpi.Factor` 缩放，窗口约 2904×1936；截图 `screenshots\coreopt-psp-zh.png`、`default-mode.png`。
+  - exe：`627,200 B`，SHA-256 `75C3A284868E79A0F2A544A62EFFE6A26D516FAFFF9E5ABEAB98DCFA50AF4B49`（2026-11-29 12:41:16）。
+
+- **2026-11-29 第六十五轮：下拉备选项翻译补齐 + 宽度**
+  - 用户反馈：高级设置下拉里“有的翻译有的没翻译”，且文字超出下拉宽度。
+  - 扩展 `CoreOptionText` 值表：补入颜色、区域、语言、机型、显示布局、PSP/PS/SS/NDS/PCE/MD 常见值；
+    MAC 地址十六进制值显示“十六进制 A”等；无对应翻译的数值显示“数值 X”，专有名词显示中文类别前缀。
+  - 下拉框宽度加到 430（基准），并按最长备选项动态设置 `DropDownWidth`（上限 820），避免文字被截；
+    去除标签页横向滚动条。
+  - 选项行仍为英文原名 + 灰色中文括号；值括号示例：`enabled（开启）`、`Dynarec (JIT) — JIT（动态重编译，最快）`。
+  - exe：`643,584 B`，SHA-256 `88367962E84D2E2BAA8723C4178792EA947817EA27D1F448399E04D2851896DF`（2026-11-29 12:46:30）。
+
+- **2026-11-29 第六十六轮：设置页全页 DPI 遮挡复查**
+  - 新增 `SettingsShot`（DPI aware）：逐页检查 100% 缩放后的实际控件位置、越界和任意同级控件重叠；
+    300% DPI 下发现并修复：
+    - 通用设置“界面主题”被缩放模式下拉压住；改为 x=480、宽 90，下拉 x=574，并缩短为“浅色（默认）”；
+    - NDS BIOS 状态标签压“添加 BIOS”按钮；宽度 400→300 + AutoEllipsis；
+    - PS 记忆卡状态标签压核心选择行；高度 34→26 + AutoEllipsis；2 号口标签加宽、文本框右移；
+    - 3DS 动作感应两个 TrackBar 重叠、数值标签压帮助按钮；回正速度下移到 y=300，竖屏下移 y=358。
+  - 复测：`SETTINGS_ISSUES=0`（不再有控件重叠/越界）；截图 `screenshots\settings-dpi\general.png`。
+  - 仍有的只是长说明文字的 AutoEllipsis 截断，不再压到其它控件。
+  - exe：`643,584 B`，SHA-256 `FC847091281FE5340F9D45512B29959CB6F64F62BC978567A528DC5CF51D1316`（2026-11-29 12:51:30）。
+
+- **2026-11-29 第六十七轮：设置页自适应布局（不按固定 300% DPI）**
+  - 不再只靠固定坐标：`ApplyResponsiveLayout()` 根据当前窗口/标签页真实像素，动态调整
+    左侧导航宽度、标签页宽高、确定/取消按钮位置；标签页 `AutoScroll`，过窄时横向/纵向滚动而不是互相遮挡。
+  - 宽控件超出页面时收窄；同一页非容器控件重叠时把下方控件下移；DPi 由 `Dpi.ScaleForm` 决定，
+    100%/300% 都跑同一套逻辑，不再假设 300%。
+  - 修复通用设置“界面主题”被“缩放模式”压住的根因：主题标签/下拉重新排位并缩短文案为“浅色（默认）”。
+  - 修复 NDS BIOS/PS 记忆卡/3DS 动作感应轨道条的 DPI 重叠；长说明用省略号，避免压住控件。
+  - 复测：DPI-aware `SettingsShot` 在 100% 与 300% 下 `SETTINGS_ISSUES=0`（无控件重叠/越界）；
+    截图 `screenshots\settings-dpi\general.png`。
+  - exe：`646,144 B`，SHA-256 `D3AF1E440E996223B2DA4769F3FB286F99CF7D0AD32A8AEE5D997B2831D060C0`（2026-11-29 12:55:19）。
+
+- **2026-11-29 第六十八轮：简易预设移到高级选项下方**
+  - 之前把“原汁原味/清晰/CRT/低延迟/低配”放在倒带组里，位置不合理；已从倒带组移除。
+  - 现在在“专业核心选项…”按钮下方新增“简易预设”标签 + 预设下拉 + “应用”按钮，位于核心选择行右侧，
+    不再占用倒带区。
+  - 倒带组恢复为只放倒带开关/时长/容量估算；PS/NDS/3DS 等页面仍无重叠。
+  - 截图：`tools\bin\_scratch\ss-settings\tab-ss.png`。
+  - exe：`646,656 B`，SHA-256 `E57BFE35E1B01CD92BB377A62845994E9342AB7574B19568DCC4DD6B171F84F7`（2026-11-29 13:00:32）。
+
+- **2026-11-29 第六十九轮：倒带暂停 + 逐帧前后调节**
+  - 点按倒带键：立即后退 1 帧；按住超过 180ms 后按 5→120 帧/秒平滑加速。
+  - 松开倒带键不再立即恢复游戏，进入“倒带暂停”界面；在暂停界面：
+    - 倒带键 / 逐帧倒带键：后退 1 帧；
+    - 逐帧键（framestep）：前进 1 帧；
+    - 任意其它键：恢复游戏，且先把该键写入核心输入再解除暂停（方向键不会先顿一下）；
+    - ESC：用开始倒带前的序列化状态恢复到起点。
+  - 兼容不支持逐帧的机种：仍以 1 帧为最小单位通过快照重放实现；不支持倒带的机种仍直接提示。
+  - 验证：`RewindBehaviorTest`：点按 1223→1222；暂停步进 back=1221/fwd=1222；D 键恢复且 `keyInjected=True`；
+    ESC 取消回到起点。
+  - exe：`648,704 B`，SHA-256 `20BB1D9EB995C2DF8057E12C145D8CFB5B8D7E59C1A58EB9EAA231EA79F1F952`（2026-11-29 13:13:58）。
+
+- **2026-11-29 第七十轮：修复测试工具 DragDrop/STA 弹错**
+  - 弹窗异常栈中的程序集是 `RewindBehaviorTest`，不是 `RetroTool`；该测试工具缺少 `[STAThread]`，
+    创建 MainForm 时触发 `DragDrop 注册失败`。
+  - 已给所有会创建 WinForms 的审计/测试工具补 `[STAThread]`：
+    `RewindBehaviorTest / SettingsShot / CoreOptionsShot / CoreOptionsUiTest / UiAudit*`。
+  - 主程序 `Program.Main` 本来就有 `[STAThread]`，未受影响。
+  - 重新运行 `RewindBehaviorTest`：无弹窗，结果 step/pause/resume/cancel 全部正常。
+  - exe 仍为 `648,704 B` / `20BB1D9E…F1F952`。
+
+- **2026-11-29 第七十一轮：重机种倒带按快照间隔为最小步长**
+  - `Platforms.RewindStepFrames()`：轻量机种返回 1 帧；PS/SS/NDS/3DS/PSP 按 `60 / RewindRate` 返回快照间隔
+    （NDS 30 帧，PS/SS/3DS/PSP 60 帧）。未来 PS2/PS3 接入时只要归入重机种/降低 RewindRate，步长自动变粗。
+  - 倒带点按、按住加速、暂停界面后退/前进都使用该步长；不再强制逐帧重建大状态。
+  - 暂停界面显示“后退/前进 N 帧”，避免让人误以为重机种也是 1 帧。
+  - GBA 仍为 1 帧；`RewindBehaviorTest` 仍通过：点按 148→147、暂停后退/前进、D 键恢复、ESC 取消。
+  - exe：`649,216 B`，SHA-256 `3D7446F991CB9144CFCCDEFCD8D38056514461C2E0ABFEF3F13AD35011C2DC2D`（2026-11-29 13:19:42）。
+
+- **2026-11-29 第七十二轮：倒带静音 + 快进/变速兼容**
+  - 倒带开始即 `FlushAudio()` 清空排队音频；`MuteAudio` 在 `_rewinding` 和 `_rewindPause` 期间都为 true，
+    松开倒带后的暂停界面不会再放出残留声音。
+  - 倒带前记录 `_speed`/`_fastForward`，恢复或 ESC 取消时还原；倒带期间不再受变速/快进状态干扰。
+  - `RewindTo` 快照选择从“严格小于目标”改为“小于等于目标”：落点正好是快照时不再重放最多一整段，
+    重机种按 60 帧步长时明显减少重建开销。
+  - 重机种仍按快照间隔（NDS 30、PS/SS/3DS/PSP 60）走；轻量机种仍逐帧。
+  - 回归：`RewindBehaviorTest` 点按/暂停前进后退/按键注入/ESC 取消全部通过。
+  - exe：`649,216 B`，SHA-256 `4CAE733FD0BE5BFF606C444B4E01429BE289DCBD21C628E1AE7DCE0969033D83`（2026-11-29 13:29:43）。
 
 ## 2026-11-28 凌晨会话交接（NDS 联机，上一轮）
 

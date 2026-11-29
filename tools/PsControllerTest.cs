@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -42,7 +42,7 @@ namespace RetroTool
             core.SystemDirectory = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "system");
             core.SaveDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "retrotool-ps-input");
             core.Platform = RetroPlatform.PS;
-            core.Load(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cores", "pcsx_rearmed_libretro.dll"));
+            core.Load(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cores", "SONY_PLAYSTATION", "core", "pcsx_rearmed_libretro.dll"));
             core.Init();
             MethodInfo input = typeof(LibretroCore).GetMethod("OnInputState", Flags);
             core.SetButton(0, 12, true);

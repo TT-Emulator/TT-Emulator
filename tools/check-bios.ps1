@@ -1,4 +1,4 @@
-﻿# check-bios.ps1 - 校验 GB/GBC/SGB BIOS dump（CRC32）并可选安装到 system\
+﻿# check-bios.ps1 - 校验 GB/GBC/SGB BIOS dump（CRC32）并可选安装到 cores\NINTENDO_GAME_BOY\bios\
 # 用法:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-bios.ps1 -Path "C:\dump\gb_bios.bin"
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-bios.ps1 -Path "..." -Install
@@ -60,7 +60,7 @@ if (-not $known.ContainsKey($hex)) {
 $info = $known[$hex]
 "result = OK  model=$($info.Model)  ->  $($info.File)"
 if ($Install) {
-    $dst = Join-Path $root "system\$($info.File)"
+    $dst = Join-Path $root "cores\NINTENDO_GAME_BOY\bios\$($info.File)"
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
     Copy-Item -LiteralPath $Path -Destination $dst -Force
     "installed = $dst"

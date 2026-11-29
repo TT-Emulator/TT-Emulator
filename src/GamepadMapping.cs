@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -76,6 +76,51 @@ namespace RetroTool
             _map[action] = input;
         }
 
+        /// <summary>
+        /// 按机种给“物理手柄位置”做默认映射：
+        /// 任天堂/PS 的 A/B/X/Y 与 Xbox 手柄的 A/B/X/Y 位置不同，不能直接同名对应。
+        /// PS：△=X、○=A、×=B、□=Y（Xbox 的 A/B/X/Y 按南/东/西/北落位）。
+        /// </summary>
+        public static GamepadMapping CreateDefaultFor(string platformId)
+        {
+            GamepadMapping m = CreateDefault();
+            string id = (platformId ?? "").ToLowerInvariant();
+            if (id == "ps" || id == "psp")
+            {
+                m.Set(Actions.A, GamepadInput.B);   // ○ = 东
+                m.Set(Actions.B, GamepadInput.A);   // × = 南
+                m.Set(Actions.X, GamepadInput.Y);   // △ = 北
+                m.Set(Actions.Y, GamepadInput.X);   // □ = 西
+            }
+            else if (id == "gbc" || id == "gba" || id == "nes" || id == "snes" || id == "nds" || id == "3ds")
+            {
+                m.Set(Actions.A, GamepadInput.B);   // 任天堂 A = 东
+                m.Set(Actions.B, GamepadInput.A);   // 任天堂 B = 南
+                m.Set(Actions.X, GamepadInput.Y);   // X = 北
+                m.Set(Actions.Y, GamepadInput.X);   // Y = 西
+            }
+            return m;
+        }
+
+        /// <summary>是否仍是“Xbox 同名默认”；用于把旧配置迁移到按机种默认。</summary>
+        /// <summary>按机种恢复默认（重置按钮用）。</summary>
+        public void ResetFor(string platformId)
+        {
+            GamepadMapping d = CreateDefaultFor(platformId);
+            _map.Clear();
+            foreach (var kv in d._map) _map[kv.Key] = kv.Value;
+            SensitivityLeft = 1f;
+            SensitivityRight = 1f;
+        }
+        public bool IsPlainDefault()
+        {
+            GamepadMapping d = CreateDefault();
+            foreach (var kv in d._map)
+            {
+                if (Get(kv.Key) != kv.Value) return false;
+            }
+            return Math.Abs(SensitivityLeft - 1f) < 0.001f && Math.Abs(SensitivityRight - 1f) < 0.001f;
+        }
         public GamepadMapping Clone()
         {
             GamepadMapping m = new GamepadMapping();

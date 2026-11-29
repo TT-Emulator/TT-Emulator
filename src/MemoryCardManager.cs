@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -14,12 +14,12 @@ namespace RetroTool
 
         public static string CardDirectory
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "saves", "MemoryCards", "PS"); }
+            get { return StorageLayout.PlatformSaveRoot(RetroPlatform.PS); }
         }
 
         public static string DefaultCardPath
         {
-            get { return Path.Combine(CardDirectory, "ps-card1.mcd"); }
+            get { return StorageLayout.CardPath(RetroPlatform.PS); }
         }
 
         public static string Ensure(string path)

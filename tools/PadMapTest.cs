@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -32,7 +32,7 @@ namespace RetroTool
             MainForm mf = null;
             try
             {
-                mf = new MainForm(args[0], "cores\\ppsspp_libretro.dll", false, null, null, 0, true);
+                mf = new MainForm(args[0], "cores\\SONY_PLAYSTATION_PORTABLE\\core\\ppsspp_libretro.dll", false, null, null, 0, true);
                 LibretroCore core = (LibretroCore)typeof(MainForm)
                     .GetField("_core", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(mf);
                 GamepadMapping pad = (GamepadMapping)typeof(MainForm)

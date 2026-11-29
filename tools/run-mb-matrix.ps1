@@ -1,4 +1,4 @@
-# Run the multiboot client_data experiment matrix:
+﻿# Run the multiboot client_data experiment matrix:
 #   mode 0 = {FF,cc,FF} (per-slot, absent=FF)   -> mbtest.gba
 #   mode 1 = {cc,cc,cc}                          -> mbtest_cd1.gba
 #   mode 2 = {cc,0,0}                            -> mbtest_cd2.gba
@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $lt = Join-Path $root 'build\link-test'
 $probe = Join-Path $root 'BootProbe.exe'
-$core = Join-Path $root 'cores\mgba_libretro.dll'
+$core = Join-Path $root 'cores\NINTENDO_GAME_BOY\core\mgba_libretro.dll'
 $sc = Join-Path $root '_scratch'
 Add-Type -AssemblyName System.Drawing
 

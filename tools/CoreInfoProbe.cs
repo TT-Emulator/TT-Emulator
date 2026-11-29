@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -63,6 +63,12 @@ namespace RetroTool
         [STAThread]
         private static void Main(string[] args)
         {
+            try { Run(args); }
+            catch (Exception ex) { Console.WriteLine("[error] " + ex.GetType().Name + ": " + ex.Message); }
+        }
+
+        private static void Run(string[] args)
+        {
             if (args.Length < 1) { Console.WriteLine("usage: CoreInfoProbe <core.dll>"); return; }
             IntPtr h = LoadLibrary(Path.GetFullPath(args[0]));
             if (h == IntPtr.Zero) { Console.WriteLine("load failed " + Marshal.GetLastWin32Error()); return; }
@@ -71,7 +77,9 @@ namespace RetroTool
                 var env = new EnvironmentFn(Env);
                 var init = (VoidFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(h, "retro_init"), typeof(VoidFn));
                 var getInfo = (GetSystemInfoFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(h, "retro_get_system_info"), typeof(GetSystemInfoFn));
-                var getDesc = (GetInputDescriptorsFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(h, "retro_get_input_descriptors"), typeof(GetInputDescriptorsFn));
+                IntPtr descPtr = GetProcAddress(h, "retro_get_input_descriptors");
+                GetInputDescriptorsFn getDesc = descPtr == IntPtr.Zero ? null :
+                    (GetInputDescriptorsFn)Marshal.GetDelegateForFunctionPointer(descPtr, typeof(GetInputDescriptorsFn));
 
                 var setEnv = (SetEnvFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(h, "retro_set_environment"), typeof(SetEnvFn));
                 var setVideo = (SetVideoFn)Marshal.GetDelegateForFunctionPointer(GetProcAddress(h, "retro_set_video_refresh"), typeof(SetVideoFn));
@@ -86,6 +94,7 @@ namespace RetroTool
                 Console.WriteLine("version=" + Ptr(si.library_version));
                 Console.WriteLine("ext=" + Ptr(si.valid_extensions));
 
+                if (getDesc == null) { Console.WriteLine("no descriptors API"); return; }
                 IntPtr p = getDesc();
                 if (p == IntPtr.Zero) { Console.WriteLine("no descriptors"); return; }
                 int size = Marshal.SizeOf(typeof(InputDescriptor));

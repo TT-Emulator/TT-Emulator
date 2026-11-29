@@ -19,14 +19,14 @@
 | 音频队列 | 10~37ms 抖动、欠载持续增长 | ≈16ms 稳定、欠载不再增长 |
 
 也就是说：仿真速度一直是 100%，但**每秒有 1/5 的画面没显示**，并且**每秒约 8 次“一帧停两帧时间”**，
-合起来就是“轻微卡顿 / 慢半拍”的手感。证据：`_scratch\nds-pacing-20261126.txt`，工具 `NdsSpeedTest.exe`。
+合起来就是“轻微卡顿 / 慢半拍”的手感。证据：`_scratch\nds-pacing-20261126.txt`，工具 `tools\bin\NdsSpeedTest.exe`。
 
 ## 1. 怎么量的
 
 - `src\LibretroCore.cs` 加 `FrameCount`（每 `retro_run` +1）；
 - `src\MainForm.cs` 加重绘计数/耗时/帧间隔直方图（`PaintCount`/`PaintTicks`/`MaxPaintGapMs`/`LongPaintGaps`）；
 - `src\LibretroCore.cs` 加帧间隔统计（`RunGapTiny/Mid/Long`、`MaxFrameMs`、`SlowFrames`）；
-- 工具 `NdsSpeedTest.exe <rom> [core] [--secs N]`：跑真实 MainForm，逐秒打印
+- 工具 `tools\bin\NdsSpeedTest.exe <rom> [core] [--secs N]`：跑真实 MainForm，逐秒打印
   `emu 帧率 / paint 帧率 / 帧间隔分布 / 单帧核心耗时 / 音频队列 / 欠载`。
 - 单帧核心耗时实测 ~1ms（没有慢帧、没有 JIT 抖动）→ 排除“核心算不动”。
 
@@ -79,12 +79,12 @@
 
 | 用例 | 结果 |
 |---|---|
-| `MainFormStateTest.exe <晓月.gba>` | `[done] all ok` |
-| `MainFormStateTest.exe <Wario Land 1.gb>` | `[done] all ok` |
-| `SettingsTabsTest.exe` | `[done] all ok` |
-| `CrossCoreTest.exe`（空→GBA、空→NDS） | `exit=0 done` |
-| `NdsSpeedTest.exe` NDS 30 秒 | avg_emu=59.8 / avg_paint=59.8，long gaps=0 |
-| `NdsSpeedTest.exe` GBA 10 秒 | avg_emu=59.7 / avg_paint=59.8，long gaps=0 |
+| `tools\bin\MainFormStateTest.exe <晓月.gba>` | `[done] all ok` |
+| `tools\bin\MainFormStateTest.exe <Wario Land 1.gb>` | `[done] all ok` |
+| `tools\bin\SettingsTabsTest.exe` | `[done] all ok` |
+| `tools\bin\CrossCoreTest.exe`（空→GBA、空→NDS） | `exit=0 done` |
+| `tools\bin\NdsSpeedTest.exe` NDS 30 秒 | avg_emu=59.8 / avg_paint=59.8，long gaps=0 |
+| `tools\bin\NdsSpeedTest.exe` GBA 10 秒 | avg_emu=59.7 / avg_paint=59.8，long gaps=0 |
 
 ## 7. 复现 / 回滚
 
@@ -92,7 +92,7 @@
 $R='C:\Users\wxj85\Desktop\RetroTool'
 $nds='D:\模拟器\NDS\rom\004 恶魔城 汉化版3个 041-043\041.恶魔城 苍月的十字架(简)(汉)(sh.nds'
 # 逐秒帧率/排帧/音频
-& "$R\NdsSpeedTest.exe" "$nds" "$R\cores\melonDS_libretro.dll" --secs 20
+& "$R\tools\bin\NdsSpeedTest.exe" "$nds" "$R\cores\melonDS_libretro.dll" --secs 20
 # 证据文件（修前/修后对照 + 本次逐秒输出）
 notepad "$R\_scratch\nds-pacing-20261126.txt"
 ```

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Windows.Forms;
@@ -30,6 +30,7 @@ namespace RetroTool
             Check(Actions.GameActionsFor("gba").Length == 10, "GBA 10 项（含 L/R）");
             Check(Actions.GameActionsFor("nds").Length == 12, "NDS 12 项（ABXY+LR）");
             Check(Actions.GameActionsFor("3ds").Length == 23, "3DS 23 项（12 游戏键 + 4 摇杆 + 6 轴 + 锁定）");
+            Check(Actions.GameActionsFor("ss").Length == 14, "SS 14 项（方向 + A/B/C/X/Y/Z + L/R + Start/Mode）");
             Check(Actions.SystemActions.Length == 7, "系统快捷键 7 项");
             KeyBindingConfig sys = KeyBindingConfig.CreateDefault();
             Check(sys.Get(Actions.FrameStep) == Keys.F4, "默认“下一帧”= F4");
@@ -65,8 +66,13 @@ namespace RetroTool
                 Check(nds > 0 && ListCount(f, nds) == 12, "NDS 页 12 项（" + (nds > 0 ? ListCount(f, nds) : -1) + "）");
                 int th = IndexOfTag(f, PlatformRegistry.ThreeDsId);
                 Check(th > 0 && ListCount(f, th) == 23, "3DS 页 23 项（" + (th > 0 ? ListCount(f, th) : -1) + "）");
-                Check(PadCount(f, gbc) == 12, "GB/C 页手柄映射 12 项（" + PadCount(f, gbc) + "）");
-                Check(PadCount(f, gba) == 12, "GBA 页手柄映射 12 项（" + PadCount(f, gba) + "）");
+                Check(PadCount(f, gbc) == 8, "GB/C 页手柄映射 8 项（" + PadCount(f, gbc) + "）");
+                Check(PadCount(f, gba) == 10, "GBA 页手柄映射 10 项（" + PadCount(f, gba) + "）");
+                int ss = IndexOfTag(f, PlatformRegistry.SsId);
+                Check(ss > 0 && ListCount(f, ss) == 14, "SS 页 14 项（" + (ss > 0 ? ListCount(f, ss) : -1) + "）");
+                Check(ss > 0 && PadCount(f, ss) == 14, "SS 页手柄映射 14 项（" + (ss > 0 ? PadCount(f, ss) : -1) + "）");
+                Check(Actions.LabelFor("ss", Actions.Select) == "Mode", "SS 的 Select 显示为 Mode");
+                Check(Actions.LabelFor("ss", Actions.MdZ) == "Z", "SS 的 MdZ 显示为 Z");
                 Check(PadCount(f, 0) < 0, "系统页没有手柄映射（只放快捷键）");
                 Check(ListCount(f, 0) > 0 && navs[0].Line2.Contains("快进"), "系统页说明含“快进”");
             }

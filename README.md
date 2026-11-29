@@ -1,11 +1,15 @@
-# RetroTool
+﻿# RetroTool
 
 > 当前版本、未完成事项和恢复步骤见 [HANDOFF.md](HANDOFF.md)。
 
-一个 Windows 单文件怀旧游戏工具。当前支持 **GBA / GB / GBC / NDS / 3DS / FC / SFC / MD / PCE（含 PCE CD）/ PS1**，
+一个 Windows 单文件怀旧游戏工具。当前支持 **GBA / GB / GBC / NDS / 3DS / FC / SFC / MD / PCE（含 PCE CD）/ PS1 / SS（世嘉土星）**，
 以及 **PSP（PPSSPP）雏形**（2026-11-28：480×272、音频、键盘/摇杆、即时存档、设置页；
 已用《山脊赛车 2》进比赛、《战神：斯巴达之魂》进开场战斗，均实机跑出 59.9fps）。
-FC / SFC / MD / PCE / PS1 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 GBA 可用。
+
+SS（Sega Saturn）2026-11-29 第一版：Beetle Saturn 核心，需 `system\sega_101.bin`（日版）或
+`mpr-17933.bin`（美/欧版）；支持 `.cue/.iso/.ccd/.m3u`（`.chd` 先转 CUE），打开 `.mdx` 会先问是否转换；
+已用《恶魔城月下夜想曲》日版跑到标题/存档选择，59.8fps、0 长帧；倒带/即时存档/32KB 后备内存可用。
+FC / SFC / MD / PCE / PS1 / SS 原生 1P/2P 同屏，不需要开两个窗口；联机线仍仅 GBA 可用。
 NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶边对齐，3DS 按真机比例横中线对齐；
 横竖屏不记忆，重启默认横屏（3DS 双窗口偏好单独记忆）。
 
@@ -37,7 +41,8 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
   `cores\mesen_libretro.dll`（FC/NES 主核心，FDS 也用它；备用 `fceumm_libretro.dll`）、
   `cores\snes9x_libretro.dll`（SFC/SNES）、`cores\genesis_plus_gx_libretro.dll`（MD/Genesis）、
   `cores\mednafen_pce_libretro.dll`（PCE HuCard + CD-ROM²）、`cores\pcsx_rearmed_libretro.dll`（PS1 主核心）、
-  `cores\swanstation_libretro.dll` / `cores\mednafen_psx_libretro.dll`（PS1 备用）
+  `cores\swanstation_libretro.dll` / `cores\mednafen_psx_libretro.dll`（PS1 备用）、
+  `cores\mednafen_saturn_libretro.dll`（SS，Beetle Saturn）
 - FDS 磁碟机：把 BIOS 放到 `system\disksys.rom`（8 KB），设置 → FC/NES 页有“添加 BIOS…”；
   普通 `.nes` 不需要。
 - PCE CD：把 `syscard3.pce`（256 KB）放到 `system\`，设置 → PCE/CD 页有“添加 BIOS…”；
@@ -46,6 +51,13 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
   设置 → PS1 页有“添加 BIOS…”；记忆卡在 `saves\MemoryCards\PS\`，可在 PS1 页新建/导入/清空。
   PS1 支持 **L2/R2、L3/R3、左右双摇杆**（DualShock）；键盘默认 L2=Q、R2=E，
   左摇杆 T/G/F/H，右摇杆小键盘 8/5/4/6，L3/R3=`[`/`]`。
+  **2048 数据镜像**（`.iso` / MODE1/2048 的 cue，例如 MDX 转出来的）首次载入会自动展开成
+  2352 Mode2 缓存（`saves\Cache\PS1\`，约 1.18 倍大小，只需一次），否则 BIOS 会进 CD PLAYER；
+  这种镜像当前自动用 PCSX-ReARMed 载入（Beetle PSX 不认合成 2352）。
+- SS / 世嘉土星：把 `sega_101.bin`（日版）或 `mpr-17933.bin`（美/欧版）放到 `system\`（各 512 KB），
+  设置 → SS 页有“添加 BIOS…”；支持区域/卡带（自动/无/后备内存/1MB/4MB）设置。
+  按键按真机 A/B/C/X/Y/Z + L/R + Start/Mode；游戏 BGM/音效在数据轨的 `SD\*.PCM` 里，
+  盘上的 CD 音轨只有一张“插入 CD 机才会播”的警告轨，不影响游戏声音。
   每个机种页底部都有“核心”下拉菜单，可选已调试核心；未登记核心显示“暂不支持”。
 
 ## 使用
@@ -53,7 +65,7 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
 - 双击 `RetroTool.exe`，先显示主界面；从菜单 `文件 → 打开 ROM…`（Ctrl+O）载入游戏。
 - 也可以把 `.gba` / `.gb` / `.gbc` / `.nds` / `.3ds` / `.iso` / `.cso` / `.pbp` /
   `.nes` / `.fds` / `.sfc` / `.smc` / `.md` / `.gen` / `.bin` /
-  `.pce` / `.sgx` / `.cue` / `.ccd` / `.img` 文件拖到主窗口里。
+  `.pce` / `.sgx` / `.cue` / `.ccd` / `.img` / `.mdx` / `.m3u` 文件拖到主窗口里。
 - 或者：`RetroTool.exe "C:\games\游戏.gba"`（命令行直接载入；其它机种同理）。
 
 窗口每次启动都按屏幕工作区（扣掉任务栏）重新计算大小，默认略小于屏幕上下边，不会记忆上次的位置和大小。
@@ -67,7 +79,8 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
   GB Wario Land 1/Super Mario Land 1、GBC Wario Land 3/Super Mario Land 2/塞尔达两章、
   PCE Bomberman '93/PC Genjin/Gradius，以及 PSP homebrew。
 - PS1 测试镜像：`TestRoms\PS\Castlevania-SOTN-CHS.cue`（汉化版，已到标题）；
-  `TestRoms\PS\SilentHill-JP.iso`（寂静岭 SLPM_861.92，PCSX 已到标题/开场）。
+  `TestRoms\PS\SilentHill-JP.iso`（寂静岭 SLPM_861.92，PCSX 已进开场；**该 ISO 是 2048 提取，
+  丢了 Mode2 Form2 的 STR/XA 数据，片头动画没有音乐；要音乐请用 2352 原盘/CUE+BIN 重新转**）。
 - PCE CD 测试镜像：`TestRoms\PCE-CD\CastlevaniaX-RondoOfBlood.cue`（配 `system\syscard3.pce`，已启动到开场）。
 - `TestRoms\README.md` 说明目录规则；`TestRoms\manifest.tsv` 记录 SHA-256 与用途。
 - 商业 ROM 不进 Git；新 ROM 丢进对应平台目录后，运行
@@ -79,8 +92,10 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
 
 - 源：`.mdx`（Daemon Tools）、`.iso`、`.cue`+`.bin`、`.ccd`+`.img`、`.img`（裸 2352）、`.chd`；
 - 目标：ISO、CUE/BIN、CHD（CHD 需要 `chdman.exe` 放程序目录或 `tools\`）；
-- MDX 会剥离 64 字节头，并按 ISO PVD 的 volume size 截掉尾部元数据；
-- **ISO 只保留第一条数据轨**；PS1/Saturn 有 CD 音轨的游戏请选 CUE/BIN 或 CHD；
+- MDX（Daemon Tools v2）：解析 64 字节头里的 `footer_offset`，按数据区长度 + ISO PVD 反推
+  “数据轨 + CD 音轨”的分界；**转 CUE/BIN 会保留 CD 音轨**（音频 2352/扇区，带 2 秒 pregap），
+  例如 Saturn《月下》会得到“数据 204,813 扇区 + 警告音轨 1,070 扇区”两个 bin；
+- **ISO 只能保留第一条数据轨**，会丢 CD 音轨（转换时会提示）；PS1/Saturn 有 CD 音轨的游戏请选 CUE/BIN 或 CHD；
 - 纯 `.bin` 需要同名 `.cue` 才能知道轨道布局。
 
 ## FC / SFC / MD 双人（同屏 2P）
@@ -214,7 +229,10 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
 
 菜单“视图 → 缩放模式”和 F2 都可以切换。
 
-> PS1 单独使用 **Bilinear** 过滤，减少 320×240 放大后的菱形/文字毛刺；其他机种保持最近邻像素清晰。
+> PS1 / SS 在**小窗口**（画面 ≤ 约 160 万像素）用 HALFTONE 平滑过滤，减少放大毛刺；
+> 更大窗口改用最近邻的快速缩放（GDI+ 双线性在 2287×1769 实测 108ms/帧，会把 60fps 拖到 25fps），
+> 像素更锐利。其他机种保持最近邻像素清晰。
+> 排查卡顿：设环境变量 `RETROTOOL_PERF_LOG=1`，程序每秒把 fps / 最长帧 / 音频欠载写进 `notes\perf.log`。
 
 ## 变速 / 逐帧 / 倒带
 
@@ -231,7 +249,8 @@ NDS / 3DS 支持竖屏（顺时针/逆时针 90°）；NDS 双窗口按画面顶
 - 逐帧模式每一帧是一份**独立输入**：按 F4 执行后组合清空。要让角色连续移动，请用普通速度游玩，或在每一帧重新写入同一个键；逐帧模式不会自动把上一帧的按键延续到下一帧。
 - 逐帧模式下，按住方向再按 `F4` 会只让这一帧带上该键；按 F4 前点一下再松开，这一下也会写入本帧。
 - `Shift+Backspace` 后退一帧；`Backspace` 按住连续倒带，最多 60 秒，逐帧精确。
-- **PS1 倒带**：1 秒一个检查点、60 秒窗口；序列化留在渲染线程，压缩在后台，实测 60fps。
+- **PS1 / SS 倒带**：1 秒一个检查点、60 秒窗口；序列化留在渲染线程，压缩在后台，实测 60fps
+  （SS 状态约 6.3~6.9 MB/次，倒带窗口占内存较多）。
 - 倒带是“最近检查点 + 输入重放”，所以能精确回到之前某一帧；手动读档或换 ROM 后历史清零。
 - 倒带和逐帧都静音；`Tab` 快进仍然是“按住临时加速”，松手回到当前常驻速度。
 - `系统设置 → 变速时声音` 默认“静音”；改成“变调跟随速度”后，慢放会降调、快放会升调。
@@ -280,14 +299,25 @@ D:\games\游戏.gba
 D:\games\游戏.rhs      ← 即时存档，所有槽位 + 快照 + 备注都在这一个文件里
 ```
 
-原生存档仍然在程序目录：
+原生存档按机种 + ROM 名放程序目录（2026-11-29 起）：
 
 ```
 saves\
-└─ Native\GBA\<游戏名>\<游戏名>.sav     ← 原生存档（原格式）
+├─ NINTENDO_GAME_BOY_ADVANCE\<ROM 名>\save1.sav    ← 电池存档（每游戏）
+├─ SONY_PLAYSTATION\memorycard1.mcd                 ← PS1 整机一张记忆卡
+├─ SEGA_SATURN\memorycard1.sav                      ← Saturn 后备内存（32 KB）
+├─ SONY_PLAYSTATION_PORTABLE\memorystick1\PSP\…     ← PSP 整张记忆棒
+└─ NINTENDO_3DS\user\Azahar\{nand,sdmc,sysdata}     ← 3DS 整机 user 目录
 ```
 
+详细规则（哪些机种一张卡、哪些每游戏、多份存档怎么选）见 [handover/4-存储布局.md](handover/4-存储布局.md)。
+
 旧版的 `saves\State\GBA\<游戏名>\slot_XX.rhs` 已经不写了，但首次载入对应 ROM 时会自动导入到新的 `.rhs`。
+
+## 倒带（仅运行时占用内存）
+
+设置 → 各机种页底部可开关倒带，并选 5/10/30/60 秒；下拉项会显示该时长的大致内存占用。
+快照只存在内存里，关闭游戏/程序自动释放，不写硬盘。NDS/3DS/PSP 也已支持；它们的快照间隔按状态大小降到 1～2 张/秒，估算见设置页。GBA 联机线、NDS 本地无线联机时自动禁用倒带。
 
 ## 关于 Windows 安全提示（重要）
 

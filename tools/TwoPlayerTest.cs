@@ -28,7 +28,7 @@ namespace RetroTool
         [STAThread]
         private static void Main(string[] args)
         {
-            if (args.Length < 2) { Console.WriteLine("usage: TwoPlayerTest <rom> <fc|sfc|md>"); return; }
+            if (args.Length < 2) { Console.WriteLine("usage: TwoPlayerTest <rom> <fc|sfc|md|pce|ps|ss>"); return; }
             string kind = args[1].ToLowerInvariant();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -48,54 +48,56 @@ namespace RetroTool
                             Check(core != null && core.HasGame, "游戏已载入");
                             if (core == null || !core.HasGame) { Finish(mf); return; }
 
-                            // 1P：默认 A = 键盘 X
-                            mf.HandleGameKeyDown(Keys.X);
-                            Check(core.GetButton(0, IdFor(kind, "a")), "1P A 到核心 port0 id=" + IdFor(kind, "a"));
-                            mf.HandleGameKeyUp(Keys.X);
-                            Check(!core.GetButton(0, IdFor(kind, "a")), "1P A 松开");
+                            KeyBindingConfig k1 = (KeyBindingConfig)Field(mf, "_keys");
+                            KeyBindingConfig k2 = (KeyBindingConfig)Field(mf, "_keys2");
+                            /* 用户的键位可能被改过（SS 实测已被改成 a=H/b=J/…）：
+                               不能按“默认键”硬编码，按当前配置里的实际绑定按键。 */
+                            Action<string, int, int, string> tap = delegate(string action, int port, int id, string label)
+                            {
+                                KeyBindingConfig map = port == 1 ? k2 : k1;
+                                Keys key = map == null ? Keys.None : map.Get(action);
+                                if (key == Keys.None)
+                                {
+                                    Check(false, label + "（该动作未绑定按键）");
+                                    return;
+                                }
+                                mf.HandleGameKeyDown(key);
+                                Check(core.GetButton(port, id), label + "（" + key + "）→ id=" + id);
+                                mf.HandleGameKeyUp(key);
+                                Check(!core.GetButton(port, id), label + " 松开");
+                            };
 
-                            // 2P：默认 A = 数字键 1
-                            mf.HandleGameKeyDown(Keys.D1);
-                            Check(core.GetButton(1, IdFor(kind, "a")), "2P A 到核心 port1 id=" + IdFor(kind, "a"));
-                            mf.HandleGameKeyUp(Keys.D1);
-                            Check(!core.GetButton(1, IdFor(kind, "a")), "2P A 松开");
-
-                            // 2P 方向 = 数字键 8
-                            mf.HandleGameKeyDown(Keys.D8);
-                            Check(core.GetButton(1, 4), "2P 上 到核心 port1 id=4");
-                            mf.HandleGameKeyUp(Keys.D8);
-                            Check(!core.GetButton(1, 4), "2P 上 松开");
-
-                            mf.HandleGameKeyDown(Keys.D0);
-                            Check(core.GetButton(1, 3), "2P Start 到核心 port1 id=3");
-                            mf.HandleGameKeyUp(Keys.D0);
-                            Check(!core.GetButton(1, 3), "2P Start 松开");
+                            tap(Actions.A, 0, IdFor(kind, "a"), "1P A 到核心 port0");
+                            tap(Actions.A, 1, IdFor(kind, "a"), "2P A 到核心 port1");
+                            tap(Actions.Up, 1, 4, "2P 上 到核心 port1");
+                            tap(Actions.Start, 1, 3, "2P Start 到核心 port1");
 
                             if (kind == "md")
                             {
-                                mf.HandleGameKeyDown(Keys.Z);
-                                Check(core.GetButton(0, 0), "MD 1P B 到核心 id=0");
-                                mf.HandleGameKeyUp(Keys.Z);
-                                mf.HandleGameKeyDown(Keys.C);
-                                Check(core.GetButton(0, 8), "MD 1P C 到核心 id=8");
-                                mf.HandleGameKeyUp(Keys.C);
-                                mf.HandleGameKeyDown(Keys.V);
-                                Check(core.GetButton(0, 10), "MD 1P X 到核心 id=10");
-                                mf.HandleGameKeyUp(Keys.V);
-                                mf.HandleGameKeyDown(Keys.B);
-                                Check(core.GetButton(0, 9), "MD 1P Y 到核心 id=9");
-                                mf.HandleGameKeyUp(Keys.B);
-                                mf.HandleGameKeyDown(Keys.N);
-                                Check(core.GetButton(0, 11), "MD 1P Z 到核心 id=11");
-                                mf.HandleGameKeyUp(Keys.N);
-                                mf.HandleGameKeyDown(Keys.M);
-                                Check(core.GetButton(0, 2), "MD 1P Mode 到核心 id=2");
-                                mf.HandleGameKeyUp(Keys.M);
+                                tap(Actions.B, 0, 0, "MD 1P B");
+                                tap(Actions.C, 0, 8, "MD 1P C");
+                                tap(Actions.MdX, 0, 10, "MD 1P X");
+                                tap(Actions.MdY, 0, 9, "MD 1P Y");
+                                tap(Actions.MdZ, 0, 11, "MD 1P Z");
+                                tap(Actions.MdMode, 0, 2, "MD 1P Mode");
+                            }
+
+                            if (kind == "ss")
+                            {
+                                /* Saturn 标准手柄：A/B/C/X/Y/Z + L/R + Start/Mode 的 RetroPad 映射
+                                   （libretro 文档：B=A、A=B、R1=C、Y=X、X=Y、L1=Z、L2=L、R2=R、Select=Mode）。 */
+                                string[] ssActions = { Actions.A, Actions.B, Actions.C, Actions.X, Actions.Y,
+                                    Actions.MdZ, Actions.L, Actions.R, Actions.Select, Actions.Start };
+                                int[] ssIds = { 0, 8, 11, 1, 9, 10, 12, 13, 2, 3 };
+                                string[] ssNames = { "A", "B", "C", "X", "Y", "Z", "L", "R", "Mode", "Start" };
+                                for (int i = 0; i < ssActions.Length; i++)
+                                {
+                                    tap(ssActions[i], 0, ssIds[i], "SS 1P " + ssNames[i]);
+                                }
                             }
 
                             if (kind == "fc")
                             {
-                                KeyBindingConfig k2 = (KeyBindingConfig)Field(mf, "_keys2");
                                 Check(k2 != null && k2.Get(Actions.Select) == Keys.None, "FC 2P 没有 Select");
                             }
                         }
@@ -122,6 +124,7 @@ namespace RetroTool
             if (kind == "sfc") return Actions.LibretroIdFor("snes", action);
             if (kind == "pce") return Actions.LibretroIdFor("pce", action);
             if (kind == "ps") return Actions.LibretroIdFor("ps", action);
+            if (kind == "ss") return Actions.LibretroIdFor("ss", action);
             return Actions.LibretroIdFor("md", action);
         }
 

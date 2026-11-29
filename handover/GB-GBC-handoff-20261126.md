@@ -1,4 +1,4 @@
-﻿# 【会话交接】GB/GBC 接入 + 开机画面 + 音频（2026-11-26）
+# 【会话交接】GB/GBC 接入 + 开机画面 + 音频（2026-11-26）
 
 > **项目总目标（必读）**：RetroTool = 像真机一样的 GBA/多机种模拟器 + 方便游玩/TAS/改 ROM 的工具；
 > 验收以真机/参考实现（mGBA）为基准，游戏只作验收用例。详见 [0-项目总目标.md](0-项目总目标.md)。
@@ -161,4 +161,4 @@
 - **核心选项值必须 UTF-8**：ANSI 编码会让带非 ASCII 字符的选项被核心静默忽略；
 - **GUI 自动化**：改 ComboBox 用 `CB_SETCURSEL` + `WM_COMMAND(CBN_SELCHANGE)`，
   点按钮 `BM_CLICK`；`PrintWindow` 截图前先 `SetProcessDPIAware()`（否则 300% DPI 只截 1/3）；
-- `MainFormStateTest.exe` 会改 `config\settings.txt`（音量/失焦策略），跑完记得恢复用户设置。
+- `tools\bin\MainFormStateTest.exe` 会改 `config\settings.txt`（音量/失焦策略），跑完记得恢复用户设置。

@@ -30,7 +30,7 @@
 - 锁定三层：`Selecting` 取消 + `SelectedIndexChanged` 兜底（程序改索引不触发 Selecting）+ 非当前页控件禁用；
   底部提示条写明“正在运行 X：只能修改本机种…”；
 - 已接入页：GB/C（机型/调色板/SGB 边框/BIOS 状态）、GBA（开机画面+入口说明）、NDS（见 2.3–2.6）；
-- 证据：`SettingsTabsTest.exe` **38 项全过**（含真实 `WM_LBUTTONDOWN` 点被锁页仍停在当前页）；
+- 证据：`tools\bin\SettingsTabsTest.exe` **38 项全过**（含真实 `WM_LBUTTONDOWN` 点被锁页仍停在当前页）；
   截图 `_scratch\gbpal\tabs-gb6.png`（载 GB）、`tabs-nds2.png`（载 NDS）、`tabs-general.png`（未载入）。
 
 ### 2.2 GB 补齐
@@ -89,11 +89,11 @@
 
 - 现象：启动 RetroTool（无 ROM）→ 文件→打开 ROM（或拖放）→ 进程直接消失；`RetroTool.exe <rom>` 启动则正常；
 - 证据：WER 多次报 `RetroTool.exe` 崩溃于 **mgba_libretro.dll**、`0xC0000005`、offset `0xcecc2`（19:50/19:52/20:17/20:21）；
-  用 `CrossCoreTest.exe - <rom>` 复现退出码 `-532462766`；打开 `RETROTOOL_SAVE_TRACE=1` 后日志停在
+  用 `tools\bin\CrossCoreTest.exe - <rom>` 复现退出码 `-532462766`；打开 `RETROTOOL_SAVE_TRACE=1` 后日志停在
   `getSaveRamSize`（`SaveSram` 还没载入游戏就调 `retro_get_memory_size(SAVE_RAM)`）；
 - 修复：`LibretroCore.GetMemoryData/GetMemorySize` 在 `!_loaded` 时返回空/0；`SaveSram` 按 `HasGame` 提前返回；
   `FlushRtc` 加 `_loaded` 守卫（防御）；
-- 验证：`CrossCoreTest.exe` 5 条路径全过（空→GBA、空→NDS、GBA→NDS、NDS→GBA、GBA→GBA），修复后新增崩溃事件 **0**；
+- 验证：`tools\bin\CrossCoreTest.exe` 5 条路径全过（空→GBA、空→NDS、GBA→NDS、NDS→GBA、GBA→GBA），修复后新增崩溃事件 **0**；
   交互式打开（`LoadRom`）与启动路径（`LoadInitialGame`）都覆盖。
 
 ### 2.8 修 GBA/GB 爆音
@@ -131,7 +131,7 @@
 | 配置 | `linkmode=Off`、`bootanim=On`、`gbmodel=Auto`、`gbpal=Grayscale`、`sgbborders=On`、`ndsview=Split`、`ndstouch=Touch`、`ndsboot=On`、`ndsgba=`（默认不插卡）、`windowfree=Off` |
 | 备份 | `_backup-menutabs-20261126_1946`（设置改版前）、`_backup-nds-20261126_2005`、`_backup-nds-window-20261126_2018`、`_backup-crashfix-20261126_2029`、`_backup-audio-gba-20261126_2037`、`_backup-gbsmooth-20261126_2045`；更早：`_backup-gbpal-*`、`_backup-gb-*`、`_backup-gbrtc-*`、`_backup-audio-boot-*` |
 | 旧 exe | `_scratch\RetroTool_before_nds.exe`（268,800 B）、`_scratch\RetroTool_before_gbsmooth.exe`（289,792 B @20:34） |
-| 测试工具 | `CrossCoreTest.exe`（加载路径矩阵）、`SettingsTabsTest.exe`、`MainFormStateTest.exe`、`StateFileTest.exe`、`AudioTest.exe`；脚本 `_scratch\gb-long.ps1`、`gb-soak.ps1`、`gbpal-test.ps1`、`gb-mbc-smoke.ps1`、`nds-touch-test.ps1`；音频 `audio-monitor.exe`、`wav-clicks.exe` |
+| 测试工具 | `tools\bin\CrossCoreTest.exe`（加载路径矩阵）、`tools\bin\SettingsTabsTest.exe`、`tools\bin\MainFormStateTest.exe`、`tools\bin\StateFileTest.exe`、`tools\bin\AudioTest.exe`；脚本 `_scratch\gb-long.ps1`、`gb-soak.ps1`、`gbpal-test.ps1`、`gb-mbc-smoke.ps1`、`nds-touch-test.ps1`；音频 `audio-monitor.exe`、`wav-clicks.exe` |
 
 ## 4. 已知限制（诚实清单）
 
@@ -158,7 +158,7 @@
 ## 6. 踩过的坑（给下一次）
 
 1. **空载时不能问核心要内存**：`retro_get_memory_size(SAVE_RAM)` 在 mGBA 没 `retro_load_game` 时会空指针
-   （0xC0000005，用户看到“软件消失”）；`GetMemoryData/GetMemorySize` 已加 `_loaded` 守卫，加载流程回归用 `CrossCoreTest.exe`；
+   （0xC0000005，用户看到“软件消失”）；`GetMemoryData/GetMemorySize` 已加 `_loaded` 守卫，加载流程回归用 `tools\bin\CrossCoreTest.exe`；
 2. **音频启发式必须按机种 + 时间窗 + 静音门控**：GB 的 5ms 平滑对 GBA 是灾难（2.5s 227 次），对 GB 自己整局开也糊
    （20s 1232 次）；`GapHeuristics` 只给 GB/GBC，且只在开局 4 秒、真静音 ≥20ms 后触发；
 3. **别固定 48k**：GBA/GB/NDS 核心都是 32768，线性重采样会额外失真；默认原生率，`RETROTOOL_AUDIO_RATE_MODE=fixed` 回退；
@@ -182,12 +182,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$R\build.ps1"
 # 三平台冒烟（看 platform / av / audio_input_rate / audio_stats）
 & "$R\RetroTool.exe" "<rom>" --smoke
 # 加载路径矩阵（空窗口→GBA/NDS、跨核心、GBA→GBA）
-& "$R\CrossCoreTest.exe" - "D:\...\晓月.gba"
-& "$R\CrossCoreTest.exe" "D:\...\晓月.gba" "D:\...\苍月.nds"
+& "$R\tools\bin\CrossCoreTest.exe" - "D:\...\晓月.gba"
+& "$R\tools\bin\CrossCoreTest.exe" "D:\...\晓月.gba" "D:\...\苍月.nds"
 # 设置选项卡结构/锁定
-& "$R\SettingsTabsTest.exe"
+& "$R\tools\bin\SettingsTabsTest.exe"
 # 存档/倒带回归（GB/GBC/GBA）
-& "$R\MainFormStateTest.exe" "<rom>"
+& "$R\tools\bin\MainFormStateTest.exe" "<rom>"
 # 音频：录音 + 5ms 峰值 + 单样本尖峰分析；统计
 & "$R\_scratch\audio-monitor.exe" "$R\_scratch\a.wav" 25
 & "$R\_scratch\wav-clicks.exe" "$R\_scratch\a.wav"

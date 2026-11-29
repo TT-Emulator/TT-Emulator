@@ -77,7 +77,7 @@
 - 冒烟（`--smoke`）和自动化测试（`MainForm(..., skipSlot2Prompt: true)`）不弹窗；
 - 设置 → NDS 页新增勾选框“载入 NDS 游戏时询问要不要插 GBA 卡”，可改回来。
 
-交互实测（`Slot2PromptProbe.exe`，起真 `RetroTool.exe` 再发消息）：
+交互实测（`tools\bin\Slot2PromptProbe.exe`，起真 `RetroTool.exe` 再发消息）：
 
 ```
 PROMPT=ok
@@ -116,11 +116,11 @@ CLICKED=插卡并启动  → ALIVE_AFTER=True （游戏正常起来）
 
 | 用例 | 命令 | 结果 |
 |---|---|---|
-| GBA 存档/倒带回归 | `MainFormStateTest.exe <晓月.gba>` | **[done] all ok**（113 项） |
-| GB 存档/倒带回归 | `MainFormStateTest.exe <Wario Land 1.gb>` | **[done] all ok** |
-| NDS 即时存档（含 v4 元数据） | `MainFormStateTest.exe <苍月.nds>` | 槽位 5 记录 Slot-2 ✅；存/读档 ✅；倒带 5 条 **预期失败**（NDS 本来禁用倒带）；2 条标题文案检查在 NDS 下是老问题（读档成功、标题里也有“已读取 …”，是检测时机问题） |
-| 跨核心加载矩阵 | `CrossCoreTest.exe` 4 条（空→GBA、空→NDS、GBA→NDS、NDS→GBA） | 全部 `exit=0` + `done` |
-| 设置页签锁定 | `SettingsTabsTest.exe` | **[done] all ok**（NDS 页含新勾选框） |
+| GBA 存档/倒带回归 | `tools\bin\MainFormStateTest.exe <晓月.gba>` | **[done] all ok**（113 项） |
+| GB 存档/倒带回归 | `tools\bin\MainFormStateTest.exe <Wario Land 1.gb>` | **[done] all ok** |
+| NDS 即时存档（含 v4 元数据） | `tools\bin\MainFormStateTest.exe <苍月.nds>` | 槽位 5 记录 Slot-2 ✅；存/读档 ✅；倒带 5 条 **预期失败**（NDS 本来禁用倒带）；2 条标题文案检查在 NDS 下是老问题（读档成功、标题里也有“已读取 …”，是检测时机问题） |
+| 跨核心加载矩阵 | `tools\bin\CrossCoreTest.exe` 4 条（空→GBA、空→NDS、GBA→NDS、NDS→GBA） | 全部 `exit=0` + `done` |
+| 设置页签锁定 | `tools\bin\SettingsTabsTest.exe` | **[done] all ok**（NDS 页含新勾选框） |
 | NDS 存档落盘 | `_scratch\nds-save-verify.ps1` | 中文目录/英文目录/急关窗 三组均 8192 B |
 
 ## 7. 边界与未做（诚实清单）
@@ -152,14 +152,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$R\build.ps1"
 # 存档落盘三组对照（中文/英文/急关窗）
 powershell -NoProfile -ExecutionPolicy Bypass -File "$R\_scratch\nds-save-verify.ps1"
 # 真实 MainForm 里的 NDS 存档流程（不弹槽位询问框）
-& "$R\NdsSaveFlowTest.exe" "$nds" "$R\cores\melonDS_libretro.dll" --name "041.恶魔城 苍月的十字架(简)(汉)(sh" --nostate --wait 10000
+& "$R\tools\bin\NdsSaveFlowTest.exe" "$nds" "$R\cores\melonDS_libretro.dll" --name "041.恶魔城 苍月的十字架(简)(汉)(sh" --nostate --wait 10000
 # Slot-2 询问框（起真 exe；--accept 会点「插卡并启动」）
-& "$R\Slot2PromptProbe.exe" "$R\RetroTool.exe" "$nds"
-& "$R\Slot2PromptProbe.exe" "$R\RetroTool.exe" "$nds" --accept
+& "$R\tools\bin\Slot2PromptProbe.exe" "$R\RetroTool.exe" "$nds"
+& "$R\tools\bin\Slot2PromptProbe.exe" "$R\RetroTool.exe" "$nds" --accept
 # 设置页签 / 跨核心 / 存档回归
-& "$R\SettingsTabsTest.exe"
-& "$R\CrossCoreTest.exe" - "$nds"
-& "$R\MainFormStateTest.exe" <gba/gb rom>
+& "$R\tools\bin\SettingsTabsTest.exe"
+& "$R\tools\bin\CrossCoreTest.exe" - "$nds"
+& "$R\tools\bin\MainFormStateTest.exe" <gba/gb rom>
 ```
 
 ## 10. 下一步

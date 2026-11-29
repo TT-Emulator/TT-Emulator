@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -71,7 +71,7 @@ namespace RetroTool
                 GamepadMapping gm;
                 if (platformGamepads == null || !platformGamepads.TryGetValue(def.Id, out gm) || gm == null)
                 {
-                    gm = GamepadMapping.CreateDefault();
+                    gm = GamepadMapping.CreateDefaultFor(def.Id);
                 }
                 _platformIds.Add(def.Id);
                 _platformKeys[def.Id] = kc.Clone();
@@ -87,7 +87,7 @@ namespace RetroTool
                     GamepadMapping gm2;
                     if (platformGamepads2 == null || !platformGamepads2.TryGetValue(def.Id, out gm2) || gm2 == null)
                     {
-                        gm2 = GamepadMapping.CreateDefault();
+                        gm2 = GamepadMapping.CreateDefaultFor(def.Id);
                     }
                     _platformKeys2[def.Id] = kc2.Clone();
                     _platformPads2[def.Id] = gm2.Clone();
@@ -336,12 +336,12 @@ namespace RetroTool
                     if (PlayerFor(page) == 2 && _platformKeys2.ContainsKey(tag))
                     {
                         _platformKeys2[tag].ResetGameFor(tag, 2);
-                        _platformPads2[tag].Reset();
+                        _platformPads2[tag].ResetFor(tag);
                     }
                     else
                     {
                         _platformKeys[tag].ResetGameFor(tag);
-                        _platformPads[tag].Reset();
+                        _platformPads[tag].ResetFor(tag);
                     }
                 }
                 RefreshPage(page);
@@ -353,7 +353,7 @@ namespace RetroTool
             tip.Text = analog
                 ? "说明：\r\n· 键盘键/手柄映射只影响本机种；\r\n· 游戏键不能带 Ctrl/Shift；\r\n· 摇杆灵敏度只缩放模拟量（50%~200%）。"
                 : "说明：\r\n· 系统键位各机种共用；\r\n· 机种页的键盘键、手柄映射只影响本机种；\r\n· 游戏键不能带 Ctrl/Shift；\r\n· 同一页里后设置的生效；\r\n· Ctrl+F1~F12 / Shift+F1~F12\r\n  是固定存档组合，不在这里。";
-            tip.SetBounds(456, 150, 236, analog ? 96 : 300);
+            tip.SetBounds(440, 150, 250, analog ? 96 : 300);
             page.Controls.Add(tip);
 
             RefreshPage(page);
@@ -462,7 +462,7 @@ namespace RetroTool
             GamepadMapping m;
             if (!dict.TryGetValue((string)page.Tag, out m))
             {
-                m = GamepadMapping.CreateDefault();
+                m = GamepadMapping.CreateDefaultFor((string)page.Tag);
                 dict[(string)page.Tag] = m;
             }
             return m;

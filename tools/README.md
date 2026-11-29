@@ -1,4 +1,4 @@
-# tools — 测试工具与脚本
+﻿# tools — 测试工具与脚本
 
 - `*.cs`：测试工具源码，和项目一起编译。
 - `bin\`：已编译的测试工具 `.exe`（原在项目根目录，2026-11-28 整理时移入）。
@@ -10,7 +10,7 @@
 从**项目根目录**运行，工作目录保持根目录，例如：
 
 ```powershell
-.\tools\bin\PspSoakTest.exe "TestRoms\PS\Castlevania-SOTN-CHS.cue" cores\pcsx_rearmed_libretro.dll --secs 20
+.\tools\bin\PspSoakTest.exe "TestRoms\PS\Castlevania-SOTN-CHS.cue" cores\SONY_PLAYSTATION\core\pcsx_rearmed_libretro.dll --secs 20
 .\tools\bin\TwoPlayerTest.exe "TestRoms\FC\Contra.nes" fc
 .\tools\bin\SettingsTabsTest.exe
 ```
@@ -19,4 +19,29 @@
 目录联接（junction），指回项目根目录。原因是这些工具用 `AppDomain.CurrentDomain.BaseDirectory`
 找核心/BIOS/存档；不建联接的话，移到 `tools\bin` 后会找不到。
 
+## SS（世嘉土星）测试工具（2026-11-29）
+
+| 工具 | 用途 |
+|---|---|
+| `bin\SsProbe.exe <core> <rom> [--secs N] [--shot-dir D] [--keys "50:start"]` | 核心级逐秒 fps/长帧/截图，可注入按键 |
+| `bin\SsStateTest.exe <rom> [core]` | 真实 MainForm：平台识别、即时存档/读档、倒带快照、32 KB 后备内存 |
+| `bin\SsSettingsTest.exe` | SS 设置页（BIOS 状态/区域/卡带/核心）并截图 |
+| `bin\Ss2352.exe <iso> <out.cue>` | 2048 数据 ISO → MODE1/2352（验证读盘/启动速度的实验工具） |
+| `bin\ScaleBench.exe [宽 高]` | 实测各缩放方案耗时（定位大窗口绘制卡顿：GDI+ 双线性 vs StretchDIBits） |
+| `bin\Ps1OptProbe.exe <core> <rom> <none|ntsc-j|ntsc-u|pal>` | PS1 探针：设区域后跑 N 帧存截图，配合 `RETROTOOL_CORE_LOG=1` 看选了哪个 BIOS |
+| `bin\Iso2352M2.exe <iso> <out.cue>` | 2048 数据 ISO → 合成 Mode2/2352（诊断 PS1 防拷校验/CD PLAYER 用） |
+| `SsAcceptance.ps1` | 一键验收（核心/BIOS/帧率/按键/设置/存档），报告 `_scratch\ss-acceptance-last.txt` |
+
+> PS1 的 2048 数据镜像（.iso / MODE1/2048 cue）载入时会自动展开到 `saves\Cache\PS1\<游戏>\`
+> （合成 2352，约 1.18 倍大小，只需一次）；缓存可直接删，下次重新生成。
+
+> 排查“卡不卡”：启动前设 `RETROTOOL_PERF_LOG=1`，程序每秒把 fps/paint/最长帧/音频欠载/倒带快照数
+> 写进 `notes\perf.log`（SS 实测日志见 `notes\reports\ss-perf-20261129.log`）。
+
 > 不要单独复制 `tools\bin` 到别的目录，junction 会失效。需要打包时复制整个项目根目录。
+### 存储迁移
+
+| 工具 | 用途 |
+|---|---|
+| `MigrateStorage.ps1` | 旧布局（扁平 cores、system\、saves\Native、MemoryCards）→ 新布局（cores\<机种全称>\core|bios、saves\<机种全称>\…）；先备份到 `notes\backups\storage-<时间戳>\`，可加 `-WhatIf` 预演 |
+| `bin\CoreOptionsProbe.exe <core>` | 读出核心 `SET_CORE_OPTIONS` 选项/默认值/可选值（`RETROTOOL_CAPTURE_CORE_OPTIONS=1`），用于功能矩阵/专业设置 |
