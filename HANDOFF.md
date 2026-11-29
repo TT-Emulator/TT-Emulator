@@ -4,7 +4,7 @@
 > 当前 `RetroTool.exe`：**761,344 B**，SHA-256 `83216A4EEEA0B0B84B8109FC56BA6D854E730B1113C107432A31F00CBCCED062`；
 > 构建时间 2026-11-29 22:49:53；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
-> **Git 同步：`TT-Emulator-Repo` master 提交 `d38327e`（2026-11-29 22:45，记忆卡管理器/300% DPI/VMU/PS2 McFS/.rtsave 统一容器同步）。**
+> **Git 同步：`TT-Emulator-Repo` master 提交 `a56789e`（2026-11-29 22:51，记忆卡管理器/300% DPI/VMU/PS2 McFS/.rtsave/PCE BRAM/PS2 图标同步）。**
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
 > - **存储布局重构（第四十四轮）**：`cores\<机种全称>\core|bios`、`saves\<机种全称>\…`；PS/SS/PCE-CD 单卡文件，PSP/3DS 整机目录；多份存档用户选择并写回选中文件；旧数据已迁移（备份在 `notes\backups\storage-*`）。详见 [4-存储布局.md](handover/4-存储布局.md)。
 > - **NDS 竖屏双方向**（CW/CCW），分离式/贴合/自由双窗口三种呈现都保留，切换即时生效；
