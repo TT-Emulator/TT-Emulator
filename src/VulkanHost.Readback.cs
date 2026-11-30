@@ -9,7 +9,7 @@ namespace RetroTool
     {
         private sealed class RbSlot
         {
-            public IntPtr Buffer, Memory, Fence, Cmd;
+            public IntPtr Buffer, Memory, Fence, Cmd, Mapped;
             public ulong Size;
             public bool Inited, Pending;
             public int W, H, Fmt;
@@ -17,6 +17,7 @@ namespace RetroTool
 
         private readonly RbSlot[] _rb = { new RbSlot(), new RbSlot() };
         private int _rbNext;
+        private static void LogRb(string s) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + s + "\\r\\n"); } catch { } }
         private long _capCount, _capReadTicks, _capRecTicks;
 
         private bool InitRb(RbSlot s)
@@ -77,6 +78,7 @@ namespace RetroTool
             mai.memoryTypeIndex = (uint)memType;
             if (_allocateMemory(_device, ref mai, IntPtr.Zero, out s.Memory) != 0) return false;
             if (_bindBufferMemory(_device, s.Buffer, s.Memory, 0) != 0) return false;
+            if (_mapMemory(_device, s.Memory, 0, need, 0, out s.Mapped) != 0) return false;
             s.Size = need; s.Fmt = fmt;
             return true;
         }
@@ -158,42 +160,38 @@ namespace RetroTool
             Marshal.FreeHGlobal(fencePtr);
             if (wr != 0) return null;
             int w = s.W, h = s.H;
-            IntPtr data;
-            if (_mapMemory(_device, s.Memory, 0, (ulong)(w * h * 4), 0, out data) != 0) return null;
-            byte[] bytes = new byte[w * h * 4];
-            Marshal.Copy(data, bytes, 0, bytes.Length);
-            _unmapMemory(_device, s.Memory);
-
+            if (s.Mapped == IntPtr.Zero) return null;
             bool rgba = s.Fmt == 37;
             Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
             try
             {
-                byte[] row = new byte[w * 4];
-                for (int y = 0; y < h; y++)
+                if (rgba)
                 {
-                    int src = y * w * 4;
-                    if (rgba)
+                    unsafe
                     {
-                        for (int x = 0; x < w; x++)
+                        uint* srcp = (uint*)s.Mapped;
+                        byte* dstp = (byte*)bd.Scan0;
+                        int n = w * h;
+                        for (int i = 0; i < n; i++)
                         {
-                            row[x * 4 + 0] = bytes[src + x * 4 + 2];
-                            row[x * 4 + 1] = bytes[src + x * 4 + 1];
-                            row[x * 4 + 2] = bytes[src + x * 4 + 0];
-                            row[x * 4 + 3] = 255;
+                            uint v = srcp[i];
+                            dstp[i * 4 + 0] = (byte)((v >> 16) & 0xFF);
+                            dstp[i * 4 + 1] = (byte)((v >> 8) & 0xFF);
+                            dstp[i * 4 + 2] = (byte)(v & 0xFF);
+                            dstp[i * 4 + 3] = 255;
                         }
                     }
-                    else
+                }
+                else
+                {
+                    unsafe
                     {
-                        for (int x = 0; x < w; x++)
-                        {
-                            row[x * 4 + 0] = bytes[src + x * 4 + 0];
-                            row[x * 4 + 1] = bytes[src + x * 4 + 1];
-                            row[x * 4 + 2] = bytes[src + x * 4 + 2];
-                            row[x * 4 + 3] = 255;
-                        }
+                        byte* srcp = (byte*)s.Mapped;
+                        byte* dstp = (byte*)bd.Scan0;
+                        int n = w * h * 4;
+                        for (int i = 0; i < n; i++) dstp[i] = srcp[i];
                     }
-                    Marshal.Copy(row, 0, new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), w * 4);
                 }
             }
             finally { bmp.UnlockBits(bd); }
@@ -209,19 +207,31 @@ namespace RetroTool
             int fmt = Marshal.ReadInt32(imagePtr, 52);
             if (image == IntPtr.Zero) return null;
 
+            _capCount++;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int idx = _rbNext;
             _rbNext ^= 1;
             RbSlot s = _rb[idx];
-            if (!InitRb(s)) return null;
+            if (!InitRb(s)) { LogRb("InitRb failed"); return null; }
 
             Bitmap result = null;
             if (s.Pending)
             {
                 result = ReadRb(s);
                 s.Pending = false;
+                if (result == null) LogRb("ReadRb null " + s.W + "x" + s.H);
             }
-            if (!EnsureRbBuffer(s, width, height, fmt)) return result;
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!EnsureRbBuffer(s, width, height, fmt)) { LogRb("EnsureRbBuffer failed " + width + "x" + height + " fmt=" + fmt); return result; }
             RecordRb(s, image, layout, width, height);
+            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+            _capReadTicks += t1 - t0; _capRecTicks += t2 - t1;
+            if (_capCount % 60 == 0)
+            {
+                LogRb("cap# " + _capCount + " read=" + (_capReadTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / 60).ToString("0.0") +
+                    " rec=" + (_capRecTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / 60).ToString("0.0"));
+                _capReadTicks = 0; _capRecTicks = 0;
+            }
             return result;
         }
     }

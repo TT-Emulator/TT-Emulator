@@ -27,13 +27,14 @@ $tools = @(
     @{ main = 'RetroTool.SdlSensorProbe';  src = 'tools\SdlSensorProbe.cs';  out = 'tools\bin\SdlSensorProbe.exe' },
     @{ main = 'RetroTool.ControllerProbe';  src = 'tools\ControllerProbe.cs';  out = 'tools\bin\ControllerProbe.exe' },
     @{ main = 'RetroTool.AudioEndpointProbe';  src = 'tools\AudioEndpointProbe.cs';  out = 'tools\bin\AudioEndpointProbe.exe' },
-    @{ main = 'RetroTool.DualSenseHidProbe';  src = 'tools\DualSenseHidProbe.cs';  out = 'tools\bin\DualSenseHidProbe.exe' }
+    @{ main = 'RetroTool.DualSenseHidProbe';  src = 'tools\DualSenseHidProbe.cs';  out = 'tools\bin\DualSenseHidProbe.exe' },
+    @{ main = 'RetroTool.GamepadProbeTest';  src = 'tools\GamepadProbeTest.cs';  out = 'tools\bin\GamepadProbeTest.exe' }
 )
 
 $failed = 0
 foreach ($t in $tools) {
     $out = Join-Path $root $t.out
-    $args = @('/nologo', '/target:exe', '/platform:x64', '/langversion:latest', '/codepage:65001',
+    $args = @('/nologo', '/target:exe', '/platform:x64', '/langversion:latest', '/unsafe', '/codepage:65001',
         "/main:$($t.main)", "/out:$out", (Join-Path $root $t.src)) + $src
     foreach ($r in $refs) { $args += "/r:$r" }
     & $roslyn $args 2>&1 | Where-Object { $_ -notmatch 'warning' } | Select-Object -First 6

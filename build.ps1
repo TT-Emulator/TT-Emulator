@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $roslyn = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 $legacy = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -12,7 +12,7 @@ $manifest = Join-Path $root 'app.manifest'
 $icon = Join-Path $root 'assets\icons\app.ico'
 $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
 
-& $csc /nologo /target:winexe /platform:x64 /langversion:latest /codepage:65001 /win32manifest:$manifest `
+& $csc /nologo /target:winexe /platform:x64 /langversion:latest /unsafe /codepage:65001 /win32manifest:$manifest `
     /win32icon:$icon /resource:$icon,RetroTool.app.ico /out:$out `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:NAudio.dll $src
 
