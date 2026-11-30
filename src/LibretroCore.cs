@@ -534,6 +534,7 @@ namespace RetroTool
             _saveDir = _defaultSaveDir;
             Directory.CreateDirectory(_systemDir);
             Directory.CreateDirectory(_saveDir);
+            for (int p = 0; p < SensorPorts; p++) _accel[p, 1] = -1.0f; // 无传感器时：平放、重力向下
         }
 
         /// <summary>
@@ -2921,14 +2922,11 @@ namespace RetroTool
 
         /* ---------------- 6 轴（加速度计 + 陀螺仪） ---------------- */
 
-        private bool _sensorAccelEnabled;
-        private bool _sensorGyroEnabled;
-        private float _accelX;
-        private float _accelY = -1.0f;   // 静止时 -1G（向下）
-        private float _accelZ;
-        private float _gyroX;
-        private float _gyroY;
-        private float _gyroZ;
+        private const int SensorPorts = 4;
+        private readonly bool[] _sensorAccelEnabled = new bool[SensorPorts];
+        private readonly bool[] _sensorGyroEnabled = new bool[SensorPorts];
+        private readonly float[,] _accel = new float[SensorPorts, 3];
+        private readonly float[,] _gyro = new float[SensorPorts, 3];
         private long _sensorGetCalls;
 
         internal delegate bool SensorSetStateCb(uint port, int action, uint rate);
@@ -2945,25 +2943,33 @@ namespace RetroTool
         private SensorGetInputCb _sensorGetInputCb;
 
         internal long SensorGetCalls { get { return System.Threading.Interlocked.Read(ref _sensorGetCalls); } }
-        internal bool SensorAccelEnabled { get { return _sensorAccelEnabled; } }
-        internal bool SensorGyroEnabled { get { return _sensorGyroEnabled; } }
+        internal bool SensorAccelEnabled { get { return _sensorAccelEnabled[0]; } }
+        internal bool SensorGyroEnabled { get { return _sensorGyroEnabled[0]; } }
 
         /// <summary>设置 6 轴数值：加速度单位 G（静止 Y=-1），陀螺仪单位 rad/s。</summary>
         public void SetMotion(float ax, float ay, float az, float gx, float gy, float gz)
         {
-            _accelX = ax; _accelY = ay; _accelZ = az;
-            _gyroX = gx; _gyroY = gy; _gyroZ = gz;
+            SetMotion(0, ax, ay, az, gx, gy, gz);
+        }
+
+        /// <summary>按 libretro 端口设置 6 轴（P1=0）。</summary>
+        public void SetMotion(int port, float ax, float ay, float az, float gx, float gy, float gz)
+        {
+            int p = (port >= 0 && port < SensorPorts) ? port : 0;
+            _accel[p, 0] = ax; _accel[p, 1] = ay; _accel[p, 2] = az;
+            _gyro[p, 0] = gx; _gyro[p, 1] = gy; _gyro[p, 2] = gz;
         }
 
         private bool SensorSetState(uint port, int action, uint rate)
         {
+            int p = port < SensorPorts ? (int)port : 0;
             try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "sensor-trace.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " SET port=" + port + " action=" + action + " rate=" + rate + "\r\n"); } catch { }
             switch (action)
             {
-                case 0: _sensorAccelEnabled = true; return true;    // ACCELEROMETER_ENABLE
-                case 1: _sensorAccelEnabled = false; return true;   // DISABLE
-                case 2: _sensorGyroEnabled = true; return true;     // GYROSCOPE_ENABLE
-                case 3: _sensorGyroEnabled = false; return true;    // DISABLE
+                case 0: _sensorAccelEnabled[p] = true; return true;    // ACCELEROMETER_ENABLE
+                case 1: _sensorAccelEnabled[p] = false; return true;   // DISABLE
+                case 2: _sensorGyroEnabled[p] = true; return true;     // GYROSCOPE_ENABLE
+                case 3: _sensorGyroEnabled[p] = false; return true;    // DISABLE
             }
             return false;
         }
@@ -2971,6 +2977,7 @@ namespace RetroTool
         private float SensorGetInput(uint port, uint id)
         {
             System.Threading.Interlocked.Increment(ref _sensorGetCalls);
+            int p = port < SensorPorts ? (int)port : 0;
             if (_sensorGetCalls <= 6)
             {
                 try
@@ -2982,12 +2989,12 @@ namespace RetroTool
             }
             switch (id)
             {
-                case 0: return _accelX;
-                case 1: return _accelY;
-                case 2: return _accelZ;
-                case 3: return _gyroX;
-                case 4: return _gyroY;
-                case 5: return _gyroZ;
+                case 0: return _accel[p, 0];
+                case 1: return _accel[p, 1];
+                case 2: return _accel[p, 2];
+                case 3: return _gyro[p, 0];
+                case 4: return _gyro[p, 1];
+                case 5: return _gyro[p, 2];
             }
             return 0f;
         }
