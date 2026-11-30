@@ -1231,9 +1231,18 @@ internal sealed class MainForm : Form
 			LoadTrace("before LoadGame");
 			if (!BootCoreForGame(_platform, SaveDirFor(_platform, _gameName), _romPath))
 			{
-				MessageBox.Show(LoadFailureText(_platform), "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
-				_failed = true;
-				return false;
+				/* WiiU 加密盘缺 disc key：让用户补一个再试一次（与 LoadRom 的路径一致）。 */
+				if (_platform == RetroPlatform.WiiU && TryPromptWiiUDiscKey(_romPath) &&
+					BootCoreForGame(_platform, SaveDirFor(_platform, _gameName), _romPath))
+				{
+					// 补 key 成功，继续
+				}
+				else
+				{
+					MessageBox.Show(LoadFailureText(_platform), "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+					_failed = true;
+					return false;
+				}
 			}
 			LoadTrace("after LoadGame");
 			SetupSram();
@@ -1435,6 +1444,15 @@ internal sealed class MainForm : Form
 		ToolStripMenuItem miMemCard = new ToolStripMenuItem("记忆卡管理器…");
 		miMemCard.Click += delegate { OpenMemoryCardManager(); };
 		toolStripMenuItem10.DropDownItems.Add(miMemCard);
+		ToolStripMenuItem miWiiUDecrypt = new ToolStripMenuItem("WiiU光盘解密…");
+		miWiiUDecrypt.Click += delegate
+		{
+			using (WiiUDecryptForm form = new WiiUDecryptForm())
+			{
+				form.ShowDialog(this);
+			}
+		};
+		toolStripMenuItem10.DropDownItems.Add(miWiiUDecrypt);
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		_miLink = new ToolStripMenuItem("联机（GBA 联机线）…");
 		_miLink.Click += delegate
@@ -1841,6 +1859,47 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	/// <summary>WiiU .wud/.wux 缺 disc key 时让用户补一个，追加进 Cemu 密钥库。</summary>
+	private bool TryPromptWiiUDiscKey(string romPath)
+	{
+		string ext = Path.GetExtension(romPath ?? "").ToLowerInvariant();
+		if (ext != ".wud" && ext != ".wux") return false;
+		string key = TextPromptForm.Ask(this, "缺少 WiiU 光盘密钥",
+			"Cemu 没有在密钥库里找到这张盘的 disc key。\r\n" +
+			"请填写 32 位十六进制密钥（会保存到本机密钥库，仅用于你自己的测试盘）：",
+			"", delegate(string s)
+			{
+				if (string.IsNullOrEmpty(s)) return "密钥不能为空";
+				if (s.Length != 32) return "长度必须是 32 个十六进制字符";
+				for (int i = 0; i < s.Length; i++)
+				{
+					char c = s[i];
+					bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+					if (!hex) return "只能包含 0-9 / a-f";
+				}
+				return null;
+			});
+		if (key == null) return false;
+		try
+		{
+			string keysPath = Path.Combine(FirmwareCheck.Root("wiiu"), "keys.txt");
+			string dir = Path.GetDirectoryName(keysPath);
+			if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+			string line = key.ToLowerInvariant() + " # " + Path.GetFileName(romPath) + " (user)";
+			bool needNewline = File.Exists(keysPath) && new FileInfo(keysPath).Length > 0;
+			File.AppendAllText(keysPath, (needNewline ? "\r\n" : "") + line + "\r\n",
+				new System.Text.UTF8Encoding(false));
+			ShowTitleInfo("已加入密钥库：" + Path.GetFileName(keysPath));
+			return true;
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show(this, "写入密钥库失败：\r\n" + ex.Message, "WiiU 密钥",
+				MessageBoxButtons.OK, MessageBoxIcon.Warning);
+			return false;
+		}
+	}
+
 	private void OpenRomDialog()
 	{
 		string text = AskForRom();
@@ -2001,9 +2060,19 @@ internal sealed class MainForm : Form
 			PrepareSaveSelection();
 			if (!BootCoreForGame(platform, SaveDirFor(platform, fileNameWithoutExtension), fullPath))
 			{
-				MessageBox.Show(LoadFailureText(_platform), "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
-				TryRestore(romPath);
-				return;
+				/* WiiU 的 .wud/.wux 是加密盘：Cemu 找不到 disc key 时会 loaded=False。
+				   这里让用户补一个 32 位密钥，追加进密钥库后重试一次；.wua 不需要。 */
+				if (platform == RetroPlatform.WiiU && TryPromptWiiUDiscKey(fullPath) &&
+					BootCoreForGame(platform, SaveDirFor(platform, fileNameWithoutExtension), fullPath))
+				{
+					// 补 key 后加载成功，继续后续流程
+				}
+				else
+				{
+					MessageBox.Show(LoadFailureText(_platform), "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+					TryRestore(romPath);
+					return;
+				}
 			}
 			_romPath = fullPath;
 			_gameName = fileNameWithoutExtension;

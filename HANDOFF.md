@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**801,792 B**，SHA-256 `0E5A7B3C45944035BB1358B4C9180F4677B30DCC10C588844FC5E3C9D3512C0A`；
-> 构建时间 2026-11-30 19:57:03（PS3 同 ROM 重载修复后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**810,496 B**，SHA-256 `1959F968FC380F659B542B93B3519E329F4D196C1A02AB1A391217B7020CD665`；
+> 构建时间 2026-11-30 20:17:11（WiiU 密钥库 + 光盘解密工具后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -78,6 +78,17 @@
 > 修法：PS3 在渲染线程收尾时先 `_core.UnloadGame()`（try/catch），只对 PS3 生效（Dolphin/Flycast 等不动，避免新收尾问题）。
 > 实测：Ctrl+R 重载 NFS MW **不再弹“加载失败”**，标题保持、画面继续；PS3 关窗 soak `exit 0`；切换到另一个 PS3 游戏仍然正常。
 > 回归：PSV PASS、WiiU 稳态 48.4fps（启动长帧导致严格 60fps 判定为 FAIL，非本次回归）、SettingsTabsTest 150/150、FirmwareCheckTest PASS。
+>
+> **同轮补 10：WiiU 商业游戏（光盘密钥库 + WUX/WUD→WUA 工具）** ——
+> 把用户提供的 `Cemu Keys.txt`（5,396 行，**1,848 条 32 位密钥**，含 Wii U Common Key）装进
+> `cores\NINTENDO_WII_U\bios\Cemu\keys.txt`；**Zelda WWHD 日版 .wux 直接跑起来**（Cemu 自动匹配 disc key，
+> 截图 `screenshots\_scratch\wiiu-zelda2\t030.png`，约 16fps）。
+> 缺 key 时：加载 .wux/.wud 失败会弹 **“缺少 WiiU 光盘密钥”**，填 32 位十六进制后自动追加进密钥库并重试一次（已验证提示出现）。
+> **.wua 直接运行**（Cemu 原生支持）。
+> 工具菜单新增 **“WiiU光盘解密…”**（`WiiUDecryptForm`）：选 .wux/.wud → .wua，先查密钥库，缺 key 提示先补；
+> 转换后端是 `wuxrs.exe`（wux-rs，**GPL-3.0**，本地放在 `tools\bin\wuxrs.exe`，**不进 Git**，release 需自行放置或从源码构建）。
+> 实测：Zelda WUX 2.65GB → **WUA 1,403.3MB，70.8 秒**；生成的 .wua 在 Cemu 里正常启动（约 16fps）。
+> 注意：WUA/更新分区转换需要 keys.txt 里同时有 disc key 和 **Wii U Common Key**（当前文件里都有）。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；
