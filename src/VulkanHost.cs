@@ -496,14 +496,26 @@ namespace RetroTool
         /// <summary>把核心刚 set_image 的 VkImage 拷回 CPU。imagePtr 指向 retro_vulkan_image。</summary>
         internal Bitmap Capture(IntPtr imagePtr, int width, int height)
         {
+            if (Environment.GetEnvironmentVariable("RETROTOOL_VULKAN_NOCAPTURE") == "1") return null;
             if (imagePtr == IntPtr.Zero || width <= 0 || height <= 0) return null;
             long p = imagePtr.ToInt64();
             int layout = Marshal.ReadInt32(imagePtr, 8);
             IntPtr image = Marshal.ReadIntPtr(imagePtr, 40); // create_info.image
             int format = Marshal.ReadInt32(imagePtr, 52);    // create_info.format
             if (image == IntPtr.Zero) return null;
+            System.Action<string> tr = delegate(string s)
+            {
+                if (Environment.GetEnvironmentVariable("RETROTOOL_VULKAN_TRACE") != "1") return;
+                try
+                {
+                    System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " " + s + "\r\n");
+                }
+                catch { }
+            };
             int bpp;
             if (!EnsureBuffer(width, height, format, out bpp)) return null;
+            tr("buffer ok");
 
             VkCommandBufferBeginInfo begin = new VkCommandBufferBeginInfo();
             begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -532,10 +544,13 @@ namespace RetroTool
             region.imageExtentW = (uint)width; region.imageExtentH = (uint)height; region.imageExtentD = 1;
             IntPtr regionPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(VkBufferImageCopy)));
             Marshal.StructureToPtr(region, regionPtr, false);
+            tr("copy before");
             _cmdCopyImageToBuffer(_cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, _buffer, 1, regionPtr);
+            tr("copy after");
             Marshal.FreeHGlobal(regionPtr);
 
             /* 恢复原布局，核心下一帧还要用 */
+            tr("restore before");
             if (layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
             {
                 VkImageMemoryBarrier rb = b;
@@ -550,7 +565,9 @@ namespace RetroTool
                 Marshal.FreeHGlobal(rp);
             }
 
+            tr("end before");
             if (_endCommandBuffer(_cmd) != 0) return null;
+            tr("end after");
             IntPtr cmdPtr = Marshal.AllocHGlobal(IntPtr.Size);
             Marshal.WriteIntPtr(cmdPtr, _cmd);
             VkSubmitInfo si = new VkSubmitInfo();
@@ -558,14 +575,22 @@ namespace RetroTool
             si.commandBufferCount = 1; si.pCommandBuffers = cmdPtr;
             lock (_queueLock)
             {
-                _resetFences(_device, 1, _fence);
-                if (_queueSubmit(_queue, 1, ref si, _fence) != 0) { Marshal.FreeHGlobal(cmdPtr); return null; }
-                int wr = _waitForFences(_device, 1, _fence, 1, 1000000000UL);
+                IntPtr fencePtr = Marshal.AllocHGlobal(IntPtr.Size);
+                Marshal.WriteIntPtr(fencePtr, _fence);
+                tr("fence reset before");
+                _resetFences(_device, 1, fencePtr);
+                tr("submit before");
+                if (_queueSubmit(_queue, 1, ref si, _fence) != 0) { Marshal.FreeHGlobal(fencePtr); Marshal.FreeHGlobal(cmdPtr); return null; }
+                tr("submit after");
+                int wr = _waitForFences(_device, 1, fencePtr, 1, 1000000000UL);
+                Marshal.FreeHGlobal(fencePtr);
                 Marshal.FreeHGlobal(cmdPtr);
+                tr("wait done " + wr);
                 if (wr != 0) return null;
             }
 
             IntPtr data;
+            tr("map before");
             if (_mapMemory(_device, _bufferMemory, 0, (ulong)(width * height * 4), 0, out data) != 0) return null;
             byte[] bytes = new byte[width * height * 4];
             Marshal.Copy(data, bytes, 0, bytes.Length);
