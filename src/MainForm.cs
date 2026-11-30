@@ -237,6 +237,8 @@ internal sealed class MainForm : Form
 	private string _activeSaveDir;
 
 	private bool _touchDown;
+	private bool _forceNative = Environment.GetEnvironmentVariable("RETROTOOL_FORCE_NATIVE") == "1";
+	private bool _forceNativeDone;
 	/* Wii 红外指针按下状态（鼠标左键）。 */
 	private bool _wiiPointerDown;
 
@@ -2267,6 +2269,10 @@ internal sealed class MainForm : Form
 			if (!string.IsNullOrEmpty(vitaRes))
 			{
 				_core.SetCoreOption("vita3k_resolution_multiplier", vitaRes);
+			}
+			if (Environment.GetEnvironmentVariable("RETROTOOL_VITA_DISABLE_SYNC") == "1")
+			{
+				_core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
 			}
 
 			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_compile_overlay"))
@@ -5015,6 +5021,12 @@ internal sealed class MainForm : Form
 
 	protected override void OnPaint(PaintEventArgs e)
 	{
+		if (_forceNative && !_forceNativeDone && HasGame && _core != null && _core.FrameSize.Width > 16)
+		{
+			_forceNativeDone = true;
+			_scaleMode = ScaleMode.Integer;
+			SetClientContentDevice(_core.FrameSize.Width, _core.FrameSize.Height);
+		}
 		long timestamp = Stopwatch.GetTimestamp();
 		if (_lastPaintAt != 0)
 		{
@@ -5828,6 +5840,36 @@ internal sealed class MainForm : Form
 
 	private void UpdateTouchPointer(Point p, bool down)
 	{
+		/* PSV 是单屏触摸：鼠标落在画面内就换算成 0..65534 的绝对指针坐标。 */
+		if (_platform == RetroPlatform.PSV && _core != null && _core.HasGame)
+		{
+			Rectangle psvRect;
+			lock (_core.FrameLock)
+			{
+				Bitmap bmp = _core.FrameBitmap;
+				if (bmp == null) return;
+				psvRect = FrameDestRect(bmp, ContentArea, (_menu != null && _menu.Visible) ? _menu.Height : 0);
+			}
+			if (psvRect.Width <= 16 || psvRect.Height <= 16) return;
+			if (!down && !psvRect.Contains(p)) return;
+			int px = (int)Math.Round((double)(p.X - psvRect.X) / psvRect.Width * 65534.0 - 32767.0);
+			int py = (int)Math.Round((double)(p.Y - psvRect.Y) / psvRect.Height * 65534.0 - 32767.0);
+			px = Math.Max(-32767, Math.Min(32767, px));
+			py = Math.Max(-32767, Math.Min(32767, py));
+			_core.SetPointer(px, py, down);
+			if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_DEBUG") == "1")
+			{
+				try
+				{
+					string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "touch.log");
+					Directory.CreateDirectory(Path.GetDirectoryName(log));
+					File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss.fff") + " PSV mouse=" + p +
+						" rect=" + psvRect + " ptr=" + px + "," + py + " down=" + down + "\r\n");
+				}
+				catch { }
+			}
+			return;
+		}
 		if (!IsTwoScreenPlatform || _core == null || !_core.HasGame || _ndsDualScreen)
 		{
 			return;

@@ -2860,6 +2860,16 @@ namespace RetroTool
             if (device == DEVICE_POINTER && port == 0)
             {
                 System.Threading.Interlocked.Increment(ref _pointerQueries);
+                if (Environment.GetEnvironmentVariable("RETROTOOL_POINTER_LOG") == "1" && _pointerQueries <= 4000 && (id != 2 || _pointerDown))
+                {
+                    try
+                    {
+                        File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "pointer.log"),
+                            DateTime.Now.ToString("HH:mm:ss.fff") + " port=" + port + " device=" + device +
+                            " index=" + index + " id=" + id + "\r\n");
+                    }
+                    catch { }
+                }
                 if (id == 0) return _pointerX;
                 if (id == 1) return _pointerY;
                 if (id == 2) return _pointerDown ? (short)1 : (short)0;
@@ -2867,6 +2877,7 @@ namespace RetroTool
             return 0;
         }
 
+        private int _inputLogCount;
         private short _pointerX;
         private short _pointerY;
         private bool _pointerDown;
