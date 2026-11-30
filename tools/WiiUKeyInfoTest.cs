@@ -5,8 +5,35 @@ namespace RetroTool
 {
     internal static class WiiUKeyInfoTest
     {
-        private static void Main()
+        private static void Main(string[] args)
         {
+            if (args.Length > 1 && args[0] == "--import")
+            {
+                string libPath = WiiUKeyLibrary.Path;
+                string bakFile = libPath + ".testbak";
+                File.Copy(libPath, bakFile, true);
+                int added, named, skipped;
+                string error;
+                bool imported = WiiUKeyLibrary.ImportFile(args[1], out added, out named, out skipped, out error);
+                Console.WriteLine("import ok=" + imported + " added=" + added + " named=" + named +
+                    " skipped=" + skipped + " error=" + (error ?? ""));
+                foreach (string line in File.ReadLines(libPath))
+                {
+                    if (line.Contains("TESTKEY")) Console.WriteLine("  " + line);
+                }
+                File.Copy(bakFile, libPath, true);
+                File.Delete(bakFile);
+                WiiUKeyLibrary.SyncToCemu();
+                Console.WriteLine(imported ? "RESULT: PASS" : "RESULT: FAIL");
+                return;
+            }
+            if (args.Length > 0)
+            {
+                string id, ver;
+                bool parsed = WiiUArchiveInfo.TryReadTitle(args[0], out id, out ver);
+                Console.WriteLine(parsed ? ("wua title_id=" + id + " version=" + ver) : "wua parse FAIL");
+                return;
+            }
             string log = Path.Combine(FirmwareCheck.Root("wiiu"), "log.txt");
             WiiULogInfo info = WiiULogInfo.Parse(log);
             if (info == null)

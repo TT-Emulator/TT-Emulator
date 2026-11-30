@@ -103,9 +103,20 @@ namespace RetroTool
 
         private void RefreshKeys()
         {
-            string path = KeysPath;
             int n = WiiUKeyLibrary.CountKeys();
-            _keys.Text = path + "（识别到 " + n + " 条密钥）";
+            _keys.Text = "密钥库：已识别 " + n + " 条密钥（不显示路径）";
+        }
+
+        private static string RegionCode(string title)
+        {
+            if (string.IsNullOrEmpty(title)) return null;
+            if (title.IndexOf("(Japan)", StringComparison.OrdinalIgnoreCase) >= 0) return "JP";
+            if (title.IndexOf("(USA)", StringComparison.OrdinalIgnoreCase) >= 0) return "US";
+            if (title.IndexOf("(Europe)", StringComparison.OrdinalIgnoreCase) >= 0) return "EU";
+            if (title.IndexOf("(Korea)", StringComparison.OrdinalIgnoreCase) >= 0) return "KR";
+            if (title.IndexOf("(Taiwan)", StringComparison.OrdinalIgnoreCase) >= 0) return "TW";
+            if (title.IndexOf("(China)", StringComparison.OrdinalIgnoreCase) >= 0) return "CN";
+            return null;
         }
 
         private static bool IsHex(string s)
@@ -241,13 +252,21 @@ namespace RetroTool
             {
                 _running = false;
                 _start.Enabled = true;
-                /* 成功转换说明 key 是对的：用 wuxrs 生成的 .wua 文件名（真实标题+地区）回填库注释。 */
+                /* 成功转换说明 key 是对的：用 wuxrs 的 .wua 文件名（真实标题+地区）
+                   加上 WUA 目录里的 title id / version，回填库注释。 */
                 if (!string.IsNullOrEmpty(_enteredKey))
                 {
                     string title = Path.GetFileNameWithoutExtension(output);
                     if (!string.IsNullOrWhiteSpace(title))
                     {
-                        WiiUKeyLibrary.UpdateComment(_enteredKey, title);
+                        string comment = title;
+                        string id, ver;
+                        if (WiiUArchiveInfo.TryReadTitle(output, out id, out ver))
+                        {
+                            string region = RegionCode(title);
+                            comment = title + " [" + id + (region == null ? "" : " " + region) + " v" + ver + "]";
+                        }
+                        WiiUKeyLibrary.UpdateComment(_enteredKey, comment);
                     }
                     _enteredKey = null;
                     RefreshKeys();

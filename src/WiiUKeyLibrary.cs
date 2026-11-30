@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace RetroTool
 {
@@ -133,6 +134,110 @@ namespace RetroTool
             {
                 return false;
             }
+        }
+
+        /// <summary>未经验证的 key 的临时名称：未命名密钥 + 前 8 位，等识别到游戏后再回填。</summary>
+        public static string TempName(string key)
+        {
+            string k = (key ?? "").Trim().ToLowerInvariant();
+            return "未命名密钥 " + (k.Length >= 8 ? k.Substring(0, 8) : k);
+        }
+
+        /// <summary>
+        /// 从文档导入密钥（不是拷贝文件）：逐个 32 位 key 写进库，注释里的名字一并带走；
+        /// 没名字的用临时名。返回 false 表示文件里没有任何有效 key。
+        /// </summary>
+        public static bool ImportFile(string path, out int added, out int named, out int skipped, out string error)
+        {
+            added = named = skipped = 0;
+            error = null;
+            Ensure();
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+            int valid = 0;
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                Match m = Regex.Match(line, "[0-9a-fA-F]{32}");
+                if (!m.Success) { skipped++; continue; }
+                string key = m.Value.ToLowerInvariant();
+                string rest = (line.Remove(m.Index, m.Length)).Trim();
+                rest = rest.TrimStart('#', '=' , ':', '-', ' ', '\t');
+                rest = rest.Trim();
+                string name = IsGenericName(rest) ? null : rest;
+                valid++;
+                if (Exists(key))
+                {
+                    if (name != null && IsTempComment(GetComment(key)))
+                    {
+                        UpdateComment(key, name);
+                        named++;
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
+                    continue;
+                }
+                Append(key, name ?? TempName(key));
+                added++;
+                if (name != null) named++;
+            }
+            if (valid == 0)
+            {
+                error = "文件里没有找到 32 位十六进制密钥";
+                return false;
+            }
+            return true;
+        }
+
+        private static bool IsGenericName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return true;
+            string s = name.Trim().ToLowerInvariant();
+            if (s == "example key" || s == "user" || s == "unnamed" || s == "unknown") return true;
+            if (s.StartsWith("未命名")) return true;
+            return false;
+        }
+
+        private static bool IsTempComment(string comment)
+        {
+            return string.IsNullOrWhiteSpace(comment) ||
+                comment.StartsWith("未命名", StringComparison.Ordinal);
+        }
+
+        private static bool Exists(string key)
+        {
+            foreach (string line in File.ReadLines(Path))
+            {
+                string s = line.Trim();
+                int hash = s.IndexOf('#');
+                if (hash >= 0) s = s.Substring(0, hash).Trim();
+                if (string.Equals(s, key, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static string GetComment(string key)
+        {
+            foreach (string line in File.ReadLines(Path))
+            {
+                string s = line.Trim();
+                int hash = s.IndexOf('#');
+                string keyPart = (hash >= 0 ? s.Substring(0, hash) : s).Trim();
+                if (!string.Equals(keyPart, key, StringComparison.OrdinalIgnoreCase)) continue;
+                return hash >= 0 ? s.Substring(hash + 1).Trim() : "";
+            }
+            return "";
         }
 
         /// <summary>追加一条密钥并立刻同步给 Cemu；已存在同一密钥则不重复添加，返回 false。</summary>

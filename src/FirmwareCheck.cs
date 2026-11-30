@@ -143,7 +143,7 @@ namespace RetroTool
                 case "psv":
                     return "PSV 固件未安装：把 PSVUPDAT.PUP 放到 " + root + "\\，下次启动自动安装";
                 case "wiiu":
-                    return "Wii U：加密盘的 disc key 放到密钥库 " + WiiUKeyLibrary.Path + "（载入时自动同步给 Cemu），或同名 .key";
+                    return "Wii U：加密盘需要 disc key；到 设置 → WiiU → “导入密钥…” 补，或放同名 .key";
                 default:
                     return "";
             }
@@ -168,7 +168,7 @@ namespace RetroTool
             if (id == "wiiu")
             {
                 return "Cemu 需要 Wii U 的 disc key（或每个加密盘同名 .key），这属于版权数据，本程序不提供。\r\n" +
-                    "本程序的密钥库是 " + WiiUKeyLibrary.Path + "，载入 .wux/.wud 前会自动同步给 Cemu 的 keys.txt。\r\n" +
+                    "本程序有独立的 WiiU 密钥库（bios\\key），用上面的“导入密钥…”维护；载入 .wux/.wud 前会自动同步给 Cemu。\r\n" +
                     "示例键不能解密真实游戏；.wua 通常自带标题键，但仍可能需要共同键。\r\n" +
                     "MLC（系统标题/存档）由 Cemu 在首次运行后自己建立。";
             }

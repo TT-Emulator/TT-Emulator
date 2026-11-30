@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**814,592 B**，SHA-256 `67BCAD0AD00713DB108C0C830746BD9E02C574837BF18296770A2F98D69C4520`；
-> 构建时间 2026-11-30 20:45:52（WiiU 密钥信息回填后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**820,736 B**，SHA-256 `EF3A0EEB405A4F8BCE2C0086D5032C8FCFB289C6D65A03CFED30CB737E5ED491`；
+> 构建时间 2026-11-30 21:00:54（WiiU 密钥导入窗口 + 纯转换版本回填后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -113,6 +113,16 @@
 > `<真实标题> [<TitleId> <Region> v<Version>]`（并同步 Cemu keys.txt）。
 > 实测解析 + 回填：`name="Zelda no Densetsu - Kaze no Takuto HD (Japan)" id=00050000-10143400 region=JP ver=0`，`update=True seen=True`。
 > 解密工具：转换成功后用 wuxrs 生成的 `.wua` 文件名（真实标题+地区）回填注释；**版本号只有“加载过 Cemu”的路径能拿到**，纯转换路径暂不带版本。
+>
+> **同轮补 14：纯转换也补版本 + WiiU 设置页“导入密钥”窗口** ——
+> **纯转换回填**：新增 `WiiUArchiveInfo`，直接读 `.wua`（ZArchive）尾部 footer 的 name table/file tree，取顶层
+> `<titleid>_v<version>` 目录——**不启动 Cemu、不打开游戏窗口，纯后台解析**。转换成功后注释回填成
+> `<真实标题> [<titleid> <region> v<version>]`。实测 Zelda WUA：`title_id=0005000010143400 version=0`。
+> **导入密钥窗口**（设置 → WiiU → “导入密钥…”）：上方输入 32 位 key，直接入库存为**临时名 `未命名密钥 xxxxxxxx`**；
+> 下方“从文档导入…”选择 keys.txt 类文档，逐行校验 32 位 hex——**不是密钥文档就拒绝**；只把 key 和注释里的名字
+> 复制进我们的库（不拷贝原文件），没名字的同样用临时名；已存在同 key 且旧注释是临时名时用新名字替换。
+> 密钥库不存在会自动创建；解密工具不再显示密钥库路径（只显示“已识别 N 条”），提示/说明也去掉了绝对路径。
+> 实测导入：`added=3 named=2 skipped=2`（重复 key 与无效行被跳过）；`SettingsTabsTest 150/150`、`FirmwareCheckTest` PASS。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

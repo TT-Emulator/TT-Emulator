@@ -2640,6 +2640,23 @@ namespace RetroTool
                 };
                 page.Controls.Add(recheck);
 
+                if (def.Id == PlatformRegistry.WiiuId)
+                {
+                    Button importKeys = new Button();
+                    importKeys.Text = "导入密钥…";
+                    importKeys.SetBounds(268, 286, 120, 26);
+                    importKeys.Click += delegate
+                    {
+                        using (WiiUKeyImportForm form = new WiiUKeyImportForm())
+                        {
+                            form.ShowDialog(this);
+                        }
+                        Control status = page.Controls["fwStatus"];
+                        if (status != null) status.Text = FirmwareCheck.StatusText(def.Id);
+                    };
+                    page.Controls.Add(importKeys);
+                }
+
                 Label guide = new Label();
                 guide.Text = FirmwareCheck.Guideline(def.Id);
                 guide.SetBounds(12, 318, 660, 78);
