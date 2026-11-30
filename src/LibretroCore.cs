@@ -2139,6 +2139,7 @@ namespace RetroTool
                     return _netpacketCb.start != IntPtr.Zero;
                 case 25:
                 case 65561: // GET_SENSOR_INTERFACE（6 轴：加速度计 + 陀螺仪）
+                    try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "sensor-trace.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " GET_SENSOR_INTERFACE data=" + data + "\r\n"); } catch { }
                     if (data == IntPtr.Zero) return false;
                     if (_sensorSetStateCb == null)
                     {
@@ -2956,6 +2957,7 @@ namespace RetroTool
 
         private bool SensorSetState(uint port, int action, uint rate)
         {
+            try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "sensor-trace.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " SET port=" + port + " action=" + action + " rate=" + rate + "\r\n"); } catch { }
             switch (action)
             {
                 case 0: _sensorAccelEnabled = true; return true;    // ACCELEROMETER_ENABLE
@@ -2969,6 +2971,15 @@ namespace RetroTool
         private float SensorGetInput(uint port, uint id)
         {
             System.Threading.Interlocked.Increment(ref _sensorGetCalls);
+            if (_sensorGetCalls <= 6)
+            {
+                try
+                {
+                    File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "sensor-trace.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " GET port=" + port + " id=" + id + "\r\n");
+                }
+                catch { }
+            }
             switch (id)
             {
                 case 0: return _accelX;
