@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**801,280 B**，SHA-256 `7A493B75B5FCC2D33EE5AE0E27B7A48FBA70A7140735D999DC8474F47ED553AF`；
-> 构建时间 2026-11-30 19:48:21（设置页误判重载修复后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**801,792 B**，SHA-256 `0E5A7B3C45944035BB1358B4C9180F4677B30DCC10C588844FC5E3C9D3512C0A`；
+> 构建时间 2026-11-30 19:57:03（PS3 同 ROM 重载修复后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -72,6 +72,12 @@
 > PS3 重载再失败（“核心无法加载这个 ROM”）。修法：`FillCoreBox` 只显示不写选择；`coreChanged` 改成和**实际在用的核心**比；
 > 缩放类型确定后立即生效（Integer 还会顺手把窗口吸附到帧尺寸整数倍）。
 > 自动化验证（`RETROTOOL_OPEN_SETTINGS=1` 自动开设置 + 点“确定”）：PS3 游戏上不再弹重载/加载失败。
+>
+> **同轮补 9：PS3 同一个 ROM 重载（Ctrl+R）修复** —— 之前“载入另一个 PS3 游戏”可以（实测 NFS MW → TLOU PKG 切换成功），
+> 但**同一个 ISO 重载**必失败：旧核心在 RunLoop 结束时只放引用、不 unload，仍占着 ISO 文件句柄，新核心打开同一路径就被拒。
+> 修法：PS3 在渲染线程收尾时先 `_core.UnloadGame()`（try/catch），只对 PS3 生效（Dolphin/Flycast 等不动，避免新收尾问题）。
+> 实测：Ctrl+R 重载 NFS MW **不再弹“加载失败”**，标题保持、画面继续；PS3 关窗 soak `exit 0`；切换到另一个 PS3 游戏仍然正常。
+> 回归：PSV PASS、WiiU 稳态 48.4fps（启动长帧导致严格 60fps 判定为 FAIL，非本次回归）、SettingsTabsTest 150/150、FirmwareCheckTest PASS。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

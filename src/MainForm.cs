@@ -3973,6 +3973,14 @@ internal sealed class MainForm : Form
 				try { _core.Dispose(); } catch { }
 				_core = null;
 			}
+			else if (_platform == RetroPlatform.PS3)
+			{
+				/* 重载同一个 ISO 时旧核心还占着文件句柄，新核心再打开同一路径会失败
+				   （实测 Ctrl+R 报“核心无法加载这个 ROM”）。在渲染线程上先 retro_unload_game，
+				   让它关掉光盘句柄；仍不做 retro_deinit（RPCS3 的 teardown 会崩）。
+				   其它重核心（Dolphin/Flycast 等）暂不调用，避免引入新的收尾问题。 */
+				try { _core.UnloadGame(); } catch { }
+			}
 			_coreDisposedOnEmuThread = true;
 		}
 	}
