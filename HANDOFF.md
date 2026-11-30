@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**821,248 B**，SHA-256 `9543642F1B5E8E7DF931B218D234BE91DAF81E93FAFA6856BAE6C9B52D0841C9`；
-> 构建时间 2026-11-30 21:11:00（导入密钥命名兼容后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**822,272 B**，SHA-256 `155BC58E7158C536B7AF9442DC4756F04E2D07255DF9D52E15F8072054335305`；
+> 构建时间 2026-11-30 21:27:54（WiiU 音频守卫修复后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -129,6 +129,18 @@
 > 且不以 key/title/disc/common/unknown/unnamed/nus/ticket/密钥/未命名 开头。
 > 实测 6 条混合文档：`The Legend of Zelda: Breath of the Wild`、`Some Game EUR` 采用真名；
 > `0005000010143400`、`title key 12345`、纯 key、`key_0005abcd` 全部落成临时名。
+>
+> **同轮补 16：WiiU 性能根因（音频守卫）与修复** ——
+> 现象：Zelda 稳态只有 16.3fps、声音断续。`RETROTOOL_LOOP_DIAG=1` 记录到
+> `run≈3–5ms wait≈0 guard≈900ms/s queue≈56–60ms`：**每帧 3ms 就跑完了，但音频守卫（60ms）
+> 把一秒钟里的 0.9 秒都花在 Sleep 上**——Cemu 的音频队列常年在 60–90ms，`queue>60` 每帧触发 200×1ms 等待。
+> 修复：WiiU 单独把 `audioGuardMs` 提到 **150ms**、`audioBaseMs` 提到 **64ms**（其它机种不动）。
+> 结果（冷启动 40s Zelda WUX）：t≥30 稳态 **29.1–30.2fps、maxGap 34.2ms、longRuns=0、underrun 增量 0**；
+> 40s 平均 27.7（被前 3s 着色器编译拖低），`RESULT: PASS`。Mutant Mudds 60.2fps。
+> 启动阶段（0–10s）仍有 37 万采样 underrun（Cemu 编译着色器时 0fps，音频环被抽空），稳态后归零；
+> 若启动那几秒声音仍怪，下一步就在“首帧前静音 + 稳定后淡入”上处理。
+> 诊断开关（保留）：`RETROTOOL_WIIU_AUDIO_THREAD/DRAWDONE/LOG_AUDIO/QUANTUM`、`RETROTOOL_SKIP_HW_READBACK`、`RETROTOOL_AUDIO_GUARD`、`RETROTOOL_LOOP_DIAG`。
+> 排除项：跳过 `glReadPixels`（`SkipHwReadback`）帧率不变（16.0→16.0）→ 回读不是瓶颈；GPU 利用率仅 0–27%（一次 95% 是着色器编译）→ 也不是 GPU 瓶颈。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

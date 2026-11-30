@@ -2194,6 +2194,13 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	private void ApplyEnvCoreOption(string env, string key, string on, string off)
+	{
+		string v = Environment.GetEnvironmentVariable(env);
+		if (string.IsNullOrEmpty(v)) return;
+		_core.SetCoreOption(key, v == "0" ? off : on);
+	}
+
 	private void ApplyPlatformOptions()
 	{
 		if (_core == null)
@@ -2221,6 +2228,12 @@ internal sealed class MainForm : Form
 		{
 			/* 密钥库 bios\key\keys.txt → Cemu 的 bios\Cemu\keys.txt（每次载入前同步）。 */
 			WiiUKeyLibrary.SyncToCemu();
+			/* 调试开关：RETROTOOL_WIIU_xxx 环境变量，方便逐项量性能（正式默认值不变）。 */
+			ApplyEnvCoreOption("RETROTOOL_WIIU_AUDIO_THREAD", "cemu_audio_thread", "enabled", "disabled");
+			ApplyEnvCoreOption("RETROTOOL_WIIU_DRAWDONE", "cemu_gx2drawdone_sync", "enabled", "disabled");
+			ApplyEnvCoreOption("RETROTOOL_WIIU_LOG_AUDIO", "cemu_log_audio", "enabled", "disabled");
+			string env = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_QUANTUM");
+			if (!string.IsNullOrEmpty(env)) _core.SetCoreOption("cemu_thread_quantum", env);
 		}
 		if (_platform == RetroPlatform.NDS)
 		{
@@ -3673,6 +3686,10 @@ internal sealed class MainForm : Form
 				/* 密钥库唯一真源在 bios\key\keys.txt；Cemu 只认 bios\Cemu\keys.txt，加载前同步过去。 */
 				WiiUKeyLibrary.SyncToCemu();
 			}
+			if (Environment.GetEnvironmentVariable("RETROTOOL_SKIP_HW_READBACK") == "1")
+			{
+				libretroCore.SkipHwReadback = true; // 诊断：跳过每帧 glReadPixels，量回读代价
+			}
 			if (platform == RetroPlatform.Xbox)
 			{
 				/* 仅作 Init 阶段兜底；真正生效的是 ApplyPlatformOptions()——载入流程里
@@ -3831,6 +3848,9 @@ internal sealed class MainForm : Form
 		   “队列过高就停等”会每批都触发，把实机 60fps 拖到 20fps。DC 放宽到 300 ms，
 		   超出环形缓冲的音频由 AudioPlayer 丢弃。 */
 		if (_platform == RetroPlatform.Dreamcast) audioGuardMs = 300.0;
+		/* Cemu 每帧提交的音频块较大，队列常年在 60–90 ms：60 ms 的守卫会每帧 Sleep ~50 ms，
+		   把 WiiU 从 30fps 拖到 16fps（实测 16.3 → 29.5）。给 150 ms 余量，音频延迟仍可接受。 */
+		if (_platform == RetroPlatform.WiiU) { audioGuardMs = 150.0; audioBaseMs = 64.0; }
 		if (Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_GUARD") != null)
 		{
 			double g;
