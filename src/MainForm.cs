@@ -1882,14 +1882,9 @@ internal sealed class MainForm : Form
 		if (key == null) return false;
 		try
 		{
-			string keysPath = Path.Combine(FirmwareCheck.Root("wiiu"), "keys.txt");
-			string dir = Path.GetDirectoryName(keysPath);
-			if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-			string line = key.ToLowerInvariant() + " # " + Path.GetFileName(romPath) + " (user)";
-			bool needNewline = File.Exists(keysPath) && new FileInfo(keysPath).Length > 0;
-			File.AppendAllText(keysPath, (needNewline ? "\r\n" : "") + line + "\r\n",
-				new System.Text.UTF8Encoding(false));
-			ShowTitleInfo("已加入密钥库：" + Path.GetFileName(keysPath));
+			/* 唯一真源：cores\<WIIU>\bios\key\keys.txt；Append 内部会同步到 Cemu 的 keys.txt。 */
+			WiiUKeyLibrary.Append(key, Path.GetFileName(romPath) + " (user)");
+			ShowTitleInfo("已加入密钥库：" + WiiUKeyLibrary.Path);
 			return true;
 		}
 		catch (Exception ex)
@@ -2194,6 +2189,11 @@ internal sealed class MainForm : Form
 		{
 			/* 同 EnsureCore：每次载入前都确保拒绝 Vulkan（走软件呈现）。 */
 			_core.RejectVulkan = true;
+		}
+		if (_platform == RetroPlatform.WiiU)
+		{
+			/* 密钥库 bios\key\keys.txt → Cemu 的 bios\Cemu\keys.txt（每次载入前同步）。 */
+			WiiUKeyLibrary.SyncToCemu();
 		}
 		if (_platform == RetroPlatform.NDS)
 		{
@@ -3640,6 +3640,11 @@ internal sealed class MainForm : Form
 				   的软件呈现路径（libretro_core.cpp 的 Vulkan without a hardware context 分支），
 				   这样 PS3 才有画面。其它核心（Cemu 等）不受影响。 */
 				libretroCore.RejectVulkan = true;
+			}
+			if (platform == RetroPlatform.WiiU)
+			{
+				/* 密钥库唯一真源在 bios\key\keys.txt；Cemu 只认 bios\Cemu\keys.txt，加载前同步过去。 */
+				WiiUKeyLibrary.SyncToCemu();
 			}
 			if (platform == RetroPlatform.Xbox)
 			{

@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**810,496 B**，SHA-256 `1959F968FC380F659B542B93B3519E329F4D196C1A02AB1A391217B7020CD665`；
-> 构建时间 2026-11-30 20:17:11（WiiU 密钥库 + 光盘解密工具后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**811,520 B**，SHA-256 `D3BD4F75BA15B91DD6E510908EBC52578CAAA4DA1A02D4AF94C982F754C8D8CC`；
+> 构建时间 2026-11-30 20:19:29（WiiU 密钥库独立目录后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -89,6 +89,12 @@
 > 转换后端是 `wuxrs.exe`（wux-rs，**GPL-3.0**，本地放在 `tools\bin\wuxrs.exe`，**不进 Git**，release 需自行放置或从源码构建）。
 > 实测：Zelda WUX 2.65GB → **WUA 1,403.3MB，70.8 秒**；生成的 .wua 在 Cemu 里正常启动（约 16fps）。
 > 注意：WUA/更新分区转换需要 keys.txt 里同时有 disc key 和 **Wii U Common Key**（当前文件里都有）。
+>
+> **同轮补 11：WiiU 密钥库独立成 `bios\key\keys.txt`** —— 按用户要求，唯一真源改为
+> **`cores\NINTENDO_WII_U\bios\key\keys.txt`**（当前 5,396 行 / 1,848 条 key）。新增 `WiiUKeyLibrary`：
+> `Ensure()`（首次从 Cemu 的 keys.txt 迁移）、`SyncToCemu()`（Cemu 只认 `bios\Cemu\keys.txt`，载入/转换前复制过去）、
+> `CountKeys/HasAnyKey/Append`；所有读 key 的行为（缺 key 弹窗、解密工具的“识别到 N 条密钥”、FirmwareCheck 提示）都指向这个库。
+> 验证：删掉 `bios\Cemu\keys.txt` 后载入 Zelda，会自动从库重建（5,396 行）并正常出画面；把库清空后载入，会弹“缺少 WiiU 光盘密钥”。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

@@ -93,29 +93,17 @@ namespace RetroTool
 
         private string KeysPath
         {
-            get { return Path.Combine(FirmwareCheck.Root("wiiu"), "keys.txt"); }
+            get
+            {
+                WiiUKeyLibrary.Ensure();
+                return WiiUKeyLibrary.Path;
+            }
         }
 
         private void RefreshKeys()
         {
             string path = KeysPath;
-            int n = 0;
-            try
-            {
-                if (File.Exists(path))
-                {
-                    foreach (string line in File.ReadLines(path))
-                    {
-                        string s = line.Trim();
-                        int hash = s.IndexOf('#');
-                        if (hash >= 0) s = s.Substring(0, hash).Trim();
-                        if (s.Length == 32 && IsHex(s)) n++;
-                    }
-                }
-            }
-            catch
-            {
-            }
+            int n = WiiUKeyLibrary.CountKeys();
             _keys.Text = path + "（识别到 " + n + " 条密钥）";
         }
 
@@ -194,7 +182,7 @@ namespace RetroTool
                 return;
             }
             string keys = KeysPath;
-            if (!File.Exists(keys) || !HasAnyKey(keys))
+            if (!WiiUKeyLibrary.HasAnyKey())
             {
                 MessageBox.Show(this,
                     "未找到可用的密钥库：\r\n" + keys + "\r\n\r\n" +
@@ -202,6 +190,8 @@ namespace RetroTool
                     "未找到 KEY", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            /* 让 Cemu 的 keys.txt 与库保持一致（wuxrs 直接用库文件）。 */
+            WiiUKeyLibrary.SyncToCemu();
             string wuxrs = WiiUConverter.FindConverter();
             if (wuxrs == null)
             {
