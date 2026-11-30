@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
 using System.Windows.Forms;
@@ -64,6 +65,14 @@ namespace RetroTool
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            /* 防回归：设置页首次构造曾经因为“每个机种页都全树扫 cores\*.dll”慢到 2.7-4 秒。
+               这里先量一次冷启动构造，超过 1.5s 直接红。 */
+            Stopwatch warm = Stopwatch.StartNew();
+            using (SystemSettingsForm perf = Create(null)) { }
+            warm.Stop();
+            Check(warm.ElapsedMilliseconds < 1500,
+                "设置页首次构造 <1.5s（实测 " + warm.ElapsedMilliseconds + "ms）");
 
             List<string> visible = new List<string>();
             foreach (PlatformDef def in PlatformRegistry.Platforms)

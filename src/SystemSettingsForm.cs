@@ -2019,8 +2019,10 @@ namespace RetroTool
                 {
                     BuildPlannedTab(page, def);
                 }
+                STrace("tab " + def.Id + " built");
 
                 AddCoreSelector(page, def);
+                STrace("tab " + def.Id + " core-sel");
                 _tabs.TabPages.Add(page);
             }
         }

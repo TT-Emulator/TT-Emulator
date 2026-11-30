@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `FC3308DF5243563FC7B86A37F9519983DAF018D4441465CC105BC7AA9C657765`；
-> 构建时间 2026-11-30 18:43:14（PS3 `RejectVulkan` 软件呈现路径 + PS3 商业游戏验收后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**799,232 B**，SHA-256 `24859BFECC44B52636A36C7C7B558B12B9AC33370EAF3DD605EBC4D3CF9D7ACF`；
+> 构建时间 2026-11-30 19:30:56（设置页打开慢修复 + 缩放平滑后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -48,6 +48,14 @@
 > 前端加 `RejectVulkan`（只对 PS3 生效，`LibretroCore.cs` + `MainForm.cs`）后实测：NFS MW 日版 ISO **100 秒 avg_fps 60.5 / avg_paint 60.1 / 0 长帧**，
 > 标题（Criterion/MOST WANTED）、边距设置、桥/城市/水面 3D 全部出画面（`screenshots\ps3-game\`）；按键可推进流程。
 > PSV/PS2/WiiU 回归均 PASS。遗留：画面有少量粉/绿噪点；NFSSE 的 PKG 载入后仍黑屏（安装→启动流程待查）。
+>
+> **同轮补 6：设置页打开慢（第三次）已根治** —— `RETROTOOL_SETTINGS_TRACE=1` 分阶段计时抓到
+> `BuildPlatformTabs` 占 **2.69 s**：每个机种页 `FillCoreBox → CoreRegistry.ScanCores` 都做一次
+> `Directory.GetFiles(cores, "*.dll", AllDirectories)`；cores\ 现在含 PS3 的 `dev_flash`/`dev_hdd0`（上千文件），
+> 27 个页累计约 2.7 s。修法：`CoreRegistry.GetCoreDllFiles()` 缓存 DLL 列表，只扫规范布局
+> （`cores\*.dll`、`cores\<机种>\core\*.dll`、`cores\<机种>\*.dll`），目录时间戳变化 / “刷新核心 BIOS” / `RescanAll()` 时失效。
+> **实测：设置页构造 2.79 s → 0.26 s；`FirmwareSettingsShot` 进程总耗时 3.85 s → 1.29 s；`SettingsTabsTest` 99.6 s → 1.2 s。**
+> 并在 `SettingsTabsTest` 加防回归断言：首次构造必须 **<1.5 s**（实测 263 ms），否则直接红。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

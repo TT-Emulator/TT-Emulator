@@ -401,12 +401,90 @@ namespace RetroTool
         /// 11 个机种页累计 5 秒；现在元数据和分组都按文件时间戳缓存。
         /// allowLoad=false：缓存里没有的 DLL 直接跳过（不加载），等用户点“刷新核心/BIOS”。
         /// </summary>
+        private static string[] _coreDllCache;
+        private static string _coreDllCacheStamp;
+        private static readonly object CoreDllCacheLock = new object();
+
+        /// <summary>cores\ 及一级子目录的修改时间戳；新拷入/删除核心目录能立刻失效缓存。</summary>
+        private static string CoreDllDirStamp()
+        {
+            StringBuilder sb = new StringBuilder();
+            try
+            {
+                if (Directory.Exists(CoresDir))
+                {
+                    sb.Append(Directory.GetLastWriteTimeUtc(CoresDir).Ticks);
+                    foreach (string dir in Directory.GetDirectories(CoresDir))
+                    {
+                        sb.Append('|').Append(Directory.GetLastWriteTimeUtc(dir).Ticks);
+                        string coreDir = Path.Combine(dir, "core");
+                        if (Directory.Exists(coreDir))
+                        {
+                            sb.Append('/').Append(Directory.GetLastWriteTimeUtc(coreDir).Ticks);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// cores\ 下所有 DLL 的列表。设置页每个机种页都会 FillCoreBox→ScanCores，
+        /// 以前每次都 Directory.GetFiles(AllDirectories)：cores\ 里现在有 PS3 的 dev_flash/dev_hdd0
+        /// 等大目录，扫一次约 100ms，27 个页累计 2.7s。这里缓存到“刷新核心/BIOS”为止。
+        /// </summary>
+        private static string[] GetCoreDllFiles()
+        {
+            lock (CoreDllCacheLock)
+            {
+                string stamp = CoreDllDirStamp();
+                if (_coreDllCache != null && string.Equals(stamp, _coreDllCacheStamp, StringComparison.Ordinal))
+                {
+                    return _coreDllCache;
+                }
+                _coreDllCacheStamp = stamp;
+                string[] files;
+                try
+                {
+                    if (!Directory.Exists(CoresDir))
+                    {
+                        files = new string[0];
+                    }
+                    else
+                    {
+                        /* 只扫“规范布局”：cores\*.dll（旧扁平）、cores\<机种>\core\*.dll、
+                           cores\<机种>\*.dll（旧机种目录）。不走 AllDirectories——cores\ 里
+                           PS3 的 dev_flash/dev_hdd0 有上千文件，整树扫一次约 100ms。 */
+                        List<string> found = new List<string>();
+                        found.AddRange(Directory.GetFiles(CoresDir, "*.dll", SearchOption.TopDirectoryOnly));
+                        foreach (string dir in Directory.GetDirectories(CoresDir))
+                        {
+                            string coreDir = Path.Combine(dir, "core");
+                            if (Directory.Exists(coreDir))
+                            {
+                                found.AddRange(Directory.GetFiles(coreDir, "*.dll", SearchOption.TopDirectoryOnly));
+                            }
+                            found.AddRange(Directory.GetFiles(dir, "*.dll", SearchOption.TopDirectoryOnly));
+                        }
+                        files = found.ToArray();
+                    }
+                }
+                catch
+                {
+                    files = new string[0];
+                }
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                _coreDllCache = files;
+                return files;
+            }
+        }
+
         private static Dictionary<string, List<CoreChoice>> ScanAllCores(bool allowLoad)
         {
-            string[] files;
-            try { files = Directory.Exists(CoresDir) ? Directory.GetFiles(CoresDir, "*.dll", SearchOption.AllDirectories) : new string[0]; }
-            catch { files = new string[0]; }
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            string[] files = GetCoreDllFiles();
             StringBuilder stamp = new StringBuilder();
             foreach (string file in files)
             {
@@ -605,6 +683,7 @@ namespace RetroTool
             {
                 try { if (File.Exists(InfoCachePath)) File.Delete(InfoCachePath); } catch { }
                 _diskCacheLoaded = false;
+                lock (CoreDllCacheLock) { _coreDllCache = null; }
             }
             Dictionary<string, List<CoreChoice>> all = ScanAllCores(true);
             int n = 0;
