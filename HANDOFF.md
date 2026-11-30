@@ -30,8 +30,10 @@
 > 加密 `.wud/.wua` 仍需有效 keys。**PS3 画面问题（以 NFSSE 完整数据为准）**：NFSSE 的 **2.97 MB PKG 只是端口 EBOOT**
 > （3,051,824 B），真正数据是从 NFS SE 光盘镜像取的 **1,235 文件 / 497.7 MB**（`NFS_WIN.EXE` 1,069,056 B + FRONTEND/SIMDATA/GAMEDATA）；
 > 游戏能启动、**62.1fps / 0 长帧**，但画面仍是彩色噪声。**TLOU 的 131 MB 只是启动器**（EBOOT 20 MB，`NPHA80246`），
-> 完整 Demo 约 2 GB、没下载，**不作为验收**。已记录 RPCS3 `video_cb` 的 data 是指针样式（`0x7FFD…`，不是 FBO id）；
-> `rpcs3_renderer` 的值是**小写** `opengl/vulkan`，强制 `opengl` 后变成黑屏且不刷新，已回退到默认。
+> 完整 Demo 约 2 GB、没下载，**不作为验收**。已定位 **根因**：RPCS3 libretro 默认请求 `RETRO_HW_CONTEXT_VULKAN=6`，
+> 本前端只有 OpenGL，核心把 Vulkan 渲染目标指针（`0x7FFD…`）当 `video_cb` 的 data 传来 → `glReadPixels` 只能读到垃圾；
+> 强制 `rpcs3_renderer=opengl`（值是小写）后改请求 GL 4.6，画面仍是噪声/黑屏，已回退。
+> **结论：GL-only 前端修不好 PS3，需要 Vulkan 回读或 RPCS3 独立版。**
 > **BIOS 补齐**：GB/GBC/SGB（256/2,304/256 B）装进 `cores\NINTENDO_GAME_BOY\bios\`，GBC 启动出现 GAME BOY logo
 > （`screenshots\gbc-bios\t010.png`）；FDS `disksys.rom`（8 KB）装进 `cores\NINTENDO_ENTERTAINMENT_SYSTEM\bios\`；
 > `AuditAssets` 可选 BIOS 未装 = **0**。NGPC BIOS 仍空（HLE 已能跑）。
