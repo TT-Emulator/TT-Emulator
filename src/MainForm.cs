@@ -2270,6 +2270,7 @@ internal sealed class MainForm : Form
 			{
 				_core.SetCoreOption("vita3k_resolution_multiplier", vitaRes);
 			}
+			if (Environment.GetEnvironmentVariable("RETROTOOL_VITA_REJECT_VK") == "1") _core.RejectVulkan = true;
 			if (Environment.GetEnvironmentVariable("RETROTOOL_VITA_DISABLE_SYNC") == "1")
 			{
 				_core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
