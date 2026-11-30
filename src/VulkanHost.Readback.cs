@@ -9,7 +9,9 @@ namespace RetroTool
     {
         private sealed class RbSlot
         {
-            public IntPtr Buffer, Memory, Fence, Cmd, Mapped;
+            public IntPtr Buffer, Memory, Fence, Cmd, Mapped, DibPtr;
+            public Bitmap DibBmp;
+            public int DibW, DibH;
             public ulong Size;
             public bool Inited, Pending;
             public int W, H, Fmt;
@@ -60,16 +62,16 @@ namespace RetroTool
             _getBufferMemoryRequirements(_device, s.Buffer, ref req);
             VkPhysicalDeviceMemoryProperties props = new VkPhysicalDeviceMemoryProperties();
             vkGetPhysicalDeviceMemoryProperties(_gpu, ref props);
-            int memType = -1;
+            int memType = -1; int bestScore = -1;
             for (int i = 0; i < props.memoryTypeCount; i++)
             {
                 uint flags = props.memoryTypes[i].propertyFlags;
-                if ((req.memoryTypeBits & (1u << i)) != 0 &&
-                    (flags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
-                    (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
-                {
-                    memType = i; break;
-                }
+                if ((req.memoryTypeBits & (1u << i)) == 0) continue;
+                if ((flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0) continue;
+                int score = 0;
+                if ((flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0) score += 2;
+                if ((flags & 0x8u) != 0) score += 4; // HOST_CACHED
+                if (score > bestScore) { bestScore = score; memType = i; }
             }
             if (memType < 0) return false;
             VkMemoryAllocateInfo mai = new VkMemoryAllocateInfo();
@@ -162,40 +164,60 @@ namespace RetroTool
             int w = s.W, h = s.H;
             if (s.Mapped == IntPtr.Zero) return null;
             bool rgba = s.Fmt == 37;
-            Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-            try
+            if (s.DibBmp == null || s.DibW != w || s.DibH != h)
             {
+                if (s.DibBmp != null) s.DibBmp.Dispose();
+                if (s.DibPtr != IntPtr.Zero) Marshal.FreeHGlobal(s.DibPtr);
+                s.DibPtr = Marshal.AllocHGlobal(w * h * 4);
+                s.DibW = w; s.DibH = h;
+                s.DibBmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppArgb, s.DibPtr);
+            }
+            unsafe
+            {
+                byte* dstp = (byte*)s.DibPtr;
                 if (rgba)
                 {
-                    unsafe
+                    uint* srcp = (uint*)s.Mapped;
+                    int n = w * h;
+                    for (int k = 0; k < n; k++)
                     {
-                        uint* srcp = (uint*)s.Mapped;
-                        byte* dstp = (byte*)bd.Scan0;
-                        int n = w * h;
-                        for (int i = 0; i < n; i++)
-                        {
-                            uint v = srcp[i];
-                            dstp[i * 4 + 0] = (byte)((v >> 16) & 0xFF);
-                            dstp[i * 4 + 1] = (byte)((v >> 8) & 0xFF);
-                            dstp[i * 4 + 2] = (byte)(v & 0xFF);
-                            dstp[i * 4 + 3] = 255;
-                        }
+                        uint v = srcp[k];
+                        dstp[k * 4 + 0] = (byte)((v >> 16) & 0xFF);
+                        dstp[k * 4 + 1] = (byte)((v >> 8) & 0xFF);
+                        dstp[k * 4 + 2] = (byte)(v & 0xFF);
+                        dstp[k * 4 + 3] = 255;
                     }
                 }
                 else
                 {
-                    unsafe
-                    {
-                        byte* srcp = (byte*)s.Mapped;
-                        byte* dstp = (byte*)bd.Scan0;
-                        int n = w * h * 4;
-                        for (int i = 0; i < n; i++) dstp[i] = srcp[i];
-                    }
+                    byte* srcp = (byte*)s.Mapped;
+                    for (int k = 0; k < w * h * 4; k++) dstp[k] = srcp[k];
                 }
             }
-            finally { bmp.UnlockBits(bd); }
-            return bmp;
+            return s.DibBmp;
+        }
+
+        internal void DestroyRb()
+        {
+            for (int i = 0; i < _rb.Length; i++)
+            {
+                RbSlot s = _rb[i];
+                if (!s.Inited) continue;
+                try
+                {
+                    if (s.Pending)
+                    {
+                        IntPtr fp = Marshal.AllocHGlobal(IntPtr.Size); Marshal.WriteIntPtr(fp, s.Fence);
+                        _waitForFences(_device, 1, fp, 1, 1000000000UL); Marshal.FreeHGlobal(fp);
+                    }
+                    if (s.Buffer != IntPtr.Zero) _destroyBuffer(_device, s.Buffer, IntPtr.Zero);
+                    if (s.Memory != IntPtr.Zero) _freeMemory(_device, s.Memory, IntPtr.Zero);
+                    if (s.Fence != IntPtr.Zero) _destroyFence(_device, s.Fence, IntPtr.Zero);
+                }
+                catch { }
+                s.Buffer = s.Memory = s.Fence = IntPtr.Zero;
+                s.Inited = false; s.Pending = false;
+            }
         }
 
         internal Bitmap Capture(IntPtr imagePtr, int width, int height)

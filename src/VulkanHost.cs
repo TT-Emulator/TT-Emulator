@@ -289,6 +289,9 @@ namespace RetroTool
         private delegate bool CreateDevice1Fn(IntPtr context, IntPtr instance, IntPtr gpu, IntPtr surface,
             IntPtr getInstanceProcAddr, IntPtr extensions, uint numExtensions, IntPtr layers, uint numLayers, IntPtr features);
         private CreateDevice1Fn _createDevice1;
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void DestroyDeviceFn();
+        private DestroyDeviceFn _destroyDevice;
         private CreateDeviceWrapperFn _createDeviceWrapper;
 
         internal void SetNegotiation(IntPtr ptr)
