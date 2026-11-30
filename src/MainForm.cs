@@ -462,6 +462,8 @@ internal sealed class MainForm : Form
 	private Font _noRomFont;
 
 	private string _titleInfo = "";
+	/* Wii U/PS3/PSV 缺固件时标题栏常驻的小标记（核心自己的消息会把 _titleInfo 顶掉）。 */
+	private string _firmwareWarnSuffix = "";
 
 	private System.Windows.Forms.Timer _titleTimer;
 
@@ -1115,6 +1117,38 @@ internal sealed class MainForm : Form
 	[DllImport("kernel32.dll")]
 	private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
+	/// <summary>载入失败时把“缺什么系统文件”一起写进对话框（PS3/PSV/WiiU/360）。</summary>
+	private static string LoadFailureText(RetroPlatform platform)
+	{
+		string text = "核心无法加载这个 ROM。";
+		string id = PlatformRegistry.TabIdFor(platform);
+		if (!FirmwareCheck.AppliesTo(id) || FirmwareCheck.Ready(id)) return text;
+		string hint = FirmwareCheck.Hint(id);
+		if (string.IsNullOrEmpty(hint)) return text;
+		return text + "\r\n\r\n" + hint + "\r\n\r\n（设置 → " + CoreRegistry.FullName(id) + " 页可看系统文件状态）";
+	}
+
+	/// <summary>Wii U/PS3/PSV 缺固件时：标题栏常驻一个小标记 + 先弹 5 秒完整提示（不拦截加载）。</summary>
+	private void WarnFirmwareIfMissing(RetroPlatform platform)
+	{
+		string id = PlatformRegistry.TabIdFor(platform);
+		_firmwareWarnSuffix = "";
+		if (!FirmwareCheck.AppliesTo(id) || FirmwareCheck.Ready(id))
+		{
+			UpdateTitle();
+			return;
+		}
+		switch (id)
+		{
+			case "ps3": _firmwareWarnSuffix = "  · 缺PS3固件"; break;
+			case "psv": _firmwareWarnSuffix = "  · 缺PSV固件"; break;
+			case "wiiu": _firmwareWarnSuffix = "  · 缺WiiU keys"; break;
+		}
+		string hint = FirmwareCheck.Hint(id);
+		if (!string.IsNullOrEmpty(hint)) ShowTitleInfo(hint);
+		else UpdateTitle();
+	}
+
 	private bool LoadInitialGame(string path)
 	{
 		try
@@ -1132,6 +1166,7 @@ internal sealed class MainForm : Form
 			_gameName = Path.GetFileNameWithoutExtension(_romPath);
 			_titleInfo = "";
 			_platform = Platforms.Detect(_romPath);
+			WarnFirmwareIfMissing(_platform);
 			ApplyRewindFor(_platform);
 			if (_platform == RetroPlatform.PS)
 			{
@@ -1170,7 +1205,7 @@ internal sealed class MainForm : Form
 			LoadTrace("before LoadGame");
 			if (!BootCoreForGame(_platform, SaveDirFor(_platform, _gameName), _romPath))
 			{
-				MessageBox.Show("核心无法加载这个 ROM。", "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				MessageBox.Show(LoadFailureText(_platform), "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
 				_failed = true;
 				return false;
 			}
@@ -1795,6 +1830,7 @@ internal sealed class MainForm : Form
 				}
 			}
 			_platform = platform;
+			WarnFirmwareIfMissing(_platform);
 			ApplyRewindFor(_platform);
 		RefreshGameKeys();
 			bool flag = _linkMode != LinkMode.Off;
@@ -1810,7 +1846,7 @@ internal sealed class MainForm : Form
 			PrepareSaveSelection();
 			if (!BootCoreForGame(platform, SaveDirFor(platform, fileNameWithoutExtension), fullPath))
 			{
-				MessageBox.Show("核心无法加载这个 ROM。", "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				MessageBox.Show(LoadFailureText(_platform), "加载失败", MessageBoxButtons.OK, MessageBoxIcon.Hand);
 				TryRestore(romPath);
 				return;
 			}
@@ -2761,7 +2797,9 @@ internal sealed class MainForm : Form
 			}
 			LoadTrace("boot: options applied");
 			_core.AudioGapHeuristics = Platforms.IsGbFamily(platform);
-			return LoadGameWithSlot2(romPath);
+			bool booted = LoadGameWithSlot2(romPath);
+			if (booted) WarnFirmwareIfMissing(_platform);   // 核心自己的消息可能把提示顶掉，载入成功后再补一次
+			return booted;
 		};
 		if (!LoadsCoreOnEmuThread(platform))
 		{
@@ -6485,15 +6523,12 @@ internal sealed class MainForm : Form
 		else
 		{
 			string legacy = Path.Combine(_configDir, "keys.txt");
-			bool newPlatform = string.Equals(tabId, PlatformRegistry.FcId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.SsId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.SfcId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.MdId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.PceId, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.N64Id, StringComparison.Ordinal) ||
-				string.Equals(tabId, PlatformRegistry.GcId, StringComparison.Ordinal) ||
-				string.Equals(tabId, "ps", StringComparison.Ordinal);
-			cfg = (!newPlatform && File.Exists(legacy))
+			/* keys.txt 是 GBA 时代的老全局配置（a=K/b=J/start=G）。只有 GB/GBC 继续沿用；
+			   其它机种（包括后来接入的 GG/SMS/NGPC/PS2/Xbox/DC/MSX/X68000/PS3/X360/WiiU/PSV 等）
+			   必须用各自机种的默认键，否则 SMS 会拿到 GBA 的 start=G，按 Enter 没反应。 */
+			bool legacyCompatible = string.Equals(tabId, PlatformRegistry.GbcId, StringComparison.Ordinal) ||
+				string.Equals(tabId, PlatformRegistry.GbaId, StringComparison.Ordinal);
+			cfg = (legacyCompatible && File.Exists(legacy))
 				? KeyBindingConfig.Load(legacy)
 				: KeyBindingConfig.CreateDefaultFor(tabId);
 			try { cfg.Save(path); } catch { }
@@ -8234,6 +8269,10 @@ private void PressButton(int id, bool down)
 		if (!string.IsNullOrEmpty(_titleInfo))
 		{
 			text = text + "  |  " + _titleInfo;
+		}
+		if (HasGame && !string.IsNullOrEmpty(_firmwareWarnSuffix))
+		{
+			text = text + _firmwareWarnSuffix;
 		}
 		Text = text;
 	}

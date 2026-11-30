@@ -60,3 +60,14 @@
 > 这些工具和 `PspSoakTest` / `SettingsTabsTest` 一样**内嵌 src\*.cs**：改过 src 后要重新编译，
 > 否则测到的是旧代码。编译示例（在项目根目录）：
 > `csc /target:exe /platform:x64 /main:RetroTool.PspSoakTest /out:tools\bin\PspSoakTest.exe tools\PspSoakTest.cs src\*.cs /r:NAudio.dll ...`
+
+## 机种验收补充（2026-11-30）
+
+| 工具 | 用途 |
+|---|---|
+| `bin\TwoPlayerTest.exe <rom> <sms|gg|ngp>` | 2P 输入验证；SMS 用 `sms`（实测 PASS），GG/NGPC 只有 1P |
+| `bin\FirmwareCheckTest.exe` | PS3/PSV/WiiU/X360 系统文件检测回归（pup→pending、装好→ready、WiiU 示例键 vs 用户键） |
+| `bin\FirmwareSettingsShot.exe [outDir]` | 四个高级机种设置页截图 + 越界审计（默认 `screenshots\settings-firmware\`） |
+
+> GG/SMS/NGPC 的验收 ROM 是网上可自由获取的 homebrew（BlackCastle、Jazz Jackrabbit GG、SODChess、
+> Puzzle Gems、Gears of Fate、Tempest 2K、NGPC 模板），来源/用途写在 `TestRoms\manifest.tsv`。

@@ -28,7 +28,7 @@ namespace RetroTool
         [STAThread]
         private static void Main(string[] args)
         {
-            if (args.Length < 2) { Console.WriteLine("usage: TwoPlayerTest <rom> <fc|sfc|md|pce|ps|ss>"); return; }
+            if (args.Length < 2) { Console.WriteLine("usage: TwoPlayerTest <rom> <fc|sfc|md|pce|ps|ss|sms|gg|ngp>"); return; }
             string kind = args[1].ToLowerInvariant();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -156,6 +156,9 @@ namespace RetroTool
             if (kind == "ss") return Actions.LibretroIdFor("ss", action);
             if (kind == "n64") return Actions.LibretroIdFor("n64", action);
             if (kind == "gc") return Actions.LibretroIdFor("gc", action);
+            if (kind == "sms") return Actions.LibretroIdFor("sms", action);
+            if (kind == "gg") return Actions.LibretroIdFor("gg", action);
+            if (kind == "ngp") return Actions.LibretroIdFor("ngp", action);
             return Actions.LibretroIdFor("md", action);
         }
 

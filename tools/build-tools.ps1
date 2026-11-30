@@ -1,0 +1,42 @@
+﻿# 重新编译 tools\bin 里“内嵌 src\*.cs”的测试/验收工具。
+# 改过 src\ 之后必须跑一次，否则工具里是旧代码（本轮踩过：PspSoakTest 用旧 MainForm 测出错误结论）。
+# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-tools.ps1
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$roslyn = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+if (-not (Test-Path $roslyn)) { $roslyn = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe' }
+if (-not (Test-Path $roslyn)) { throw "找不到 csc.exe" }
+
+$src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
+$refs = @(
+    (Join-Path $root 'NAudio.dll'),
+    'System.Windows.Forms.dll', 'System.Drawing.dll', 'System.IO.Compression.dll'
+)
+$tools = @(
+    @{ main = 'RetroTool.XboxHddGen';        src = 'tools\XboxHddGen.cs';        out = 'tools\bin\XboxHddGen.exe' },
+    @{ main = 'RetroTool.XboxHddTest';       src = 'tools\XboxHddTest.cs';       out = 'tools\bin\XboxHddTest.exe' },
+    @{ main = 'RetroTool.XboxHddUiSmoke';    src = 'tools\XboxHddUiSmoke.cs';    out = 'tools\bin\XboxHddUiSmoke.exe' },
+    @{ main = 'RetroTool.XboxSettingsShot';  src = 'tools\XboxSettingsShot.cs';  out = 'tools\bin\XboxSettingsShot.exe' },
+    @{ main = 'RetroTool.FirmwareCheckTest'; src = 'tools\FirmwareCheckTest.cs'; out = 'tools\bin\FirmwareCheckTest.exe' },
+    @{ main = 'RetroTool.FirmwareSettingsShot'; src = 'tools\FirmwareSettingsShot.cs'; out = 'tools\bin\FirmwareSettingsShot.exe' },
+    @{ main = 'RetroTool.PspSoakTest';       src = 'tools\PspSoakTest.cs';       out = 'tools\bin\PspSoakTest.exe' },
+    @{ main = 'RetroTool.TwoPlayerTest';     src = 'tools\TwoPlayerTest.cs';     out = 'tools\bin\TwoPlayerTest.exe' },
+    @{ main = 'RetroTool.SettingsTabsTest';  src = 'tools\SettingsTabsTest.cs';  out = 'tools\bin\SettingsTabsTest.exe' }
+)
+
+$failed = 0
+foreach ($t in $tools) {
+    $out = Join-Path $root $t.out
+    $args = @('/nologo', '/target:exe', '/platform:x64', '/langversion:latest', '/codepage:65001',
+        "/main:$($t.main)", "/out:$out", (Join-Path $root $t.src)) + $src
+    foreach ($r in $refs) { $args += "/r:$r" }
+    & $roslyn $args 2>&1 | Where-Object { $_ -notmatch 'warning' } | Select-Object -First 6
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[FAIL] $($t.out)"
+        $failed++
+    } else {
+        Write-Host "[ok]   $($t.out)"
+    }
+}
+if ($failed -gt 0) { throw "$failed 个工具编译失败" }
+Write-Host "all tools rebuilt."

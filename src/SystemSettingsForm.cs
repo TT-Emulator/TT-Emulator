@@ -1021,6 +1021,21 @@ namespace RetroTool
             page.Controls.Add(open);
         }
 
+        /// <summary>打开某个机种的“系统文件夹”（核心自己建的数据目录）。</summary>
+        private void OpenFirmwareFolder(string platformId)
+        {
+            string root = FirmwareCheck.Root(platformId);
+            try
+            {
+                Directory.CreateDirectory(root);
+                Process.Start("explorer.exe", "\"" + root + "\"");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "打开系统文件夹", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+            }
+        }
+
         private void RefreshXboxStatus(TabPage page)
         {
             if (page == null) return;
@@ -2593,6 +2608,53 @@ namespace RetroTool
                     "cores\\NINTENDO_GAMECUBE\\bios\\dolphin-emu\\Sys\\（本项目已随附一份，可直接用）。\r\n" +
                     "缺 Sys 时核心会提示 “Core file codehandler.bin missing” 并可能直接失败。";
                 note.SetBounds(12, 272, 660, 66);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
+            }
+            else if (def.Id == PlatformRegistry.WiiuId || def.Id == PlatformRegistry.Ps3Id ||
+                     def.Id == PlatformRegistry.X360Id || def.Id == PlatformRegistry.PsvId)
+            {
+                /* 四个高级机种：核心数据目录 + 固件/keys 状态（版权文件只提示路径，不下载）。 */
+                FirmwareCheck.EnsureFolders(def.Id);
+                Label fw = new Label();
+                fw.Name = "fwStatus";
+                fw.Text = FirmwareCheck.StatusText(def.Id);
+                fw.SetBounds(12, 206, 660, 76);
+                page.Controls.Add(fw);
+
+                Button openFw = new Button();
+                openFw.Text = "打开系统文件夹…";
+                openFw.SetBounds(12, 286, 140, 26);
+                openFw.Click += delegate { OpenFirmwareFolder(def.Id); };
+                page.Controls.Add(openFw);
+
+                Button recheck = new Button();
+                recheck.Text = "重新检查";
+                recheck.SetBounds(160, 286, 100, 26);
+                recheck.Click += delegate
+                {
+                    Control status = page.Controls["fwStatus"];
+                    if (status != null) status.Text = FirmwareCheck.StatusText(def.Id);
+                };
+                page.Controls.Add(recheck);
+
+                Label guide = new Label();
+                guide.Text = FirmwareCheck.Guideline(def.Id);
+                guide.SetBounds(12, 318, 660, 78);
+                guide.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(guide);
+            }
+            else if (def.Id == PlatformRegistry.GgId || def.Id == PlatformRegistry.SmsId ||
+                     def.Id == PlatformRegistry.NgpId)
+            {
+                /* GG/SMS/NGPC 都不需要 BIOS；这里只写清楚能力边界，避免用户去装 BIOS。 */
+                Label note = new Label();
+                note.Text = def.Id == PlatformRegistry.NgpId
+                    ? "不需要 BIOS：Beetle NeoPop 走内置 HLE（实测 SODChess / Puzzle Gems / Gears of Fate 直接启动）。\r\n" +
+                      "核心数据在 cores\\SNK_NEO_GEO_POCKET_COLOR\\bios\\；画面 160×152，帧率 60.25，1P。"
+                    : "不需要 BIOS；SMS/GG 与 MD 共用 Genesis Plus GX（PAL 游戏会按 49.7fps 自动排帧）。\r\n" +
+                      "SMS 支持 2P（第二个手柄），GG 真机只有 1P；画面 SMS 256×192、GG 160×144。";
+                note.SetBounds(12, 206, 660, 58);
                 note.ForeColor = Color.FromArgb(70, 76, 86);
                 page.Controls.Add(note);
             }

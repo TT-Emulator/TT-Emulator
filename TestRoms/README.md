@@ -20,6 +20,10 @@ TestRoms\
   PCE\       .pce / .sgx（HuCard）
   PCE-CD\    .cue / .ccd（CD-ROM²，音轨同目录）
   PS\        .cue / .ccd / .img / .iso（PlayStation）
+  SS\        .cue / .iso / .m3u（世嘉土星；原始 MDX 不入库）
+  GG\        .gg（Game Gear，免费 homebrew）
+  SMS\       .sms（Master System，免费 homebrew）
+  NGPC\      .ngp / .ngc（Neo Geo Pocket Color，免费 homebrew）
   manifest.tsv    文件名/大小/SHA-256/来源/用途
   README.md       本文件
 ```
@@ -53,6 +57,17 @@ TestRoms\
 | PCE-CD | `PCE-CD\CastlevaniaX-RondoOfBlood.cue` | PCE CD 血之轮回（已用 syscard3 启动到开场） |
 | PS | `PS\Castlevania-SOTN-CHS.cue` | PS1 月下夜想曲汉化版（Mode2/2352 + BIOS，已到标题） |
 | PS | `PS\SilentHill-JP.iso` | PS1 寂静岭日版（SLPM_861.92，已到标题/开场；PCSX 主核心） |
+| SS | `SS\Castlevania-SOTN-SS.cue` + `.iso` | SS 月下夜想曲日版（2048 展开 206,033 扇区 / 421,955,584 B；已到标题/存档选择，59.8fps） |
+| SS | `SS\Castlevania-SOTN-SS.m3u` | SS 多盘索引（单盘验证；Beetle Saturn 认 m3u） |
+| SMS | `SMS\blackcastle.sms` | SMS 真实游戏（免费 homebrew，59.9fps、2P PASS） |
+| SMS | `SMS\tempest-2k.sms` | SMS 4 MB mapper 测试（免费 fan port） |
+| GG | `GG\blackcastle.gg` | GG 真实游戏（免费 homebrew，59.8fps） |
+| GG | `GG\jazz_jackrabbit.gg` | GG 真实游戏（免费 fan port） |
+| NGPC | `NGPC\sodchess.ngp` | NGPC 真实游戏（免费 homebrew，棋盘/光标可操作，60.0fps） |
+| NGPC | `NGPC\puzzle-gems.ngp` / `gears-of-fate.ngp` / `another-day-in-hell.ngp` / `ngpc-template.ngc` | NGPC 画面/菜单/兼容性（免费 homebrew；另一天在片头后卡住，见 3.11 §3.4） |
+
+> GG/SMS/NGPC 的验收 ROM 都是**网上可自由获取的 homebrew**（不是商业 ROM），来源 URL/用途写在 `manifest.tsv`；
+> 它们也用来避免“只有商业 ROM 才能验收”的依赖。
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 
@@ -74,3 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\UpdateTestRomManifest.
 - 不要把 `TestRoms\` 里的商业 ROM/ISO 提交到 Git；
 - 不要用 `TestRoms` 里的 ROM 做“核心/前端功能是否正常”的唯一依据：先跑 homebrew，再跑真游戏；
 - FDS 需要 `system\disksys.rom`；PCE CD 需要 `system\syscard3.pce`（本目录暂无 FDS/PCE CD BIOS）。
+- SS 需要 `system\sega_101.bin`（日版）或 `mpr-17933.bin`（美/欧版）；本目录的 SS 月下是“2048 展开”的镜像：
+  盘上实际是数据轨 204,813 扇区 + 一条 1,220 扇区的警告音轨（Alucard 语音，放进 CD 机会播），
+  **游戏 BGM/音效在数据轨的 `SD\*.PCM` 里，不依赖 CD 音轨**，所以游戏声音是完整的；开机到标题约 45 秒
+  （详见 `handover\3.8-SS.md`）。

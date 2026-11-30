@@ -1,10 +1,24 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**788,992 B**，SHA-256 `97935BE9E2FF436881388C7D7EF0779D127C1FD3966DCE9AD1E1056B8EFC86CA`；
-> 构建时间 2026-11-30 07:36:56；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**796,160 B**，SHA-256 `4392CE9F3505E203CB084F0504D1666BB5B66D346D44C59759E544828B28CDF9`；
+> 构建时间 2026-11-30 09:39:24；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
-> **这次（第八十九轮，2026-11-30）：Xbox 硬盘镜像移出 cores\ + 设置页生成/压缩** ——
+> **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
+> 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
+> SODChess / Puzzle Gems / Gears of Fate / Another Day in Hell / NGPC 模板；来源见 `TestRoms\manifest.tsv`），
+> 真实主窗口验收：**SMS 59.9fps、GG 59.8fps、NGPC SODChess 60.0fps，全部 0 长帧 PASS**；
+> SMS 2P PASS；三者都**不需要 BIOS**（NGPC 走内置 HLE）。
+> 顺手修掉一个真 bug：`GetGameKeys()` 的老 `keys.txt` 回退名单漏了新机种，SMS 拿到 GBA 的 `start=G`，
+> 按 Enter 不能开始 → 现在只有 GB/GBC/GBA 沿用老配置，其它机种用各自默认键。
+> Wii U/PS3/X360/PSV：新增 `src\FirmwareCheck.cs`，设置页显示 **PS3UPDAT.PUP / PSVUPDAT.PUP / Cemu\keys.txt**
+> 状态 + “打开系统文件夹/重新检查”，缺固件时标题栏常驻 `· 缺PSV固件`，载入失败对话框写明缺件；
+> X360 确认不需要固件。**版权固件仍等用户提供**（PS3/PSV 固件、Wii U keys、四机种游戏）。
+> 回归：`SettingsTabsTest 149/149`、`XboxHddTest`、`XboxHddUiSmoke`、`FirmwareCheckTest`、`TwoPlayerTest sms`、
+> `AuditAssets` 全 PASS；新增 `tools\build-tools.ps1`（改过 src 后一键重编内嵌工具，踩过旧工具误测的坑）。
+> 证据截图 `screenshots\sms-soak\`、`gg-soak\`、`ngpc-soak\`、`settings-firmware\`、`psv-firmware-hint\`。
+>
+> **上一轮（第八十九轮，2026-11-30）：Xbox 硬盘镜像移出 cores\ + 设置页生成/压缩** ——
 > `xbox_hdd.qcow2` 从 `cores\MICROSOFT_XBOX\bios\xemu\` **改名搬**到 `saves\MICROSOFT_XBOX\hdd\`（同盘 rename，不复制），
 > 载入时用 xemu 的隐藏选项 `xemu_hdd_path` 直接指绝对路径（必须在 `ApplyPlatformOptions()` 里下发，见 3.10 §3.3c）。
 > 设置 → Xbox 新增 **新建硬盘镜像…**（规格：官方 Dashboard 8 GB / 空白 8~64 GB；由 `tools\bin\XboxHddGen.exe`
