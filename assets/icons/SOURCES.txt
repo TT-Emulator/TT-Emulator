@@ -20,3 +20,19 @@ x68000   File:Sharp X68030 and X68000 Expert.jpg
 
 授权：多数为 Evan-Amos 拍摄，CC BY-SA 3.0 / 2.5；其余见对应文件页
 （https://commons.wikimedia.org/wiki/File:<文件名>）。仅用于本机图标，二次分发请保留此说明。
+
+图标素材来源（Wikimedia Commons，自由授权；均已下载后离线降采样/去背景/居中裁切）
+
+gg       File:Sega-Game-Gear-FR.jpg（Public domain，Evan-Amos）
+sms      File:Sega-Master-System-Set.jpg（Public domain，Evan-Amos）
+n64      File:N64-Console-Set.png（Public domain，Evan-Amos）
+gc       File:GameCube-Set.jpg（Public domain，Evan-Amos）
+ps2      File:Sony-PlayStation-2-30001-wController-L.jpg（Public domain，Evan-Amos）
+xbox     File:Xbox-Console-Set.png（Public domain，Evan-Amos）
+dc       File:Dreamcast-Console-Set.png（CC BY-SA 3.0，Evan-Amos）
+wiiu     File:Wii U Console and Gamepad.png（CC BY-SA 3.0，Takimata；edited by Tokyoship）
+ps3      File:Sony-PlayStation-3-2001A-wController-L.jpg（Public domain，Evan-Amos）
+x360     File:Xbox-360S-Console-Set.jpg（Public domain，Evan-Amos）
+
+文件页：https://commons.wikimedia.org/wiki/File:<文件名>
+仅用于本机图标，二次分发请保留此说明。
