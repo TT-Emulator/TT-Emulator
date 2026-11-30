@@ -522,6 +522,7 @@ internal sealed class MainForm : Form
 	private static readonly int WM_RETROTOOL_TILE = RegisterWindowMessage("RetroTool.TileScreen.v2");
 
 	private readonly int _frameBorder = Dpi.S(4);
+	private Size? _contentSizeOverride;
 
 	private int _playerSlot;
 	private bool _tiledByPeer;
@@ -1026,6 +1027,12 @@ internal sealed class MainForm : Form
 
 	private void ApplyDefaultWindowSize()
 	{
+		if (_contentSizeOverride.HasValue)
+		{
+			/* 验收模式：窗口内容区固定成原生帧尺寸，不让默认缩放改掉。 */
+			ApplyContentSizeOverride();
+			return;
+		}
 		if (!_ndsFreeLayout)
 		{
 			double num = CurrentAspect();
@@ -1051,6 +1058,8 @@ internal sealed class MainForm : Form
 				num4 = num5 + num2;
 			}
 			base.ClientSize = new Size(num6, num4);
+			WindowSizeLog("default-after client=" + ClientSize + " want=" + num6 + "x" + num4 +
+				" working=" + workingArea + " dpi=" + Dpi.Factor + " menuH=" + num2);
 		}
 	}
 
@@ -1480,6 +1489,55 @@ internal sealed class MainForm : Form
 		base.Controls.Add(_menu);
 		UpdateMenuText();
 		UpdateScaleMenu();
+		ApplyWindowSizeOverride();
+	}
+
+	/// <summary>
+	/// 验收/诊断：RETROTOOL_WIN=1280x720 时把“内容区”（菜单下方、边框内）强制成该尺寸，
+	/// 配合 Integer 缩放就是 1:1 显示原生帧。窗口客户区要额外加上菜单高度和边框。
+	/// 注意：ApplyDefaultWindowSize() 会在载入后再次改窗口，所以这里记下目标尺寸，
+	/// 由 ApplyContentSizeOverride() 在 OnShown/每次默认计算前重新套用。
+	/// </summary>
+	private void ApplyWindowSizeOverride()
+	{
+		string winSpec = Environment.GetEnvironmentVariable("RETROTOOL_WIN");
+		if (string.IsNullOrEmpty(winSpec)) return;
+		string[] parts = winSpec.Split('x', 'X');
+		int w, h;
+		if (parts.Length != 2 || !int.TryParse(parts[0], out w) || !int.TryParse(parts[1], out h)
+			|| w < 320 || h < 240) return;
+		_contentSizeOverride = new Size(w, h);
+		ApplyContentSizeOverride();
+		_scaleMode = ScaleMode.Integer;
+	}
+
+	private void ApplyContentSizeOverride()
+	{
+		if (!_contentSizeOverride.HasValue) return;
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int border = Math.Max(0, _frameBorder);
+		/* 300% DPI 下 WinForms 会在创建窗口时按 AutoScaleMode 再缩一次；
+		   验收模式直接关掉自动缩放，让 ClientSize 就是设备像素。 */
+		AutoScaleMode = AutoScaleMode.None;
+		ClientSize = new Size(_contentSizeOverride.Value.Width + 2 * border,
+			_contentSizeOverride.Value.Height + menuH + border);
+		WindowSizeLog("apply-override client=" + ClientSize + " content=" + _contentSizeOverride.Value +
+			" menuH=" + menuH + " border=" + border + " dpi=" + Dpi.Factor);
+	}
+
+	private static void WindowSizeLog(string line)
+	{
+		if (Environment.GetEnvironmentVariable("RETROTOOL_DIAG") != "1") return;
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "window-size.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff ") + line + "\r\n", Encoding.UTF8);
+		}
+		catch
+		{
+		}
 	}
 
 	private void UpdateMenuText()
@@ -3416,6 +3474,11 @@ internal sealed class MainForm : Form
 				}
 			}
 			libretroCore.SystemDirectory = biosDir;
+			{
+				/* 诊断：RETROTOOL_DUMP_FRAME=<dir> 时把核心原始帧（不经窗口缩放）存 PNG。 */
+				string dumpDir = Environment.GetEnvironmentVariable("RETROTOOL_DUMP_FRAME");
+				if (!string.IsNullOrEmpty(dumpDir)) libretroCore.FrameDumpDir = dumpDir;
+			}
 			if (platform == RetroPlatform.PS3)
 			{
 				/* RPCS3 默认请求 Vulkan；拒绝它，核心会改走“每帧拷回内存 + video_cb 交像素”
@@ -4659,7 +4722,8 @@ internal sealed class MainForm : Form
 			byte[] pixels = _core.CopyFramePixels(ref _framePixels, out fw, out fh, out fstride);
 			if (pixels != null && fw > 0 && fh > 0)
 			{
-				bool smoothPs = (_platform == RetroPlatform.PS || _platform == RetroPlatform.SS);
+				/* 缩放模式决定滤镜：整数倍用最近邻（像素锐利），等比/拉伸用平滑（避免点阵化）。 */
+				bool smoothPs = _scaleMode != ScaleMode.Integer;
 				e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
 				e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
 				e.Graphics.SmoothingMode = SmoothingMode.None;
@@ -5089,9 +5153,9 @@ internal sealed class MainForm : Form
 	private void BlitFramePixels(Graphics g, byte[] pixels, int w, int h, Rectangle dest, bool smooth)
 	{
 		if (dest.Width <= 0 || dest.Height <= 0) return;
-		/* 大窗口用 HALFTONE 仍然要 ~20ms/帧（GDI 软重采样），跟不上 60fps；
-		   实测 2287×1769 用 COLORONCOLOR 只要几毫秒。小于 160 万像素时保留平滑（PS/SS 的圆润边缘）。 */
-		bool fast = !smooth || (long)dest.Width * dest.Height > 1600000L;
+		/* HALFTONE（双线性）在 4K 窗口约 20-30ms/帧，会压到 60fps 以下；
+		   但等比/拉伸模式要平滑，所以上限放到 400 万像素，超过才退回最近邻。 */
+		bool fast = !smooth || (long)dest.Width * dest.Height > 4000000L;
 		IntPtr hdc = g.GetHdc();
 		try
 		{
