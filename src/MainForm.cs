@@ -2229,6 +2229,13 @@ internal sealed class MainForm : Form
 			/* 同 EnsureCore：每次载入前都确保拒绝 Vulkan（走软件呈现）。 */
 			_core.RejectVulkan = true;
 		}
+		if (_platform == RetroPlatform.PSV)
+		{
+			string pkgMode = Environment.GetEnvironmentVariable("RETROTOOL_VITA_PKG_MODE");
+			if (!string.IsNullOrEmpty(pkgMode)) _core.SetCoreOption("vita3k_pkg_mode", pkgMode);
+			string vitaRenderer = Environment.GetEnvironmentVariable("RETROTOOL_VITA_RENDERER");
+			if (!string.IsNullOrEmpty(vitaRenderer)) _core.SetCoreOption("vita3k_backend_renderer", vitaRenderer);
+		}
 		if (_platform == RetroPlatform.WiiU)
 		{
 			/* 密钥库 bios\key\keys.txt → Cemu 的 bios\Cemu\keys.txt（每次载入前同步）。 */
@@ -3780,6 +3787,11 @@ internal sealed class MainForm : Form
 			foreach (KeyValuePair<string, string> kv in CoreOptionStore.Load(PlatformRegistry.TabIdFor(platform)))
 			{
 				libretroCore.SetCoreOption(kv.Key, kv.Value);
+			}
+			if (platform == RetroPlatform.PSV)
+			{
+				string pkgMode = Environment.GetEnvironmentVariable("RETROTOOL_VITA_PKG_MODE");
+				if (!string.IsNullOrEmpty(pkgMode)) libretroCore.SetCoreOption("vita3k_pkg_mode", pkgMode);
 			}
 			if (platform == RetroPlatform.WiiU)
 			{
@@ -7601,7 +7613,7 @@ private void PressButton(int id, bool down)
 	private void FeedMotion()
 	{
 		if (_core == null || !_core.HasGame) return;
-		if (_platform != RetroPlatform.WiiU) return;
+		if (_platform != RetroPlatform.WiiU && _platform != RetroPlatform.Wii && _platform != RetroPlatform.GameCube) return;
 		float ax, ay, az, gx, gy, gz;
 		if (!Gamepad.GetMotion(_pad1Index, out ax, out ay, out az, out gx, out gy, out gz)) return;
 		_core.SetMotion(ax, ay, az, gx, gy, gz);
@@ -7611,7 +7623,7 @@ private void PressButton(int id, bool down)
 	private void FeedTouchpad()
 	{
 		if (_core == null || !_core.HasGame) return;
-		if (_platform != RetroPlatform.WiiU) return;
+		if (_platform != RetroPlatform.WiiU && _platform != RetroPlatform.Wii && _platform != RetroPlatform.GameCube) return;
 		float x, y;
 		bool down;
 		if (!Gamepad.GetTouchpad(_pad1Index, out x, out y, out down)) return;
