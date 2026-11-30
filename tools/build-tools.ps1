@@ -23,7 +23,11 @@ $tools = @(
     @{ main = 'RetroTool.TwoPlayerTest';     src = 'tools\TwoPlayerTest.cs';     out = 'tools\bin\TwoPlayerTest.exe' },
     @{ main = 'RetroTool.SettingsTabsTest';  src = 'tools\SettingsTabsTest.cs';  out = 'tools\bin\SettingsTabsTest.exe' },
     @{ main = 'RetroTool.WiiUKeyInfoTest';  src = 'tools\WiiUKeyInfoTest.cs';  out = 'tools\bin\WiiUKeyInfoTest.exe' },
-    @{ main = 'RetroTool.CoreOptionsDump';  src = 'tools\CoreOptionsDump.cs';  out = 'tools\bin\CoreOptionsDump.exe' }
+    @{ main = 'RetroTool.CoreOptionsDump';  src = 'tools\CoreOptionsDump.cs';  out = 'tools\bin\CoreOptionsDump.exe' },
+    @{ main = 'RetroTool.SdlSensorProbe';  src = 'tools\SdlSensorProbe.cs';  out = 'tools\bin\SdlSensorProbe.exe' },
+    @{ main = 'RetroTool.ControllerProbe';  src = 'tools\ControllerProbe.cs';  out = 'tools\bin\ControllerProbe.exe' },
+    @{ main = 'RetroTool.AudioEndpointProbe';  src = 'tools\AudioEndpointProbe.cs';  out = 'tools\bin\AudioEndpointProbe.exe' },
+    @{ main = 'RetroTool.DualSenseHidProbe';  src = 'tools\DualSenseHidProbe.cs';  out = 'tools\bin\DualSenseHidProbe.exe' }
 )
 
 $failed = 0
@@ -41,4 +45,5 @@ foreach ($t in $tools) {
     }
 }
 if ($failed -gt 0) { throw "$failed 个工具编译失败" }
+Copy-Item (Join-Path $root 'NAudio.dll') (Join-Path $root 'tools\bin\NAudio.dll') -Force -ErrorAction SilentlyContinue
 Write-Host "all tools rebuilt."
