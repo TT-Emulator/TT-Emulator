@@ -2263,6 +2263,16 @@ internal sealed class MainForm : Form
 			if (!string.IsNullOrEmpty(pkgMode)) _core.SetCoreOption("vita3k_pkg_mode", pkgMode);
 			string vitaRenderer = Environment.GetEnvironmentVariable("RETROTOOL_VITA_RENDERER");
 			if (!string.IsNullOrEmpty(vitaRenderer)) _core.SetCoreOption("vita3k_backend_renderer", vitaRenderer);
+			string vitaRes = Environment.GetEnvironmentVariable("RETROTOOL_VITA_RES");
+			if (!string.IsNullOrEmpty(vitaRes))
+			{
+				_core.SetCoreOption("vita3k_resolution_multiplier", vitaRes);
+			}
+			else if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_resolution_multiplier"))
+			{
+				/* PSV 默认 2x 内部分辨率：960x544 直接拉到窗口太糊，参考 PS3 的字锐利目标 */
+				_core.SetCoreOption("vita3k_resolution_multiplier", "2");
+			}
 		}
 		if (_platform == RetroPlatform.WiiU)
 		{
