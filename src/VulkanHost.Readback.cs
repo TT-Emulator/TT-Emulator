@@ -9,9 +9,10 @@ namespace RetroTool
     {
         private sealed class RbSlot
         {
-            public IntPtr Buffer, Memory, Fence, Cmd, Mapped, DibPtr;
-            public Bitmap DibBmp;
-            public int DibW, DibH;
+            public IntPtr Buffer, Memory, Fence, Cmd, Mapped;
+            public IntPtr[] DibPtr = new IntPtr[2];
+            public Bitmap[] DibBmp = new Bitmap[2];
+            public int DibIdx, DibW, DibH;
             public ulong Size;
             public bool Inited, Pending;
             public int W, H, Fmt;
@@ -164,17 +165,21 @@ namespace RetroTool
             int w = s.W, h = s.H;
             if (s.Mapped == IntPtr.Zero) return null;
             bool rgba = s.Fmt == 37;
-            if (s.DibBmp == null || s.DibW != w || s.DibH != h)
+            if (s.DibW != w || s.DibH != h)
             {
-                if (s.DibBmp != null) s.DibBmp.Dispose();
-                if (s.DibPtr != IntPtr.Zero) Marshal.FreeHGlobal(s.DibPtr);
-                s.DibPtr = Marshal.AllocHGlobal(w * h * 4);
-                s.DibW = w; s.DibH = h;
-                s.DibBmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppArgb, s.DibPtr);
+                s.DibPtr = new IntPtr[2];
+                s.DibBmp = new Bitmap[2];
+                for (int q = 0; q < 2; q++)
+                {
+                    s.DibPtr[q] = Marshal.AllocHGlobal(w * h * 4);
+                    s.DibBmp[q] = new Bitmap(w, h, w * 4, PixelFormat.Format32bppArgb, s.DibPtr[q]);
+                }
+                s.DibW = w; s.DibH = h; s.DibIdx = 0;
             }
+            s.DibIdx ^= 1;
             unsafe
             {
-                byte* dstp = (byte*)s.DibPtr;
+                byte* dstp = (byte*)s.DibPtr[s.DibIdx];
                 if (rgba)
                 {
                     uint* srcp = (uint*)s.Mapped;
@@ -194,7 +199,7 @@ namespace RetroTool
                     for (int k = 0; k < w * h * 4; k++) dstp[k] = srcp[k];
                 }
             }
-            return s.DibBmp;
+            return s.DibBmp[s.DibIdx];
         }
 
         internal void DestroyRb()

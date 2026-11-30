@@ -237,6 +237,7 @@ internal sealed class MainForm : Form
 	private string _activeSaveDir;
 
 	private bool _touchDown;
+	private int _fpsCap;
 	private bool _forceNative = Environment.GetEnvironmentVariable("RETROTOOL_FORCE_NATIVE") == "1";
 	private bool _forceNativeDone;
 	/* Wii 红外指针按下状态（鼠标左键）。 */
@@ -1441,6 +1442,22 @@ internal sealed class MainForm : Form
 		toolStripMenuItem9.DropDownItems.Add(new ToolStripSeparator());
 		ToolStripMenuItem miNative = new ToolStripMenuItem("原生 1× 窗口（点对点）");
 		miNative.Click += delegate { SetNativeOneToOne(); };
+		ToolStripMenuItem miFpsCap = new ToolStripMenuItem("FPS Cap");
+		foreach (int cap in new int[] { 0, 30, 60, 120, 144, 240 })
+		{
+			int v = cap;
+			ToolStripMenuItem it = new ToolStripMenuItem(v == 0 ? "Native (core)" : v + " fps");
+			it.Checked = (_fpsCap == v);
+			it.Click += delegate
+			{
+				_fpsCap = v;
+				foreach (ToolStripItem x in miFpsCap.DropDownItems) { ToolStripMenuItem mi = x as ToolStripMenuItem; if (mi != null) mi.Checked = (mi.Text == (v == 0 ? "Native (core)" : v + " fps")); }
+				SaveSettings(SettingsPath);
+				ShowTitleInfo(v == 0 ? "FPS cap: native" : "FPS cap: " + v);
+			};
+			miFpsCap.DropDownItems.Add(it);
+		}
+		toolStripMenuItem9.DropDownItems.Add(miFpsCap);
 		toolStripMenuItem9.DropDownItems.Add(miNative);
 		_miVolumeUp = new ToolStripMenuItem("音量增大");
 		_miVolumeUp.ShortcutKeyDisplayString = "Ctrl+↑";
@@ -2297,10 +2314,9 @@ internal sealed class MainForm : Form
 			{
 				_core.SetCoreOption("vita3k_memory_mapping", "external-host");
 			}
-			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_disable_surface_sync"))
-			{
-				_core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
-			}
+			string vitaSync = Environment.GetEnvironmentVariable("RETROTOOL_VITA_SYNC");
+			if (vitaSync == "1") _core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
+			else if (vitaSync == "0") _core.SetCoreOption("vita3k_disable_surface_sync", "disabled");
 		}
 		if (_platform == RetroPlatform.WiiU)
 		{
@@ -3943,6 +3959,7 @@ internal sealed class MainForm : Form
 			}
 		}
 		double num2 = 1000.0 / num;
+		if (_fpsCap > 0 && num > _fpsCap) { num = _fpsCap; num2 = 1000.0 / num; }
 		// NDS 联机时核心会偶发 50ms 级的等包停顿（melonDS DS 的 MP 等待，见 3.3 §2.15.6）。
 		// 把音频目标队列垫高，停顿期间用缓冲顶上，音乐不会断；代价是约 70ms 的声音延迟。
 		double audioBaseMs = (_ndsLinkRole > 0) ? 70.0 : 32.0;
@@ -3990,6 +4007,7 @@ internal sealed class MainForm : Form
 			if (_core != null)
 			{
 				double nowFps = _core.AvInfo.timing.fps;
+				if (_fpsCap > 0 && nowFps > _fpsCap) nowFps = _fpsCap;
 				if (nowFps > 1.0 && Math.Abs(nowFps - num) > 0.05)
 				{
 					num = nowFps;
@@ -9318,6 +9336,10 @@ private void PressButton(int id, bool down)
 					_volume = result;
 				}
 			}
+			else if (string.Equals(text3, "fpscap", StringComparison.OrdinalIgnoreCase))
+			{
+				int.TryParse(text4, out _fpsCap);
+			}
 			else if (string.Equals(text3, "audiodevice", StringComparison.OrdinalIgnoreCase))
 			{
 				_audioDevice = text4;
@@ -10197,6 +10219,7 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("inactive=").Append(_inactiveMode.ToString()).Append('\n');
 		stringBuilder.Append("volume=").Append(_volume).Append('\n');
 		stringBuilder.Append("audiodevice=").Append(_audioDevice).Append('\n');
+		stringBuilder.Append("fpscap=").Append(_fpsCap).Append('\n');
 		stringBuilder.Append("speedaudio=").Append(_speedMuteAudio ? "mute" : "pitch").Append('\n');
 		stringBuilder.Append("linkmode=").Append(_linkMode.ToString()).Append('\n');
 		stringBuilder.Append("linkaddress=").Append((_linkAddress == null) ? "" : _linkAddress).Append('\n');
