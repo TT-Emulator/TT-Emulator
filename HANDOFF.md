@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `8DC07D022F5FE75F320A26AC7A70DA97C49B677CEE4E1631974A4F3659C6E1E2`；
-> 构建时间 2026-11-30 17:24:37（DSH 崩溃后重新构建确认可复现；csc 非确定性，哈希随构建时间变化）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `A57752B429024F7F4DC154BA9FB261DAACEABC1E991FF2C20147A61DBEFB9DEB`；
+> 构建时间 2026-11-30 17:54:51（PS3 renderer 实验已回退后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -27,8 +27,11 @@
 > **Wii U：✅ 画面跑通**——`Mutant Mudds Super Challenge` Event Preview（Nindies@Home 的**解密 Loadiine 内容**，
 > `code\_uberMudds.rpx` + content/meta）在 Cemu 下 1280×720 画面完全正确（`screenshots\wiiu-game\t020.png`），
 > **不需要 keys**；去掉每帧 `glFinish` 后从 16.8fps 提到 **47.5fps**（仍低于 60，瓶颈是 720p 同步回读，下一步 PBO）。
-> 加密 `.wud/.wua` 仍需有效 keys。**PS3 画面问题确认不是内容相关**：换成 The Last of Us Demo（官方 PKG）也是同样噪声；
-> 已记录 RPCS3 `video_cb` 的 data 是指针样式（`0x7FFD…`，不是 FBO id），按 FBO/当前 FBO/FBO0 都试过。
+> 加密 `.wud/.wua` 仍需有效 keys。**PS3 画面问题（以 NFSSE 完整数据为准）**：NFSSE 的 **2.97 MB PKG 只是端口 EBOOT**
+> （3,051,824 B），真正数据是从 NFS SE 光盘镜像取的 **1,235 文件 / 497.7 MB**（`NFS_WIN.EXE` 1,069,056 B + FRONTEND/SIMDATA/GAMEDATA）；
+> 游戏能启动、**62.1fps / 0 长帧**，但画面仍是彩色噪声。**TLOU 的 131 MB 只是启动器**（EBOOT 20 MB，`NPHA80246`），
+> 完整 Demo 约 2 GB、没下载，**不作为验收**。已记录 RPCS3 `video_cb` 的 data 是指针样式（`0x7FFD…`，不是 FBO id）；
+> `rpcs3_renderer` 的值是**小写** `opengl/vulkan`，强制 `opengl` 后变成黑屏且不刷新，已回退到默认。
 > **BIOS 补齐**：GB/GBC/SGB（256/2,304/256 B）装进 `cores\NINTENDO_GAME_BOY\bios\`，GBC 启动出现 GAME BOY logo
 > （`screenshots\gbc-bios\t010.png`）；FDS `disksys.rom`（8 KB）装进 `cores\NINTENDO_ENTERTAINMENT_SYSTEM\bios\`；
 > `AuditAssets` 可选 BIOS 未装 = **0**。NGPC BIOS 仍空（HLE 已能跑）。
