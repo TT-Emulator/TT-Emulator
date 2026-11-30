@@ -2271,6 +2271,8 @@ internal sealed class MainForm : Form
 				_core.SetCoreOption("vita3k_resolution_multiplier", vitaRes);
 			}
 			if (Environment.GetEnvironmentVariable("RETROTOOL_VITA_REJECT_VK") == "1") _core.RejectVulkan = true;
+			string vitaMem = Environment.GetEnvironmentVariable("RETROTOOL_VITA_MEMMAP");
+			if (!string.IsNullOrEmpty(vitaMem)) _core.SetCoreOption("vita3k_memory_mapping", vitaMem);
 			if (Environment.GetEnvironmentVariable("RETROTOOL_VITA_DISABLE_SYNC") == "1")
 			{
 				_core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
@@ -2280,6 +2282,19 @@ internal sealed class MainForm : Form
 			{
 				/* 关掉左下角的 “N shaders” 编译提示（不影响编译，只是不显示浮层） */
 				_core.SetCoreOption("vita3k_compile_overlay", "disabled");
+			}
+			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_resolution_multiplier"))
+			{
+				/* 2x + external-host + 关 surface sync：60s 实测 59.8fps / 17.2ms / 0 click */
+				_core.SetCoreOption("vita3k_resolution_multiplier", "2");
+			}
+			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_memory_mapping"))
+			{
+				_core.SetCoreOption("vita3k_memory_mapping", "external-host");
+			}
+			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_disable_surface_sync"))
+			{
+				_core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
 			}
 		}
 		if (_platform == RetroPlatform.WiiU)

@@ -588,13 +588,14 @@ namespace RetroTool
         private UnlockQueueCb _unlockQueueCb;
         private SetSignalSemaphoreCb _setSignalSemaphoreCb;
         internal IntPtr CurrentImage;
+        private uint _syncIndex;
 
         internal IntPtr BuildInterface()
         {
             if (_ifacePtr != IntPtr.Zero) return _ifacePtr;
             _setImageCb = delegate(IntPtr h, IntPtr image, uint n, IntPtr sems, uint src) { CurrentImage = image; };
-            _getSyncIndexCb = delegate(IntPtr h) { return 0u; };
-            _getSyncMaskCb = delegate(IntPtr h) { return 1u; };
+            _getSyncIndexCb = delegate(IntPtr h) { uint v = _syncIndex; _syncIndex = (_syncIndex + 1) % 3; return v; };
+            _getSyncMaskCb = delegate(IntPtr h) { return 7u; };
             _setCommandBuffersCb = delegate(IntPtr h, uint n, IntPtr cmds) { };
             _waitSyncCb = delegate(IntPtr h) { };
             _lockQueueCb = delegate(IntPtr h) { Monitor.Enter(_queueLock); };

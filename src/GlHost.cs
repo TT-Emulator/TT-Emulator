@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -306,6 +307,42 @@ namespace RetroTool
             if (_glBindFramebuffer == null) return;
             int target = fbo < 0 ? (int)_fbo.ToInt64() : fbo;
             _glBindFramebuffer(0x8D40, target);
+            int readType, readFmt;
+            glGetIntegerv(0x8B9A, out readType);
+            glGetIntegerv(0x8B9B, out readFmt);
+            if (Environment.GetEnvironmentVariable("RETROTOOL_GL_READ_LOG") == "1")
+            {
+                try
+                {
+                    File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "gl-read.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " target=" + target + " type=0x" + readType.ToString("X") +
+                        " fmt=0x" + readFmt.ToString("X") + " w=" + w + " h=" + h + "\r\n");
+                }
+                catch { }
+            }
+            glReadPixels(0, 0, w, h, 0x80E1 /*GL_BGRA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, dst);
+        }
+
+        [DllImport("opengl32.dll")]
+        private static extern void glGetIntegerv(uint pname, out int data);
+
+        /// <summary>当前绑定的 framebuffer（0 = 窗口默认）。</summary>
+        public int CurrentFramebuffer()
+        {
+            int id = 0;
+            glGetIntegerv(0x8CA6 /*GL_FRAMEBUFFER_BINDING*/, out id);
+            return id;
+        }
+
+        /// <summary>前端自己的离屏 FBO id。</summary>
+        public int FramebufferId
+        {
+            get { return (int)_fbo.ToInt64(); }
+        }
+
+        /// <summary>不改变绑定，直接从“当前绑定的 FBO”读 BGRA（核心自己绑了 FBO 时用）。</summary>
+        public void ReadPixelsFromCurrentBgra(int w, int h, IntPtr dst)
+        {
             glReadPixels(0, 0, w, h, 0x80E1 /*GL_BGRA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, dst);
         }
 

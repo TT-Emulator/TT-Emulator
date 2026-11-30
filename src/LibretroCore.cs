@@ -1425,6 +1425,16 @@ namespace RetroTool
         /// </summary>
         private void EnsureHwContext()
         {
+            if (_hwContextType == 6)
+            {
+                if (_vulkanHost == null)
+                {
+                    _vulkanHost = new VulkanHost();
+                    if (!_vulkanHost.Create()) { _hwFailed = true; _vulkanHost = null; }
+                    else _hwResetPending = true;
+                }
+                return;
+            }
             if (!_hwRequested || _glHost != null) return;
 
             GlHost host = new GlHost();
@@ -1448,6 +1458,17 @@ namespace RetroTool
         {
             if (!_hwRequested) return;
             EnsureHwContext();
+            if (_hwContextType == 6)
+            {
+                if (_vulkanHost == null || !_hwResetPending) return;
+                _hwResetPending = false;
+                if (_hwContextReset != IntPtr.Zero)
+                {
+                    HwResetFn resetVk = (HwResetFn)Marshal.GetDelegateForFunctionPointer(_hwContextReset, typeof(HwResetFn));
+                    resetVk();
+                }
+                return;
+            }
             if (_glHost == null || !_hwResetPending) return;
 
             _glHost.MakeCurrent();
@@ -1984,6 +2005,7 @@ namespace RetroTool
                     if (data == IntPtr.Zero || !AllowHwRender) return false;
                     {
                         int ctxType = Marshal.ReadInt32(data, 0);
+                        try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " case14 ctx=" + ctxType + " enabled=" + VulkanHost.Enabled + " allow=" + AllowHwRender + "\\r\\n"); } catch { }
                         if (ctxType < 1 || ctxType > 5)
                         {
                             /* D3D 一律拒绝；Vulkan 只在 RejectVulkan（PS3）时拒绝：
@@ -1994,6 +2016,16 @@ namespace RetroTool
                         }
                         _hwRequested = true;
                         _hwContextType = ctxType;
+                        if (ctxType == 6 && VulkanHost.Enabled)
+                        {
+                            _vulkanHost = new VulkanHost();
+                            if (!_vulkanHost.Create()) { _vulkanHost = null; return false; }
+                            _hwContextReset = Marshal.ReadIntPtr(data, 8);
+                            _hwDepth = Marshal.ReadByte(data, 32) != 0;
+                            _hwStencil = Marshal.ReadByte(data, 33) != 0;
+                            _hwResetPending = true;
+                            return true;
+                        }
                     }
                     /* 约定：context_reset 由“核心”填（前端在上下文就绪后调用）；
                        get_current_framebuffer / get_proc_address 由“前端”填（核心调用）。 */
@@ -2052,6 +2084,7 @@ namespace RetroTool
                     Marshal.WriteIntPtr(data, Marshal.GetFunctionPointerForDelegate(LogPrintfKeepAlive));
                     return true;
                 case 41: // GET_HW_RENDER_INTERFACE（Vulkan）
+                    try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " case41 host=" + (_vulkanHost != null) + " err=" + (VulkanHost.LastError ?? "") + "\\r\\n"); } catch { }
                     if (data == IntPtr.Zero || _vulkanHost == null) return false;
                     Marshal.WriteIntPtr(data, _vulkanHost.BuildInterface());
                     return true;
@@ -2517,7 +2550,19 @@ namespace RetroTool
             }
             int w = (int)width;
             int h = (int)height;
-            if (w <= 0 || h <= 0 || _glHost == null) return;
+            if (w <= 0 || h <= 0) return;
+            if (_hwContextType == 6)
+            {
+                if (_vulkanHost == null) return;
+                Bitmap vk = _vulkanHost.Capture(_vulkanHost.CurrentImage, w, h);
+                if (vk != null)
+                {
+                    lock (FrameLock) { _frame = vk; _frameW = w; _frameH = h; }
+                    FrameReady = true;
+                }
+                return;
+            }
+            if (_glHost == null) return;
 
             int need = w * h * 4;
             bool trace = Environment.GetEnvironmentVariable("RETROTOOL_HW_TRACE") == "1";
