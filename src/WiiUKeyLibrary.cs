@@ -173,7 +173,7 @@ namespace RetroTool
                 string rest = (line.Remove(m.Index, m.Length)).Trim();
                 rest = rest.TrimStart('#', '=' , ':', '-', ' ', '\t');
                 rest = rest.Trim();
-                string name = IsGenericName(rest) ? null : rest;
+                string name = SanitizeImportedName(rest);
                 valid++;
                 if (Exists(key))
                 {
@@ -198,6 +198,35 @@ namespace RetroTool
                 return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// 导入文档里的注释不一定符合我们的命名习惯：只接受“像游戏名”的文本，
+        /// 含哈希/ID、只有符号数字、或以 key/title/common 之类开头的，一律当作没名字（用临时名）。
+        /// </summary>
+        private static string SanitizeImportedName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string s = raw.Trim();
+            if (s.Length < 2 || s.Length > 120) return null;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (char.IsControl(s[i])) return null;
+            }
+            if (Regex.IsMatch(s, "[0-9a-fA-F]{16,}")) return null;
+            int letters = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (char.IsLetter(s[i])) letters++;
+            }
+            if (letters < 2) return null;
+            string low = s.ToLowerInvariant();
+            string[] badPrefixes = { "key", "title", "disc", "common", "unknown", "unnamed", "nus", "ticket", "密钥", "未命名" };
+            foreach (string bad in badPrefixes)
+            {
+                if (low.StartsWith(bad)) return null;
+            }
+            return s;
         }
 
         private static bool IsGenericName(string name)

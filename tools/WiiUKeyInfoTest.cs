@@ -17,9 +17,10 @@ namespace RetroTool
                 bool imported = WiiUKeyLibrary.ImportFile(args[1], out added, out named, out skipped, out error);
                 Console.WriteLine("import ok=" + imported + " added=" + added + " named=" + named +
                     " skipped=" + skipped + " error=" + (error ?? ""));
+                var before = new System.Collections.Generic.HashSet<string>(File.ReadAllLines(bakFile));
                 foreach (string line in File.ReadLines(libPath))
                 {
-                    if (line.Contains("TESTKEY")) Console.WriteLine("  " + line);
+                    if (!before.Contains(line)) Console.WriteLine("  + " + line);
                 }
                 File.Copy(bakFile, libPath, true);
                 File.Delete(bakFile);

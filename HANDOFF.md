@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**820,736 B**，SHA-256 `EF3A0EEB405A4F8BCE2C0086D5032C8FCFB289C6D65A03CFED30CB737E5ED491`；
-> 构建时间 2026-11-30 21:00:54（WiiU 密钥导入窗口 + 纯转换版本回填后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**821,248 B**，SHA-256 `9543642F1B5E8E7DF931B218D234BE91DAF81E93FAFA6856BAE6C9B52D0841C9`；
+> 构建时间 2026-11-30 21:11:00（导入密钥命名兼容后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -123,6 +123,12 @@
 > 复制进我们的库（不拷贝原文件），没名字的同样用临时名；已存在同 key 且旧注释是临时名时用新名字替换。
 > 密钥库不存在会自动创建；解密工具不再显示密钥库路径（只显示“已识别 N 条”），提示/说明也去掉了绝对路径。
 > 实测导入：`added=3 named=2 skipped=2`（重复 key 与无效行被跳过）；`SettingsTabsTest 150/150`、`FirmwareCheckTest` PASS。
+>
+> **同轮补 15：导入文档的命名兼容** —— 别人的 keys.txt 注释不一定符合我们的命名规则：只有“像游戏名”的注释才采用，
+> 其余一律用临时名 `未命名密钥 xxxxxxxx`。判定：长度 2–120、不含控制字符、不含 16+ 位连续 hex、至少 2 个字母、
+> 且不以 key/title/disc/common/unknown/unnamed/nus/ticket/密钥/未命名 开头。
+> 实测 6 条混合文档：`The Legend of Zelda: Breath of the Wild`、`Some Game EUR` 采用真名；
+> `0005000010143400`、`title key 12345`、纯 key、`key_0005abcd` 全部落成临时名。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；
