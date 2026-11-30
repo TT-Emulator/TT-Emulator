@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `97251A518881A83FF03C42CFC4B5D9A2CCE8727241DDC9DB25B6D5A8D003FF82`；
-> 构建时间 2026-11-30 18:30:02（PS3 GL 实验全部回退、恢复已知良好版本后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `FC3308DF5243563FC7B86A37F9519983DAF018D4441465CC105BC7AA9C657765`；
+> 构建时间 2026-11-30 18:43:14（PS3 `RejectVulkan` 软件呈现路径 + PS3 商业游戏验收后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -42,6 +42,12 @@
 > **PS3 真实商业游戏（用户提供）**：`TestRoms\PS3\Need for Speed - Most Wanted - A Criterion Game (Japan).iso`（**4,725.6 MB**）
 > —— PS3VOLUME 嗅探正常，RPCS3 启动 **60.3fps / 0 长帧**；`video_cb` 的 data 是 **VkImage 指针**（约 5.3e9），画面全黑，
 > 再次印证 Vulkan 根因（不是内容/大小问题）。
+>
+> **同轮补 5（2026-11-30 晚）：PS3 画面攻克 ✅** —— 读 RPCS3 libretro 源码找到官方 fallback：前端**拒绝 Vulkan 的 SET_HW_RENDER** 时，
+> 核心走 `Vulkan without a hardware context - frames are copied back through memory`，把 XRGB8888 像素经 `video_cb` 交给前端。
+> 前端加 `RejectVulkan`（只对 PS3 生效，`LibretroCore.cs` + `MainForm.cs`）后实测：NFS MW 日版 ISO **100 秒 avg_fps 60.5 / avg_paint 60.1 / 0 长帧**，
+> 标题（Criterion/MOST WANTED）、边距设置、桥/城市/水面 3D 全部出画面（`screenshots\ps3-game\`）；按键可推进流程。
+> PSV/PS2/WiiU 回归均 PASS。遗留：画面有少量粉/绿噪点；NFSSE 的 PKG 载入后仍黑屏（安装→启动流程待查）。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

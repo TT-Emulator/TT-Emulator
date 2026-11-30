@@ -414,6 +414,8 @@ namespace RetroTool
         public volatile bool MuteAudio;
         /// <summary>PS1 核心只走软件渲染；拒绝 SET_HW_RENDER，避免 SwanStation 建 GL 后黑屏。</summary>
         public bool AllowHwRender = true;
+        /// <summary>PS3：拒绝 Vulkan 的 SET_HW_RENDER，让 RPCS3 走“帧拷回内存”的软件呈现。</summary>
+        public bool RejectVulkan;
         /// <summary>诊断用：硬件渲染核心不回读 FBO（排查“卡在 glReadPixels”时设 true）。</summary>
         public bool SkipHwReadback;
         /// <summary>
@@ -1947,8 +1949,19 @@ namespace RetroTool
                     return true;
                 case 14: // SET_HW_RENDER：核心要硬件渲染（Citra/Azahar/Panda3DS/PPSSPP）
                     if (data == IntPtr.Zero || !AllowHwRender) return false;
-                    _hwRequested = true;
-                    _hwContextType = Marshal.ReadInt32(data, 0);
+                    {
+                        int ctxType = Marshal.ReadInt32(data, 0);
+                        if (ctxType < 1 || ctxType > 5)
+                        {
+                            /* D3D 一律拒绝；Vulkan 只在 RejectVulkan（PS3）时拒绝：
+                               RPCS3 收到 false 会改走“frames are copied back through memory”
+                               的软件呈现路径，前端才能拿到像素；Cemu 等其它核心保持原行为。 */
+                            if (ctxType == 6 && !RejectVulkan) { /* 继续按 GL 处理（旧行为） */ }
+                            else return false;
+                        }
+                        _hwRequested = true;
+                        _hwContextType = ctxType;
+                    }
                     /* 约定：context_reset 由“核心”填（前端在上下文就绪后调用）；
                        get_current_framebuffer / get_proc_address 由“前端”填（核心调用）。 */
                     _hwContextReset = Marshal.ReadIntPtr(data, 8);

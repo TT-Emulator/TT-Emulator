@@ -1977,6 +1977,11 @@ internal sealed class MainForm : Form
 				_core.SetCoreOption("xemu_hdd_path", xboxHdd);
 			}
 		}
+		if (_platform == RetroPlatform.PS3)
+		{
+			/* 同 EnsureCore：每次载入前都确保拒绝 Vulkan（走软件呈现）。 */
+			_core.RejectVulkan = true;
+		}
 		if (_platform == RetroPlatform.NDS)
 		{
 			// 新核心 melonDS DS 的选项键与老 melonDS 不同（screen_layout1/8、boot_mode…）。
@@ -3411,6 +3416,13 @@ internal sealed class MainForm : Form
 				}
 			}
 			libretroCore.SystemDirectory = biosDir;
+			if (platform == RetroPlatform.PS3)
+			{
+				/* RPCS3 默认请求 Vulkan；拒绝它，核心会改走“每帧拷回内存 + video_cb 交像素”
+				   的软件呈现路径（libretro_core.cpp 的 Vulkan without a hardware context 分支），
+				   这样 PS3 才有画面。其它核心（Cemu 等）不受影响。 */
+				libretroCore.RejectVulkan = true;
+			}
 			if (platform == RetroPlatform.Xbox)
 			{
 				/* 仅作 Init 阶段兜底；真正生效的是 ApplyPlatformOptions()——载入流程里
