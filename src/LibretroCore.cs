@@ -418,6 +418,37 @@ namespace RetroTool
         public bool RejectVulkan;
         /// <summary>诊断用：硬件渲染核心不回读 FBO（排查“卡在 glReadPixels”时设 true）。</summary>
         public bool SkipHwReadback;
+        /// <summary>诊断：非空时每隔 N 帧把“核心原始帧”（不经过窗口缩放）存成 PNG。</summary>
+        public string FrameDumpDir;
+        /// <summary>当前帧尺寸（核心原始分辨率），供“原生 1×”窗口使用。</summary>
+        public Size FrameSize
+        {
+            get { return new Size(_frameW, _frameH); }
+        }
+        private int _frameDumpCounter;
+
+        private void MaybeDumpFrame()
+        {
+            if (string.IsNullOrEmpty(FrameDumpDir)) return;
+            int n = System.Threading.Interlocked.Increment(ref _frameDumpCounter);
+            if (n % 300 != 0) return;
+            try
+            {
+                lock (FrameLock)
+                {
+                    if (_frame == null) return;
+                    Directory.CreateDirectory(FrameDumpDir);
+                    using (Bitmap copy = new Bitmap(_frame))
+                    {
+                        copy.Save(Path.Combine(FrameDumpDir, "raw-" + n.ToString("D6") + ".png"),
+                            ImageFormat.Png);
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
         /// <summary>
         /// 在 SET_HW_RENDER 当次就把 GL 上下文建好并调用 context_reset（RetroArch 的行为）。
         /// GLideN64 / glsm 在 load 阶段就要用 GL；只在“核心在渲染线程上 load”时开。
@@ -2420,6 +2451,7 @@ namespace RetroTool
                 }
             }
 
+            MaybeDumpFrame();
             FrameReady = true;
         }
 
@@ -2566,6 +2598,7 @@ namespace RetroTool
                 Marshal.FreeHGlobal(buf);
             }
 
+            MaybeDumpFrame();
             FrameReady = true;
         }
 

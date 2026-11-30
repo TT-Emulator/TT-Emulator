@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**799,232 B**，SHA-256 `24859BFECC44B52636A36C7C7B558B12B9AC33370EAF3DD605EBC4D3CF9D7ACF`；
-> 构建时间 2026-11-30 19:30:56（设置页打开慢修复 + 缩放平滑后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**801,280 B**，SHA-256 `5000E5218AF7A636310FA79A8E222AD64B9001E75DA21820515D479380B75F09`；
+> 构建时间 2026-11-30 19:36:42（PerMonitorV2 + 原生 1× 窗口后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -56,6 +56,16 @@
 > （`cores\*.dll`、`cores\<机种>\core\*.dll`、`cores\<机种>\*.dll`），目录时间戳变化 / “刷新核心 BIOS” / `RescanAll()` 时失效。
 > **实测：设置页构造 2.79 s → 0.26 s；`FirmwareSettingsShot` 进程总耗时 3.85 s → 1.29 s；`SettingsTabsTest` 99.6 s → 1.2 s。**
 > 并在 `SettingsTabsTest` 加防回归断言：首次构造必须 **<1.5 s**（实测 263 ms），否则直接红。
+>
+> **同轮补 7：300% DPI 下“原生 720p 窗口”跑通（PerMonitorV2）** —— 之前 `RETROTOOL_WIN=1280x720`
+> 设进去窗口只有 447×278，原因是进程为 system-DPI-aware + WinForms 自动缩放把尺寸当逻辑像素又缩 1/3。
+> 改 `app.manifest` 为 **PerMonitorV2, PerMonitor**；窗口尺寸改用 `AdjustWindowRectEx + SetWindowPos`
+> 按**设备像素**落（`SetClientContentDevice`）；“整数倍”模式（F2 切到 Integer / 启动即 Integer）会自动吸附到
+> 帧尺寸整数倍，设置菜单新增 **“原生 1× 窗口（点对点）”**；`LibretroCore.FrameSize` 提供核心原始分辨率。
+> 实测（NFS MW，4K@300%）：**1280×720 内容区窗口 = 1340×889 外框**（`screenshots\_scratch\ps3-app\native-1x.png`），
+> 字锐利、画面完整；启动即 Integer 时自动 2× = 2560×1440（`startup-integer.png`）。
+> 回归：`SettingsTabsTest 150/150`（构造 257ms）、`FirmwareCheckTest`、`TwoPlayerTest sms`、`AuditAssets` 全 PASS；
+> 设置页在 300% 下布局正常（`screenshots\_scratch\settings-pm\ps3.png`）。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

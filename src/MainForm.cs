@@ -619,6 +619,12 @@ internal sealed class MainForm : Form
 	[DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder sb, int max);
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+	[DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+	[DllImport("user32.dll")] private static extern bool AdjustWindowRectEx(ref RECT rect, uint style, bool menu, uint exStyle);
+	[StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+	private const uint SWP_NOMOVE = 0x0002;
+	private const uint SWP_NOZORDER = 0x0004;
+	private const uint SWP_NOACTIVATE = 0x0010;
 	[DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
 	[DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hWnd);
 
@@ -1402,6 +1408,9 @@ internal sealed class MainForm : Form
 		};
 		toolStripMenuItem9.DropDownItems.Add(_miBoot);
 		toolStripMenuItem9.DropDownItems.Add(new ToolStripSeparator());
+		ToolStripMenuItem miNative = new ToolStripMenuItem("原生 1× 窗口（点对点）");
+		miNative.Click += delegate { SetNativeOneToOne(); };
+		toolStripMenuItem9.DropDownItems.Add(miNative);
 		_miVolumeUp = new ToolStripMenuItem("音量增大");
 		_miVolumeUp.ShortcutKeyDisplayString = "Ctrl+↑";
 		_miVolumeUp.Click += delegate
@@ -1514,15 +1523,18 @@ internal sealed class MainForm : Form
 	private void ApplyContentSizeOverride()
 	{
 		if (!_contentSizeOverride.HasValue) return;
-		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
-		int border = Math.Max(0, _frameBorder);
-		/* 300% DPI 下 WinForms 会在创建窗口时按 AutoScaleMode 再缩一次；
-		   验收模式直接关掉自动缩放，让 ClientSize 就是设备像素。 */
-		AutoScaleMode = AutoScaleMode.None;
-		ClientSize = new Size(_contentSizeOverride.Value.Width + 2 * border,
-			_contentSizeOverride.Value.Height + menuH + border);
-		WindowSizeLog("apply-override client=" + ClientSize + " content=" + _contentSizeOverride.Value +
-			" menuH=" + menuH + " border=" + border + " dpi=" + Dpi.Factor);
+		if (IsHandleCreated)
+		{
+			SetClientContentDevice(_contentSizeOverride.Value.Width, _contentSizeOverride.Value.Height);
+		}
+		else
+		{
+			int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+			int border = Math.Max(0, _frameBorder);
+			ClientSize = new Size(_contentSizeOverride.Value.Width + 2 * border,
+				_contentSizeOverride.Value.Height + menuH + border);
+		}
+		WindowSizeLog("apply-override content=" + _contentSizeOverride.Value + " client=" + ClientSize);
 	}
 
 	private static void WindowSizeLog(string line)
@@ -1684,7 +1696,81 @@ internal sealed class MainForm : Form
 		SaveSettings(SettingsPath);
 		UpdateScaleMenu();
 		UpdateTitle();
+		if (mode == ScaleMode.Integer)
+		{
+			/* 整数倍 = “点对点”优先：把内容区吸附到帧尺寸的整数倍（1× 就是 1280×720）。
+			   等比/拉伸保持用户自由拖拽的窗口。 */
+			SnapWindowToInteger();
+		}
 		Invalidate();
+	}
+
+	/// <summary>菜单“原生 1× 窗口”：内容区 = 当前帧尺寸，配合 Integer 就是 1:1 像素。</summary>
+	private void SetNativeOneToOne()
+	{
+		if (!HasGame || _core == null)
+		{
+			ShowTitleInfo("先打开游戏，再用“原生 1× 窗口”");
+			return;
+		}
+		Size fs = _core.FrameSize;
+		if (fs.Width < 2 || fs.Height < 2)
+		{
+			ShowTitleInfo("核心还没交出画面，稍后再试");
+			return;
+		}
+		_scaleMode = ScaleMode.Integer;
+		SaveSettings(SettingsPath);
+		UpdateScaleMenu();
+		UpdateTitle();
+		SetClientContentDevice(fs.Width, fs.Height);
+		ShowTitleInfo("原生 1×：" + fs.Width + "×" + fs.Height);
+	}
+
+	/// <summary>把内容区吸附到当前帧尺寸的整数倍（设备像素）。1× 即原生分辨率窗口。</summary>
+	private void SnapWindowToInteger()
+	{
+		if (!HasGame || _core == null || !IsHandleCreated) return;
+		Size fs = _core.FrameSize;
+		if (fs.Width < 2 || fs.Height < 2) return;
+		Screen screen = Screen.FromControl(this);
+		if (screen == null) screen = Screen.PrimaryScreen;
+		Rectangle wa = screen.WorkingArea;
+		int border = Math.Max(0, _frameBorder);
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int maxContentW = Math.Max(1, wa.Width - 2 * border);
+		int maxContentH = Math.Max(1, wa.Height - menuH - border);
+		int n = Math.Max(1, Math.Min(maxContentW / fs.Width, maxContentH / fs.Height));
+		SetClientContentDevice(fs.Width * n, fs.Height * n);
+		WindowSizeLog("snap-integer n=" + n + " frame=" + fs + " client=" + ClientSize);
+	}
+
+	/// <summary>
+	/// 按“内容区”设备像素设置窗口：PerMonitorV2 下 ClientSize 受 WinForms 自动缩放影响，
+	/// 这里用 AdjustWindowRectEx 算外框 + SetWindowPos 直接落到物理像素。
+	/// </summary>
+	private void SetClientContentDevice(int contentW, int contentH)
+	{
+		if (contentW < 16 || contentH < 16) return;
+		int border = Math.Max(0, _frameBorder);
+		int menuH = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+		int clientW = contentW + 2 * border;
+		int clientH = contentH + menuH + border;
+		if (!IsHandleCreated)
+		{
+			ClientSize = new Size(clientW, clientH);
+			return;
+		}
+		RECT rc = new RECT();
+		rc.Right = clientW;
+		rc.Bottom = clientH;
+		AdjustWindowRectEx(ref rc, (uint)CreateParams.Style, false, (uint)CreateParams.ExStyle);
+		int outerW = rc.Right - rc.Left;
+		int outerH = rc.Bottom - rc.Top;
+		SetWindowPos(Handle, IntPtr.Zero, 0, 0, outerW, outerH,
+			SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		WindowSizeLog("device-set content=" + contentW + "x" + contentH +
+			" outer=" + outerW + "x" + outerH + " client=" + ClientSize);
 	}
 
 	private void PushRecent(string path)
@@ -3894,6 +3980,16 @@ internal sealed class MainForm : Form
 	protected override void OnShown(EventArgs e)
 	{
 		base.OnShown(e);
+		if (_contentSizeOverride.HasValue)
+		{
+			/* 句柄已创建，按设备像素落一次（300% DPI 下也能拿到真正的 1280×720 内容区）。 */
+			ApplyContentSizeOverride();
+		}
+		else if (_scaleMode == ScaleMode.Integer && HasGame)
+		{
+			/* 启动就是“整数倍”时也吸附到帧尺寸整数倍：1× 即原生 720p 窗口。 */
+			SnapWindowToInteger();
+		}
 		if (_failed)
 		{
 			Close();
