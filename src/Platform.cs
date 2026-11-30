@@ -271,6 +271,12 @@ namespace RetroTool
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
         public static RetroPlatform Detect(string path)
         {
+            if (Directory.Exists(path) &&
+                File.Exists(Path.Combine(path, "sce_sys", "param.sfo")) &&
+                File.Exists(Path.Combine(path, "eboot.bin")))
+            {
+                return RetroPlatform.PSV;
+            }
             string ext = Extension(path);
             if (ext == ".gbc")
             {

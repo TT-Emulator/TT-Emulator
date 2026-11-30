@@ -1285,6 +1285,17 @@ internal sealed class MainForm : Form
 			OpenRomDialog();
 		};
 		toolStripMenuItem.DropDownItems.Add(toolStripMenuItem2);
+		ToolStripMenuItem miOpenPsvFolder = new ToolStripMenuItem("打开 PSV 游戏文件夹…");
+		miOpenPsvFolder.Click += delegate
+		{
+			using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+			{
+				dlg.Description = "选择 Vita 游戏文件夹（里面要有 sce_sys\\param.sfo 和 eboot.bin）";
+				if (dlg.ShowDialog(this) != DialogResult.OK) return;
+				LoadRom(dlg.SelectedPath);
+			}
+		};
+		toolStripMenuItem.DropDownItems.Add(miOpenPsvFolder);
 		ToolStripMenuItem toolStripMenuItem3 = new ToolStripMenuItem("ROM 操作");
 		ToolStripMenuItem toolStripMenuItem4 = new ToolStripMenuItem("CIA 转 CCI…");
 		toolStripMenuItem4.Click += delegate
