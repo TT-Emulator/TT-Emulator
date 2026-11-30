@@ -211,7 +211,7 @@ namespace RetroTool
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / PS2 / SS / N64 / NGC / Wii / Xbox / MSX / X68000 / NEOGEO / GG / SMS / NGPC / WiiU / PS3 / X360 / PSV ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u;*.n64;*.z64;*.v64;*.ndd;*.gcm;*.rvz;*.wbfs;*.ciso;*.gcz;*.wad;*.dol;*.zso;*.xiso;*.mx1;*.mx2;*.dsk;*.cas;*.rom;*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d;*.zip;*.gg;*.sms;*.ngp;*.ngc;*.ngpc;*.npc;*.wud;*.wux;*.wua;*.rpx;*.pkg;*.xex;*.vpk;*.gdi;*.cdi;*.lst;*.dat|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / PS2 / SS / N64 / NGC / Wii / Xbox / MSX / X68000 / NEOGEO / GG / SMS / NGPC / WiiU / PS3 / X360 / PSV ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u;*.n64;*.z64;*.v64;*.ndd;*.gcm;*.rvz;*.wbfs;*.ciso;*.gcz;*.wad;*.dol;*.zso;*.xiso;*.mx1;*.mx2;*.dsk;*.cas;*.rom;*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d;*.zip;*.gg;*.sms;*.ngp;*.ngc;*.ngpc;*.npc;*.wud;*.wux;*.wua;*.rpx;*.pkg;*.xex;*.vpk;*.zip;*.7z;*.rar;*.gdi;*.cdi;*.lst;*.dat|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
@@ -238,7 +238,7 @@ namespace RetroTool
                        "Wii U|*.wud;*.wux;*.wua;*.rpx|" +
                        "PS3|*.pkg;*.iso|" +
                        "Xbox 360|*.xex;*.iso|" +
-                       "PSV（PS Vita）|*.vpk|" +
+                       "PSV（PS Vita / NoNpDrm 压缩包）|*.vpk;*.zip;*.7z;*.rar|" +
                        "所有文件|*.*";
             }
         }

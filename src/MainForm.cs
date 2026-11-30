@@ -717,6 +717,20 @@ internal sealed class MainForm : Form
 		Update3dMenuState();
 		_coresDir = Path.Combine(baseDirectory, "cores");
 		_cliCorePath = corePath;
+		if (romPath != null && PsvArchive.IsArchive(romPath))
+		{
+			string psvDir, psvError;
+			if (PsvArchive.TryPrepare(romPath, out psvDir, out psvError))
+			{
+				romPath = psvDir;
+			}
+			else if (!string.IsNullOrEmpty(psvError))
+			{
+				MessageBox.Show("PSV 压缩包解压失败：\r\n" + psvError, "打开 PSV 压缩包",
+					MessageBoxButtons.OK, MessageBoxIcon.Hand);
+				_failed = true;
+			}
+		}
 		RetroPlatform platform = ((romPath != null) ? Platforms.Detect(romPath) : RetroPlatform.None);
 		/* N64/GC/Wii：核心必须在渲染线程 init；这里不要在 UI 线程先建核心，
 		   直接交给 LoadInitialGame 的 BootCoreForGame（它在渲染线程上建）。 */
@@ -1285,17 +1299,6 @@ internal sealed class MainForm : Form
 			OpenRomDialog();
 		};
 		toolStripMenuItem.DropDownItems.Add(toolStripMenuItem2);
-		ToolStripMenuItem miOpenPsvFolder = new ToolStripMenuItem("打开 PSV 游戏文件夹…");
-		miOpenPsvFolder.Click += delegate
-		{
-			using (FolderBrowserDialog dlg = new FolderBrowserDialog())
-			{
-				dlg.Description = "选择 Vita 游戏文件夹（里面要有 sce_sys\\param.sfo 和 eboot.bin）";
-				if (dlg.ShowDialog(this) != DialogResult.OK) return;
-				LoadRom(dlg.SelectedPath);
-			}
-		};
-		toolStripMenuItem.DropDownItems.Add(miOpenPsvFolder);
 		ToolStripMenuItem toolStripMenuItem3 = new ToolStripMenuItem("ROM 操作");
 		ToolStripMenuItem toolStripMenuItem4 = new ToolStripMenuItem("CIA 转 CCI…");
 		toolStripMenuItem4.Click += delegate
@@ -2041,6 +2044,20 @@ internal sealed class MainForm : Form
 		{
 			_psAdapterUsed = false;
 			string fullPath = Path.GetFullPath(path);
+			if (PsvArchive.IsArchive(fullPath))
+			{
+				string psvDir, psvError;
+				if (PsvArchive.TryPrepare(fullPath, out psvDir, out psvError))
+				{
+					fullPath = psvDir;
+				}
+				else if (!string.IsNullOrEmpty(psvError))
+				{
+					MessageBox.Show("PSV 压缩包解压失败：\r\n" + psvError, "打开 PSV 压缩包",
+						MessageBoxButtons.OK, MessageBoxIcon.Hand);
+					return;
+				}
+			}
 			string prepared = PrepareDiscImageForLoad(fullPath);
 			if (prepared == null)
 			{
