@@ -86,6 +86,13 @@ namespace RetroTool
         /// <summary>index 0 = 1P 手柄，index 1 = 2P 手柄（XInput 编号）。</summary>
         public static State Poll(int index)
         {
+            Gamepad.State sdlState;
+            if (SdlInput.Poll(index, out sdlState)) return sdlState;
+            return PollXInput(index);
+        }
+
+        private static State PollXInput(int index)
+        {
             State s = new State();
             XINPUT_STATE raw;
             int rc;
@@ -111,6 +118,7 @@ namespace RetroTool
         /// <summary>设置 XInput 手柄震动；left=强马达，right=弱马达。返回 false 表示未连接/失败。</summary>
         public static bool SetVibration(int index, ushort left, ushort right)
         {
+            if (SdlInput.Available && SdlInput.SetRumble(index, left, right)) return true;
             XINPUT_VIBRATION v = new XINPUT_VIBRATION { wLeftMotorSpeed = left, wRightMotorSpeed = right };
             try { return XInputSetState14(index, ref v) == 0; }
             catch (DllNotFoundException)
@@ -151,6 +159,17 @@ namespace RetroTool
         }
 
         /// <summary>该机种是否有原生摇杆（3DS 圆盘摇杆 / PSP 滑杆 / N64 控制杆 / NGC 摇杆）。</summary>
+        public static bool GetMotion(int index, out float ax, out float ay, out float az,
+            out float gx, out float gy, out float gz)
+        {
+            return SdlInput.GetMotion(index, out ax, out ay, out az, out gx, out gy, out gz);
+        }
+
+        public static bool GetTouchpad(int index, out float x, out float y, out bool down)
+        {
+            return SdlInput.GetTouchpad(index, out x, out y, out down);
+        }
+
         public static bool HasNativeAnalog(RetroPlatform platform)
         {
             return platform == RetroPlatform.ThreeDS || platform == RetroPlatform.PSP ||

@@ -2228,12 +2228,31 @@ internal sealed class MainForm : Form
 		{
 			/* 密钥库 bios\key\keys.txt → Cemu 的 bios\Cemu\keys.txt（每次载入前同步）。 */
 			WiiUKeyLibrary.SyncToCemu();
+			float ma, mb, mc, md, me, mf;
+			if (Gamepad.GetMotion(_pad1Index, out ma, out mb, out mc, out md, out me, out mf))
+			{
+				_core.SetCoreOption("cemu_gamepad_motion", "enabled");
+			}
 			/* 调试开关：RETROTOOL_WIIU_xxx 环境变量，方便逐项量性能（正式默认值不变）。 */
 			ApplyEnvCoreOption("RETROTOOL_WIIU_AUDIO_THREAD", "cemu_audio_thread", "enabled", "disabled");
 			ApplyEnvCoreOption("RETROTOOL_WIIU_DRAWDONE", "cemu_gx2drawdone_sync", "enabled", "disabled");
 			ApplyEnvCoreOption("RETROTOOL_WIIU_LOG_AUDIO", "cemu_log_audio", "enabled", "disabled");
 			string env = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_QUANTUM");
 			if (!string.IsNullOrEmpty(env)) _core.SetCoreOption("cemu_thread_quantum", env);
+			env = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_AUDIO_CHANNELS");
+			if (!string.IsNullOrEmpty(env)) _core.SetCoreOption("cemu_audio_channels", env);
+			env = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_LAYOUT");
+			if (!string.IsNullOrEmpty(env))
+			{
+				/* 诊断/测试：只留一个布局，直接看 GamePad / Side by Side 等画面。 */
+				_core.SetCoreOption("cemu_number_of_screen_layouts", "1");
+				_core.SetCoreOption("cemu_screen_layout1", env);
+			}
+			env = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_GAMEPAD_MOTION");
+			if (!string.IsNullOrEmpty(env))
+			{
+				_core.SetCoreOption("cemu_gamepad_motion", env == "0" ? "disabled" : "enabled");
+			}
 		}
 		if (_platform == RetroPlatform.NDS)
 		{
@@ -3756,6 +3775,19 @@ internal sealed class MainForm : Form
 			foreach (KeyValuePair<string, string> kv in CoreOptionStore.Load(PlatformRegistry.TabIdFor(platform)))
 			{
 				libretroCore.SetCoreOption(kv.Key, kv.Value);
+			}
+			if (platform == RetroPlatform.WiiU)
+			{
+				float ma, mb, mc, md, me, mf;
+				if (Gamepad.GetMotion(0, out ma, out mb, out mc, out md, out me, out mf))
+				{
+					libretroCore.SetCoreOption("cemu_gamepad_motion", "enabled");
+				}
+				string motionEnv = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_GAMEPAD_MOTION");
+				if (!string.IsNullOrEmpty(motionEnv))
+				{
+					libretroCore.SetCoreOption("cemu_gamepad_motion", motionEnv == "0" ? "disabled" : "enabled");
+				}
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
@@ -7538,6 +7570,35 @@ private void PressButton(int id, bool down)
 	}
 
 	/// <summary>轮询 XInput 手柄：按键映射到 libretro 键，摇杆按机种决定“原生模拟量”还是“十字键”。</summary>
+	private bool _touchPadWasDown;
+
+	/// <summary>把 SDL 手柄的 6 轴喂给核心（WiiU 目前走 Cemu 的 sensor 接口）。</summary>
+	private void FeedMotion()
+	{
+		if (_core == null || !_core.HasGame) return;
+		if (_platform != RetroPlatform.WiiU) return;
+		float ax, ay, az, gx, gy, gz;
+		if (!Gamepad.GetMotion(_pad1Index, out ax, out ay, out az, out gx, out gy, out gz)) return;
+		_core.SetMotion(ax, ay, az, gx, gy, gz);
+	}
+
+	/// <summary>PS5/DS4 触摸板 → WiiU GamePad 触摸（libretro POINTER）。</summary>
+	private void FeedTouchpad()
+	{
+		if (_core == null || !_core.HasGame) return;
+		if (_platform != RetroPlatform.WiiU) return;
+		float x, y;
+		bool down;
+		if (!Gamepad.GetTouchpad(_pad1Index, out x, out y, out down)) return;
+		if (down || _touchPadWasDown)
+		{
+			int nx = (int)Math.Round(x * 65534.0 - 32767.0);
+			int ny = (int)Math.Round(y * 65534.0 - 32767.0);
+			_core.SetPointer(nx, ny, down);
+		}
+		_touchPadWasDown = down;
+	}
+
 	private void PollGamepad()
 	{
 		if (Environment.GetEnvironmentVariable("RETROTOOL_NO_INPUT") == "1") return;
@@ -7552,6 +7613,8 @@ private void PressButton(int id, bool down)
 		}
 
 		Gamepad.State st = Gamepad.Poll(_pad1Index);
+		FeedMotion();
+		FeedTouchpad();
 		PollGamepad2();
 		if (!st.Connected)
 		{

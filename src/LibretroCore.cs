@@ -2543,7 +2543,15 @@ namespace RetroTool
                 /* 直接读 BGRA（GL_BGRA）：与 Format32bppRgb 的内存顺序一致，每行一次 memcpy。
                    以前用 GL_RGBA + 逐像素换序，1280×720 每帧 92 万像素的托管循环会把
                    Cemu 从 58fps 拖到 16fps（实测），这里换成整行拷贝。 */
-                _glHost.ReadPixelsFromBgra(readFbo, w, h, buf);
+                if (Environment.GetEnvironmentVariable("RETROTOOL_HW_READ_CURRENT") == "1")
+                {
+                    /* 诊断：核心可能自己绑了 FBO（GamePad 画面），直接读“当前绑定”而不是我们的 FBO。 */
+                    _glHost.ReadPixelsFromCurrentBgra(w, h, buf);
+                }
+                else
+                {
+                    _glHost.ReadPixelsFromBgra(readFbo, w, h, buf);
+                }
                 uint glErr = _glHost.LastGlError();
 
                 lock (FrameLock)
@@ -2583,6 +2591,7 @@ namespace RetroTool
                         uint sum = 0;
                         for (int i = 0; i < need; i += 4096) sum = sum * 31 + _hwPixels[i];
                         string line = DateTime.Now.ToString("HH:mm:ss.fff") + " fbo=" + fbo.ToInt64() +
+                            " cur=" + _glHost.CurrentFramebuffer() + " own=" + _glHost.FramebufferId +
                             " w=" + w + " h=" + h + " err=0x" + glErr.ToString("X") + " sum=" + sum + "\r\n";
                         string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "hw-trace.log");
                         Directory.CreateDirectory(Path.GetDirectoryName(log));
