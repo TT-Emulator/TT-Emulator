@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**797,184 B**，SHA-256 `23F6A8C245A31A322343C3092916F4E2726FE5D1099D9AD075DB2735919F18B9`；
-> 构建时间 2026-11-30 18:22:08（WiiU 解密内容不再误报“缺 keys”之后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `97251A518881A83FF03C42CFC4B5D9A2CCE8727241DDC9DB25B6D5A8D003FF82`；
+> 构建时间 2026-11-30 18:30:02（PS3 GL 实验全部回退、恢复已知良好版本后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -34,6 +34,14 @@
 > 本前端只有 OpenGL，核心把 Vulkan 渲染目标指针（`0x7FFD…`）当 `video_cb` 的 data 传来 → `glReadPixels` 只能读到垃圾；
 > 强制 `rpcs3_renderer=opengl`（值是小写）后改请求 GL 4.6，画面仍是噪声/黑屏，已回退。
 > **结论：GL-only 前端修不好 PS3，需要 Vulkan 回读或 RPCS3 独立版。**
+> 之后又读了 RPCS3 libretro 源码（`git.libretro.com/libretro/rpcs3-libretro`，分支 `libretro`）：
+> `setup_hw_render()` 默认 `RETRO_HW_CONTEXT_VULKAN=6`；`rpcs3_renderer=opengl` 时会按 4.6→3.3 请求 `OPENGL_CORE`，
+> 并把共享纹理 blit 到 `get_current_framebuffer()` 返回的前端 FBO。按这个契约实测（强制 opengl + 整张 FBO 回读 + glFinish）
+> 仍只有噪声/黑屏，说明它的 RSX 线程/共享纹理握手与我们的单上下文 GlHost 不兼容，实验已全部回退。
+>
+> **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
+> Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；
+> 当前 `keys.txt` 只有示例键，**缺用户自己的密钥**，所以 `loaded=False`。`.wux` 平台识别已支持，拿到 `.key` 就能直接测。
 > **BIOS 补齐**：GB/GBC/SGB（256/2,304/256 B）装进 `cores\NINTENDO_GAME_BOY\bios\`，GBC 启动出现 GAME BOY logo
 > （`screenshots\gbc-bios\t010.png`）；FDS `disksys.rom`（8 KB）装进 `cores\NINTENDO_ENTERTAINMENT_SYSTEM\bios\`；
 > `AuditAssets` 可选 BIOS 未装 = **0**。NGPC BIOS 仍空（HLE 已能跑）。
