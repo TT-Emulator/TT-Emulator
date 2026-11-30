@@ -64,7 +64,8 @@ namespace RetroTool
             if (id == "psv")
             {
                 if (CountFiles(Path.Combine(root, "os0")) > 0 || CountFiles(Path.Combine(root, "vs0")) > 0) return "ready";
-                if (File.Exists(Path.Combine(root, "PSVUPDAT.PUP")) || File.Exists(Path.Combine(root, "psvupdat.pup"))) return "pending";
+                /* 官方文件名有 PSVUPDAT.PUP（完整固件）和 PSP2UPDAT.PUP（包源）两种，核心两个都认。 */
+                if (Directory.Exists(root) && Directory.GetFiles(root, "*.pup").Length > 0) return "pending";
                 return "missing";
             }
             if (id == "wiiu")

@@ -2798,7 +2798,20 @@ internal sealed class MainForm : Form
 			LoadTrace("boot: options applied");
 			_core.AudioGapHeuristics = Platforms.IsGbFamily(platform);
 			bool booted = LoadGameWithSlot2(romPath);
-			if (booted) WarnFirmwareIfMissing(_platform);   // 核心自己的消息可能把提示顶掉，载入成功后再补一次
+			if (booted)
+			{
+				/* 游戏已经跑起来（有些 homebrew 不需要固件）：去掉标题栏的“缺固件”，
+				   免得边玩边显示“缺PSV固件”造成误解；状态仍在 设置→机种 页。 */
+				if (!string.IsNullOrEmpty(_firmwareWarnSuffix))
+				{
+					_firmwareWarnSuffix = "";
+					UpdateTitle();
+				}
+			}
+			else
+			{
+				WarnFirmwareIfMissing(_platform);
+			}
 			return booted;
 		};
 		if (!LoadsCoreOnEmuThread(platform))
@@ -9822,11 +9835,12 @@ private void PressButton(int id, bool down)
 			{
 			}
 		}
-		if (_platform == RetroPlatform.Dreamcast)
+		if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.PS3)
 		{
-			/* Flycast 的退出收尾（GL/音频线程 + DLL 卸载）会 0xC0020001（KERNELBASE.dll，
-			   实测关窗必崩）。VMU 卡/存档已在上面 SaveSram 落盘，直接结束进程。 */
-			LoadTrace("closing dc exit");
+			/* Flycast 的退出收尾（GL/音频线程 + DLL 卸载）会 0xC0020001（KERNELBASE.dll，实测关窗必崩）；
+			   RPCS3 libretro 的析构会 fatal error: Verification failed (fixed_typemap ~manual_typemap)，实测关窗必崩。
+			   存档/固件数据已在上面 SaveSram 落盘，直接结束进程。 */
+			LoadTrace("closing dc/ps3 exit");
 			try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
 			Environment.Exit(0);
 		}

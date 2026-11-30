@@ -65,6 +65,10 @@ TestRoms\
 | GG | `GG\jazz_jackrabbit.gg` | GG 真实游戏（免费 fan port） |
 | NGPC | `NGPC\sodchess.ngp` | NGPC 真实游戏（免费 homebrew，棋盘/光标可操作，60.0fps） |
 | NGPC | `NGPC\puzzle-gems.ngp` / `gears-of-fate.ngp` / `another-day-in-hell.ngp` / `ngpc-template.ngc` | NGPC 画面/菜单/兼容性（免费 homebrew；另一天在片头后卡住，见 3.11 §3.4） |
+| PSV | `PSV\Homebrew\NFSSE-PSVita.vpk` | PSV 真实游戏（NFSSE 原生 port；60.0fps，需 NFS SE 测试数据） |
+| PSV | `PSV\Homebrew\VitaPong.vpk` / `ViTetris.vpk` / `ShooterSpace.vpk` | PSV homebrew 冒烟/固件安装验证 |
+| PS3 | `PS3\Homebrew\NFSSE-PS3.pkg` | PS3 真实游戏（PKG 自动安装；能启动，画面损坏见 3.12 §3.2） |
+| WiiU | `WiiU\Homebrew\homebrew_launcher.rpx` | Cemu homebrew 启动测试（本机缺有效 keys，加载后 0xC0000005） |
 
 > GG/SMS/NGPC 的验收 ROM 都是**网上可自由获取的 homebrew**（不是商业 ROM），来源 URL/用途写在 `manifest.tsv`；
 > 它们也用来避免“只有商业 ROM 才能验收”的依赖。

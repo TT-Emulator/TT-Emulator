@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**796,160 B**，SHA-256 `4392CE9F3505E203CB084F0504D1666BB5B66D346D44C59759E544828B28CDF9`；
-> 构建时间 2026-11-30 09:39:24；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**796,160 B**，SHA-256 `2ACFB4F6B82126C2BB38EE08960B8923A694BA7305A402B851DE967B3E8BC506`；
+> 构建时间 2026-11-30 10:33:16；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -17,6 +17,18 @@
 > 回归：`SettingsTabsTest 149/149`、`XboxHddTest`、`XboxHddUiSmoke`、`FirmwareCheckTest`、`TwoPlayerTest sms`、
 > `AuditAssets` 全 PASS；新增 `tools\build-tools.ps1`（改过 src 后一键重编内嵌工具，踩过旧工具误测的坑）。
 > 证据截图 `screenshots\sms-soak\`、`gg-soak\`、`ngpc-soak\`、`settings-firmware\`、`psv-firmware-hint\`。
+>
+> **同轮补 2（2026-11-30 晚）：官方固件 + PSV 真实游戏，PS3 画面问题待修** ——
+> 用户授权“官网放出的可以下载、ROM 只作开发测试”后：从索尼官方下载 **PS3 4.92 `PS3UPDAT.PUP`（206,177,436 B）**
+> 和 **PSV 3.74 `PSVUPDAT.PUP`（133,834,240 B；别用 56,768,512 B 的 PSP2UPDAT 包源）**，
+> 分别安装出 `bios\rpcs3\dev_flash`（1,075 文件）和 `bios\vita3k\os0`（69 文件）。
+> PSV 用 **NFSSE 原生 port**（MIT 免费）+ NFS SE 测试数据跑到 `ROAD & TRACK` 正片菜单：
+> **avg_fps 60.0 / avg_paint 59.2 / 0 掉帧**、按键可用（`screenshots\psv-game\t020.png`）——**PSV 真实游戏 PASS**。
+> PS3 用同一份内容：PKG 自动安装、游戏启动、主窗口 **62.1fps / 0 长帧**，但 **HW FBO 回读画面损坏**
+> （`screenshots\ps3-rendering-issue\t020.png`；`bmp=320x240` vs `av=1280x720`，OpenGL/Vulkan/MSAA resolve/FBO0 都试过）
+> ——**未 PASS，下一轮首要修**。顺带修掉 **RPCS3 关窗必崩**（`~manual_typemap` fatal）：PS3 加入 DC/Dolphin 的
+> “SaveSram 后 TerminateProcess”，实测 exit 0。Wii U 仍缺有效 keys（HBL RPX 加载后 0xC0000005），
+> X360 的 XBLA 是 STFS 容器（libretro 只吃 .xex/.iso），都还缺可加载内容。
 >
 > **上一轮（第八十九轮，2026-11-30）：Xbox 硬盘镜像移出 cores\ + 设置页生成/压缩** ——
 > `xbox_hdd.qcow2` 从 `cores\MICROSOFT_XBOX\bios\xemu\` **改名搬**到 `saves\MICROSOFT_XBOX\hdd\`（同盘 rename，不复制），
