@@ -254,6 +254,59 @@ namespace RetroTool
 
         internal static string LastError;
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroVulkanContext
+        {
+            public IntPtr gpu;
+            public IntPtr device;
+            public IntPtr queue;
+            public uint queueFamilyIndex;
+            public IntPtr presentationQueue;
+            public uint presentationQueueFamilyIndex;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RetroNegotiationVulkan
+        {
+            public int interface_type;
+            public uint interface_version;
+            public IntPtr get_application_info;
+            public IntPtr create_device;
+            public IntPtr destroy_device;
+            public IntPtr create_instance;
+            public IntPtr create_device2;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr CreateDeviceWrapperFn(IntPtr gpu, IntPtr opaque, IntPtr createInfo);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate bool CreateDevice2Fn(IntPtr context, IntPtr instance, IntPtr gpu, IntPtr surface,
+            IntPtr getInstanceProcAddr, IntPtr createDeviceWrapper, IntPtr opaque);
+
+        private IntPtr _negotiationPtr;
+        private CreateDevice2Fn _createDevice2;
+        private CreateDeviceWrapperFn _createDeviceWrapper;
+
+        internal void SetNegotiation(IntPtr ptr)
+        {
+            _negotiationPtr = ptr;
+            if (ptr == IntPtr.Zero) return;
+            RetroNegotiationVulkan n = (RetroNegotiationVulkan)Marshal.PtrToStructure(ptr, typeof(RetroNegotiationVulkan));
+            if (n.interface_version >= 2 && n.create_device2 != IntPtr.Zero)
+                _createDevice2 = (CreateDevice2Fn)Marshal.GetDelegateForFunctionPointer(n.create_device2, typeof(CreateDevice2Fn));
+        }
+
+        private IntPtr CreateDeviceWrapper(IntPtr gpu, IntPtr opaque, IntPtr createInfo)
+        {
+            try
+            {
+                VkDeviceCreateInfo ci = (VkDeviceCreateInfo)Marshal.PtrToStructure(createInfo, typeof(VkDeviceCreateInfo));
+                IntPtr dev;
+                if (vkCreateDevice(gpu, ref ci, IntPtr.Zero, out dev) != 0) return IntPtr.Zero;
+                return dev;
+            }
+            catch { return IntPtr.Zero; }
+        }
         internal bool Create()
         {
             try
@@ -296,21 +349,40 @@ namespace RetroTool
                 Marshal.FreeHGlobal(qProps);
                 if (chosen < 0) { LastError = "no graphics queue"; return false; }
                 _queueFamily = (uint)chosen;
+                if (_createDevice2 != null)
+                {
+                    _createDeviceWrapper = new CreateDeviceWrapperFn(CreateDeviceWrapper);
+                    RetroVulkanContext ctx = new RetroVulkanContext();
+                    IntPtr ctxPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RetroVulkanContext)));
+                    Marshal.StructureToPtr(ctx, ctxPtr, false);
+                    IntPtr getInst = vkGetInstanceProcAddr(_instance, "vkGetInstanceProcAddr");
+                    bool made = _createDevice2(ctxPtr, _instance, IntPtr.Zero, IntPtr.Zero, getInst,
+                        Marshal.GetFunctionPointerForDelegate(_createDeviceWrapper), IntPtr.Zero);
+                    if (made)
+                    {
+                        ctx = (RetroVulkanContext)Marshal.PtrToStructure(ctxPtr, typeof(RetroVulkanContext));
+                        _gpu = ctx.gpu; _device = ctx.device; _queue = ctx.queue; _queueFamily = ctx.queueFamilyIndex;
+                    }
+                    Marshal.FreeHGlobal(ctxPtr);
+                }
 
-                float priority = 1.0f;
-                IntPtr prio = Marshal.AllocHGlobal(4);
-                Marshal.Copy(new float[] { priority }, 0, prio, 1);
-                VkDeviceQueueCreateInfo qci = new VkDeviceQueueCreateInfo();
-                qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-                qci.queueFamilyIndex = _queueFamily; qci.queueCount = 1; qci.pQueuePriorities = prio;
-                IntPtr qciPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(VkDeviceQueueCreateInfo)));
-                Marshal.StructureToPtr(qci, qciPtr, false);
-                VkDeviceCreateInfo dci = new VkDeviceCreateInfo();
-                dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-                dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = qciPtr;
-                r = vkCreateDevice(_gpu, ref dci, IntPtr.Zero, out _device);
-                if (r != 0) { LastError = "vkCreateDevice 0x" + r.ToString("X"); return false; }
-                vkGetDeviceQueue(_device, _queueFamily, 0, out _queue);
+                if (_device == IntPtr.Zero)
+                {
+                    float priority = 1.0f;
+                    IntPtr prio = Marshal.AllocHGlobal(4);
+                    Marshal.Copy(new float[] { priority }, 0, prio, 1);
+                    VkDeviceQueueCreateInfo qci = new VkDeviceQueueCreateInfo();
+                    qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+                    qci.queueFamilyIndex = _queueFamily; qci.queueCount = 1; qci.pQueuePriorities = prio;
+                    IntPtr qciPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(VkDeviceQueueCreateInfo)));
+                    Marshal.StructureToPtr(qci, qciPtr, false);
+                    VkDeviceCreateInfo dci = new VkDeviceCreateInfo();
+                    dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+                    dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = qciPtr;
+                    r = vkCreateDevice(_gpu, ref dci, IntPtr.Zero, out _device);
+                    if (r != 0) { LastError = "vkCreateDevice 0x" + r.ToString("X"); return false; }
+                    vkGetDeviceQueue(_device, _queueFamily, 0, out _queue);
+                }
 
                 _cmdPipelineBarrier = (CmdPipelineBarrierFn)Marshal.GetDelegateForFunctionPointer(
                     vkGetDeviceProcAddr(_device, "vkCmdPipelineBarrier"), typeof(CmdPipelineBarrierFn));

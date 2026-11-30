@@ -417,6 +417,7 @@ namespace RetroTool
         /// <summary>PS3：拒绝 Vulkan 的 SET_HW_RENDER，让 RPCS3 走“帧拷回内存”的软件呈现。</summary>
         public bool RejectVulkan;
         private VulkanHost _vulkanHost;
+        private IntPtr _vulkanNegotiation;
         /// <summary>诊断用：硬件渲染核心不回读 FBO（排查“卡在 glReadPixels”时设 true）。</summary>
         public bool SkipHwReadback;
         /// <summary>诊断：非空时每隔 N 帧把“核心原始帧”（不经过窗口缩放）存成 PNG。</summary>
@@ -2082,6 +2083,10 @@ namespace RetroTool
                 case 27: // GET_LOG_INTERFACE
                     if (data == IntPtr.Zero) return false;
                     Marshal.WriteIntPtr(data, Marshal.GetFunctionPointerForDelegate(LogPrintfKeepAlive));
+                    return true;
+                case 43: // SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE（Vulkan）
+                    if (data == IntPtr.Zero) return false;
+                    _vulkanNegotiation = data;
                     return true;
                 case 41: // GET_HW_RENDER_INTERFACE（Vulkan）
                     try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " case41 host=" + (_vulkanHost != null) + " err=" + (VulkanHost.LastError ?? "") + "\\r\\n"); } catch { }
