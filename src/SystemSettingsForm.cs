@@ -3101,7 +3101,8 @@ namespace RetroTool
             _coreLastGood[id] = lastGood;
             box.SelectedIndex = selected;
             CoreRegistry.CoreChoice c = choices[selected];
-            if (c.Supported) _coreSelections[id] = c.FileName;
+            /* 注意：这里不要写 _coreSelections[id]。初始填充只负责显示，写进去会让
+               MainForm 误判“核心变了”并在点确定后要求重载 ROM（PS3 重载会失败）。 */
             if (status != null)
             {
                 status.Text = c.Supported ? "当前：" + c.FileName : "该核心暂不支持（未调试），请选择其它核心。";

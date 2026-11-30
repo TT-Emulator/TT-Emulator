@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**801,280 B**，SHA-256 `5000E5218AF7A636310FA79A8E222AD64B9001E75DA21820515D479380B75F09`；
-> 构建时间 2026-11-30 19:36:42（PerMonitorV2 + 原生 1× 窗口后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**801,280 B**，SHA-256 `7A493B75B5FCC2D33EE5AE0E27B7A48FBA70A7140735D999DC8474F47ED553AF`；
+> 构建时间 2026-11-30 19:48:21（设置页误判重载修复后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -66,6 +66,12 @@
 > 字锐利、画面完整；启动即 Integer 时自动 2× = 2560×1440（`startup-integer.png`）。
 > 回归：`SettingsTabsTest 150/150`（构造 257ms）、`FirmwareCheckTest`、`TwoPlayerTest sms`、`AuditAssets` 全 PASS；
 > 设置页在 300% 下布局正常（`screenshots\_scratch\settings-pm\ps3.png`）。
+>
+> **同轮补 8：设置页“改缩放却要求重载 ROM”修复** —— `FillCoreBox()` 初始填充时把每个机种的默认核心写进 `_coreSelections`，
+> `MainForm` 又拿 `_coreSelections` 旧值比对新结果，导致**什么都没改也判定 `coreChanged`**，点确定弹“设置需要重新载入”；
+> PS3 重载再失败（“核心无法加载这个 ROM”）。修法：`FillCoreBox` 只显示不写选择；`coreChanged` 改成和**实际在用的核心**比；
+> 缩放类型确定后立即生效（Integer 还会顺手把窗口吸附到帧尺寸整数倍）。
+> 自动化验证（`RETROTOOL_OPEN_SETTINGS=1` 自动开设置 + 点“确定”）：PS3 游戏上不再弹重载/加载失败。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

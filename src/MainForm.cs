@@ -4009,6 +4009,11 @@ internal sealed class MainForm : Form
 		{
 			BeginInvoke((MethodInvoker)delegate { OpenMemoryCardManager(); });
 		}
+		if (Environment.GetEnvironmentVariable("RETROTOOL_OPEN_SETTINGS") == "1")
+		{
+			/* 自动化验收：启动后自动打开系统设置（只用于测试脚本）。 */
+			BeginInvoke((MethodInvoker)delegate { OpenSystemSettings(); });
+		}
 		if (!_smoke)
 		{
 			return;
@@ -6402,8 +6407,11 @@ internal sealed class MainForm : Form
 			if (settingsResult == DialogResult.OK)
 			{
 				string currentTabId = PlatformRegistry.TabIdFor(_platform);
-				string oldCoreSelection;
-				_coreSelections.TryGetValue(currentTabId, out oldCoreSelection);
+				/* “核心变了”要和实际在用的核心比：以前拿 _coreSelections 的旧值比，
+				   而设置页初始化会把每个机种的默认核心写进结果，导致什么都没改也判定为变了，
+				   点确定就要求重载（PS3 重载会失败）。 */
+				string actualCore = CoreRegistry.CorePath(currentTabId);
+				string oldCoreSelection = string.IsNullOrEmpty(actualCore) ? null : Path.GetFileName(actualCore);
 				_coreSelections.Clear();
 				foreach (KeyValuePair<string, string> kv in systemSettingsForm.ResultCoreSelections)
 				{
@@ -6411,7 +6419,9 @@ internal sealed class MainForm : Form
 				}
 				string newCoreSelection;
 				_coreSelections.TryGetValue(currentTabId, out newCoreSelection);
-				coreChanged = !string.Equals(oldCoreSelection, newCoreSelection, StringComparison.OrdinalIgnoreCase);
+				if (string.IsNullOrEmpty(newCoreSelection)) newCoreSelection = oldCoreSelection;
+				coreChanged = !string.IsNullOrEmpty(newCoreSelection) &&
+					!string.Equals(oldCoreSelection, newCoreSelection, StringComparison.OrdinalIgnoreCase);
 				_psMemoryCardPath = systemSettingsForm.ResultPsMemoryCard;
 			_psCard2Path = systemSettingsForm.ResultPsCard2;
 			_rewindOn.Clear(); _rewindSec.Clear();
@@ -6631,6 +6641,11 @@ internal sealed class MainForm : Form
 				UpdateAudioMute();
 				_autoPaused = false;
 				UpdateScaleMenu();
+				if (_scaleMode == ScaleMode.Integer && HasGame)
+				{
+					/* 缩放类型是即时生效的：整数倍顺便把窗口吸附到帧尺寸整数倍。 */
+					SnapWindowToInteger();
+				}
 				UpdateTitle();
 				Invalidate();
 			}
