@@ -42,7 +42,7 @@
 > 项目净减约 **981 MB**（cores 1,786.6→800.3 MB，saves +5.4 MB）；985 MB 原始镜像备份在项目外
 > `C:\Users\wxj85\Desktop\RetroTool-backups\xbox-hdd-pretrim-20261130_073343.qcow2`（确认后可删）。
 >
-> **Git 同步：`TT-Emulator-Repo` master 提交 `830d42e`（2026-11-30，GG/SMS/NGPC 真实游戏验收 + Wii U/PS3/X360/PSV 系统文件检测 + 交接档/TestRoms 清单同步；构建 796,160 B）。**
+> **Git 同步：`TT-Emulator-Repo` master 提交 `aa9aa83`（2026-11-30，PS3/PSV 官方固件安装 + PSV 真实游戏 PASS + PS3 画面问题记录 + 交接档/清单同步；构建 796,160 B）。**
 > **新增机种/核心前必读：`handover/7-新增机种与核心接入.md`** —— 里面有“这个核心是否需要 BIOS 子目录镜像”的判断步骤、登记清单和验收清单；以后 DSH 接新机种/新核心按这份 SOP 做，不要凭感觉。
 > **本会话新增/修复摘要（详细见第二十三～七十三轮）**：
 > - **存储布局重构（第四十四轮）**：`cores\<机种全称>\core|bios`、`saves\<机种全称>\…`；PS/SS/PCE-CD 单卡文件，PSP/3DS 整机目录；多份存档用户选择并写回选中文件；旧数据已迁移（备份在 `notes\backups\storage-*`）。详见 [4-存储布局.md](handover/4-存储布局.md)。
