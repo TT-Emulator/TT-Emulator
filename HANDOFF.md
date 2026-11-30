@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**812,544 B**，SHA-256 `AE1498D6B19C696EAF8D6096980E4AD5150008EFF0C4679A96DFEDACA75171C3`；
-> 构建时间 2026-11-30 20:25:50（WiiU 补 key 命名 + 解密工具自动补 key 后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**814,592 B**，SHA-256 `67BCAD0AD00713DB108C0C830746BD9E02C574837BF18296770A2F98D69C4520`；
+> 构建时间 2026-11-30 20:45:52（WiiU 密钥信息回填后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -104,6 +104,15 @@
 > **解密工具**也接入：库为空时先弹框要 key；转换失败且日志像缺 key（`key/missing/none of the keys`）时，弹框补 key → 自动重试一次。
 > 限制说明：WUX 是“压缩+加密”的盘，**拿到 key 之前读不出标题名/版本**（标题在加密的 meta 里），所以目前用文件名当注释；
 > 转换成功后 wuxrs 会给出标题名（如 `Zelda no Densetsu - Kaze no Takuto HD (Japan).wua`），后续可用它回填注释；版本号暂未记录。
+>
+> **同轮补 13：无视 ROM 名穷举 + 补 key 后回填真实标题/地区/版本** ——
+> 识别本来就是穷举：wux-rs `disc_key_of()` / Cemu 都是拿 key 解 sector 3+0x100 的 48 字节，正确 key 会把填充解成全零，与文件名无关。
+> 实测 Cemu 扫全库：10 条全错 20ms，**1,848 条全错 89ms**（约 40µs/条；10 万条约 4s），所以“每次穷举”用户无感。
+> 用户补 key 后：成功启动 WiiU 时解析 Cemu 的 `bios\Cemu\log.txt`（`Loaded title` 块）拿
+> `TitleId / TitleVersion / TitleRegion` 和保存路径里的真实标题名，再用 `WiiUKeyLibrary.UpdateComment()` 把库注释改成
+> `<真实标题> [<TitleId> <Region> v<Version>]`（并同步 Cemu keys.txt）。
+> 实测解析 + 回填：`name="Zelda no Densetsu - Kaze no Takuto HD (Japan)" id=00050000-10143400 region=JP ver=0`，`update=True seen=True`。
+> 解密工具：转换成功后用 wuxrs 生成的 `.wua` 文件名（真实标题+地区）回填注释；**版本号只有“加载过 Cemu”的路径能拿到**，纯转换路径暂不带版本。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；

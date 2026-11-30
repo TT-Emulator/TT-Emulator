@@ -16,6 +16,7 @@ namespace RetroTool
         private readonly Label _status;
         private readonly Button _start;
         private bool _running;
+        private string _enteredKey;
 
         internal WiiUDecryptForm()
         {
@@ -187,6 +188,7 @@ namespace RetroTool
                 string k = AskForKey("密钥库里还没有任何 key。\r\n请填写这张盘的 32 位 disc key（会保存进密钥库）：");
                 if (k == null) return;
                 WiiUKeyLibrary.Append(k, Path.GetFileNameWithoutExtension(input));
+                _enteredKey = k;
                 keys = KeysPath;
                 RefreshKeys();
             }
@@ -239,6 +241,17 @@ namespace RetroTool
             {
                 _running = false;
                 _start.Enabled = true;
+                /* 成功转换说明 key 是对的：用 wuxrs 生成的 .wua 文件名（真实标题+地区）回填库注释。 */
+                if (!string.IsNullOrEmpty(_enteredKey))
+                {
+                    string title = Path.GetFileNameWithoutExtension(output);
+                    if (!string.IsNullOrWhiteSpace(title))
+                    {
+                        WiiUKeyLibrary.UpdateComment(_enteredKey, title);
+                    }
+                    _enteredKey = null;
+                    RefreshKeys();
+                }
                 long size = 0;
                 try { size = new FileInfo(output).Length; } catch { }
                 _status.Text = "转换完成：" + output + "\r\n" + (size > 0 ? ("大小 " + (size / 1024 / 1024) + " MB") : "");
@@ -252,6 +265,7 @@ namespace RetroTool
                 if (k != null)
                 {
                     WiiUKeyLibrary.Append(k, Path.GetFileNameWithoutExtension(input));
+                _enteredKey = k;
                     RefreshKeys();
                     StartConversion(input, output, attempt + 1);
                     return;

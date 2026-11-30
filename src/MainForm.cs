@@ -464,6 +464,7 @@ internal sealed class MainForm : Form
 	private string _titleInfo = "";
 	/* Wii U/PS3/PSV 缺固件时标题栏常驻的小标记（核心自己的消息会把 _titleInfo 顶掉）。 */
 	private string _firmwareWarnSuffix = "";
+	private string _wiiuKeyEntered;
 
 	private System.Windows.Forms.Timer _titleTimer;
 
@@ -1245,6 +1246,7 @@ internal sealed class MainForm : Form
 				}
 			}
 			LoadTrace("after LoadGame");
+			if (_platform == RetroPlatform.WiiU) BackfillWiiUKeyFromLog();
 			SetupSram();
 			LoadTrace("after SetupSram");
 			SetupStateFile();
@@ -1885,6 +1887,7 @@ internal sealed class MainForm : Form
 			/* 唯一真源：cores\<WIIU>\bios\key\keys.txt；Append 内部会同步到 Cemu 的 keys.txt。
 			   命名和原有条目保持一致：用游戏名（这里取 ROM 文件名，不含扩展名）。 */
 			WiiUKeyLibrary.Append(key, Path.GetFileNameWithoutExtension(romPath));
+			_wiiuKeyEntered = key;
 			ShowTitleInfo("已加入密钥库：" + WiiUKeyLibrary.Path);
 			return true;
 		}
@@ -1893,6 +1896,28 @@ internal sealed class MainForm : Form
 			MessageBox.Show(this, "写入密钥库失败：\r\n" + ex.Message, "WiiU 密钥",
 				MessageBoxButtons.OK, MessageBoxIcon.Warning);
 			return false;
+		}
+	}
+
+	/// <summary>刚补过 key 的 WiiU 盘：从 Cemu log 回填真实标题/TitleId/区域/版本到密钥库注释。</summary>
+	private void BackfillWiiUKeyFromLog()
+	{
+		if (string.IsNullOrEmpty(_wiiuKeyEntered)) return;
+		string key = _wiiuKeyEntered;
+		_wiiuKeyEntered = null;
+		try
+		{
+			string log = Path.Combine(FirmwareCheck.Root("wiiu"), "log.txt");
+			WiiULogInfo info = WiiULogInfo.Parse(log);
+			if (info == null) return;
+			string comment = info.Name + " [" + info.TitleId + " " + info.Region + " v" + info.Version + "]";
+			if (WiiUKeyLibrary.UpdateComment(key, comment))
+			{
+				ShowTitleInfo("密钥已登记：" + comment);
+			}
+		}
+		catch
+		{
 		}
 	}
 
@@ -2072,6 +2097,7 @@ internal sealed class MainForm : Form
 			}
 			_romPath = fullPath;
 			_gameName = fileNameWithoutExtension;
+			if (_platform == RetroPlatform.WiiU) BackfillWiiUKeyFromLog();
 			_titleInfo = "";
 			if (!Platforms.SupportsLink(_platform) && flag)
 			{

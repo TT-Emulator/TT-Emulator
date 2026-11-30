@@ -21,7 +21,8 @@ $tools = @(
     @{ main = 'RetroTool.FirmwareSettingsShot'; src = 'tools\FirmwareSettingsShot.cs'; out = 'tools\bin\FirmwareSettingsShot.exe' },
     @{ main = 'RetroTool.PspSoakTest';       src = 'tools\PspSoakTest.cs';       out = 'tools\bin\PspSoakTest.exe' },
     @{ main = 'RetroTool.TwoPlayerTest';     src = 'tools\TwoPlayerTest.cs';     out = 'tools\bin\TwoPlayerTest.exe' },
-    @{ main = 'RetroTool.SettingsTabsTest';  src = 'tools\SettingsTabsTest.cs';  out = 'tools\bin\SettingsTabsTest.exe' }
+    @{ main = 'RetroTool.SettingsTabsTest';  src = 'tools\SettingsTabsTest.cs';  out = 'tools\bin\SettingsTabsTest.exe' },
+    @{ main = 'RetroTool.WiiUKeyInfoTest';  src = 'tools\WiiUKeyInfoTest.cs';  out = 'tools\bin\WiiUKeyInfoTest.exe' }
 )
 
 $failed = 0

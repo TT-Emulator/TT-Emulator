@@ -102,6 +102,39 @@ namespace RetroTool
             return true;
         }
 
+        /// <summary>改写某条密钥的注释（用于回填真实游戏名/地区/版本）；找不到该 key 返回 false。</summary>
+        public static bool UpdateComment(string key, string comment)
+        {
+            Ensure();
+            string norm = (key ?? "").Trim().ToLowerInvariant();
+            if (norm.Length != 32 || !IsHex(norm)) return false;
+            try
+            {
+                string[] lines = File.ReadAllLines(Path);
+                bool changed = false;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string s = lines[i].Trim();
+                    int hash = s.IndexOf('#');
+                    string keyPart = (hash >= 0 ? s.Substring(0, hash) : s).Trim();
+                    if (!string.Equals(keyPart, norm, StringComparison.OrdinalIgnoreCase)) continue;
+                    lines[i] = norm + (string.IsNullOrEmpty(comment) ? "" : " # " + comment);
+                    changed = true;
+                    break;
+                }
+                if (changed)
+                {
+                    File.WriteAllLines(Path, lines, Utf8);
+                    SyncToCemu();
+                }
+                return changed;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         /// <summary>追加一条密钥并立刻同步给 Cemu；已存在同一密钥则不重复添加，返回 false。</summary>
         public static bool Append(string key, string comment)
         {
