@@ -39,6 +39,10 @@
 > 并把共享纹理 blit 到 `get_current_framebuffer()` 返回的前端 FBO。按这个契约实测（强制 opengl + 整张 FBO 回读 + glFinish）
 > 仍只有噪声/黑屏，说明它的 RSX 线程/共享纹理握手与我们的单上下文 GlHost 不兼容，实验已全部回退。
 >
+> **PS3 真实商业游戏（用户提供）**：`TestRoms\PS3\Need for Speed - Most Wanted - A Criterion Game (Japan).iso`（**4,725.6 MB**）
+> —— PS3VOLUME 嗅探正常，RPCS3 启动 **60.3fps / 0 长帧**；`video_cb` 的 data 是 **VkImage 指针**（约 5.3e9），画面全黑，
+> 再次印证 Vulkan 根因（不是内容/大小问题）。
+>
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；
 > 当前 `keys.txt` 只有示例键，**缺用户自己的密钥**，所以 `loaded=False`。`.wux` 平台识别已支持，拿到 `.key` 就能直接测。

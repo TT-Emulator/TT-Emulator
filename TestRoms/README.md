@@ -69,6 +69,8 @@ TestRoms\
 | PSV | `PSV\Homebrew\VitaPong.vpk` / `ViTetris.vpk` / `ShooterSpace.vpk` | PSV homebrew 冒烟/固件安装验证 |
 | PS3 | `PS3\Homebrew\NFSSE-PS3.pkg` | PS3 真实游戏（PKG 自动安装；能启动，画面损坏见 3.12 §3.2） |
 | PS3 | `PS3\Homebrew\TLOU-Demo-131MB.pkg` / `TLOU-Demo-Fix.pkg` | TLOU **启动器**（131 MB，不是完整 Demo；完整内容约 2 GB 未下，仅验证 PKG 安装流程） |
+| PS3 | `PS3\Need for Speed - Most Wanted - A Criterion Game (Japan).iso` | **真实商业游戏**（NFS MW 2012 日版，4,725.6 MB；RPCS3 60.3fps/0 长帧，但 Vulkan 无画面） |
+| WiiU | `WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux` | **真实商业游戏**（风之杖 HD 日版，2,713.3 MB，加密 WUX；缺 disc key，`loaded=False`） |
 | WiiU | `WiiU\Homebrew\MutantMudds\`（`code\_uberMudds.rpx` + content/meta） | Mutant Mudds Super Challenge Event Preview（解密 Loadiine 格式；Cemu 画面正确、47.5fps） |
 | WiiU | `WiiU\Homebrew\homebrew_launcher.rpx` | Cemu homebrew 启动测试（本机缺有效 keys，加载后 0xC0000005） |
 
