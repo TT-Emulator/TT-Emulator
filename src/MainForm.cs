@@ -2273,6 +2273,11 @@ internal sealed class MainForm : Form
 				/* PSV 默认 2x 内部分辨率：960x544 直接拉到窗口太糊，参考 PS3 的字锐利目标 */
 				_core.SetCoreOption("vita3k_resolution_multiplier", "2");
 			}
+			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_compile_overlay"))
+			{
+				/* 关掉左下角的 “N shaders” 编译提示（不影响编译，只是不显示浮层） */
+				_core.SetCoreOption("vita3k_compile_overlay", "disabled");
+			}
 		}
 		if (_platform == RetroPlatform.WiiU)
 		{
