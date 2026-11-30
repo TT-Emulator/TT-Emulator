@@ -673,6 +673,10 @@ internal sealed class MainForm : Form
 		_padMap2 = null;
 		_keys2 = null;
 		LoadSettings(SettingsPath);
+		{
+			string envAudio = Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_DEVICE");
+			if (!string.IsNullOrEmpty(envAudio)) _audioDevice = envAudio;
+		}
 		ApplyTheme();
 		if (string.Equals(linkMode, "host", StringComparison.OrdinalIgnoreCase))
 		{
@@ -2203,6 +2207,7 @@ internal sealed class MainForm : Form
 
 	private void ApplyPlatformOptions()
 	{
+		PrepareControllerAudio();
 		if (_core == null)
 		{
 			return;
@@ -7573,6 +7578,26 @@ private void PressButton(int id, bool down)
 	private bool _touchPadWasDown;
 
 	/// <summary>把 SDL 手柄的 6 轴喂给核心（WiiU 目前走 Cemu 的 sensor 接口）。</summary>
+	/// <summary>如果输出设备是 DualSense，先切到内置扬声器并把端点音量拉满（Windows 默认走耳机、音量 0）。</summary>
+	private void PrepareControllerAudio()
+	{
+		if (string.IsNullOrEmpty(_audioDevice)) return;
+		if (_audioDevice.IndexOf("DualSense", StringComparison.OrdinalIgnoreCase) < 0 &&
+			_audioDevice.IndexOf("Wireless Controller", StringComparison.OrdinalIgnoreCase) < 0)
+		{
+			return;
+		}
+		string log;
+		bool ok = DualSenseHid.SetInternalSpeaker(out log);
+		AudioEndpointVolume.SetVolumeByName(_audioDevice, 1.0f);
+		try
+		{
+			System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "controller-audio.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " " + (ok ? "HID ok" : "HID failed") + " " + log + "\r\n");
+		}
+		catch { }
+	}
+
 	private void FeedMotion()
 	{
 		if (_core == null || !_core.HasGame) return;

@@ -14,7 +14,7 @@ $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.
 
 & $csc /nologo /target:winexe /platform:x64 /langversion:latest /codepage:65001 /win32manifest:$manifest `
     /win32icon:$icon /resource:$icon,RetroTool.app.ico /out:$out `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll $src
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:NAudio.dll $src
 
 if ($LASTEXITCODE -ne 0) { throw "编译失败" }
 Write-Output "built: $out"
