@@ -2084,6 +2084,11 @@ namespace RetroTool
                     if (data == IntPtr.Zero) return false;
                     Marshal.WriteIntPtr(data, Marshal.GetFunctionPointerForDelegate(LogPrintfKeepAlive));
                     return true;
+                case 73: // GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT
+                    if (data == IntPtr.Zero) return false;
+                    Marshal.WriteInt32(data, 0, 0); // RETRO_HW_RENDER_INTERFACE_VULKAN
+                    Marshal.WriteInt32(data, 4, 1); // v1 create_device
+                    return true;
                 case 43: // SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE（Vulkan）
                     if (data == IntPtr.Zero) return false;
                     _vulkanNegotiation = data;

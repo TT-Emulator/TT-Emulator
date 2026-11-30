@@ -285,6 +285,10 @@ namespace RetroTool
 
         private IntPtr _negotiationPtr;
         private CreateDevice2Fn _createDevice2;
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate bool CreateDevice1Fn(IntPtr context, IntPtr instance, IntPtr gpu, IntPtr surface,
+            IntPtr getInstanceProcAddr, IntPtr extensions, uint numExtensions, IntPtr layers, uint numLayers, IntPtr features);
+        private CreateDevice1Fn _createDevice1;
         private CreateDeviceWrapperFn _createDeviceWrapper;
 
         internal void SetNegotiation(IntPtr ptr)
@@ -349,6 +353,21 @@ namespace RetroTool
                 Marshal.FreeHGlobal(qProps);
                 if (chosen < 0) { LastError = "no graphics queue"; return false; }
                 _queueFamily = (uint)chosen;
+                if (_createDevice1 != null)
+                {
+                    RetroVulkanContext ctx = new RetroVulkanContext();
+                    IntPtr ctxPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RetroVulkanContext)));
+                    Marshal.StructureToPtr(ctx, ctxPtr, false);
+                    IntPtr getInst = vkGetInstanceProcAddr(_instance, "vkGetInstanceProcAddr");
+                    bool made = _createDevice1(ctxPtr, _instance, IntPtr.Zero, IntPtr.Zero, getInst,
+                        IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero);
+                    if (made)
+                    {
+                        ctx = (RetroVulkanContext)Marshal.PtrToStructure(ctxPtr, typeof(RetroVulkanContext));
+                        _gpu = ctx.gpu; _device = ctx.device; _queue = ctx.queue; _queueFamily = ctx.queueFamilyIndex;
+                    }
+                    Marshal.FreeHGlobal(ctxPtr);
+                }
                 if (_createDevice2 != null)
                 {
                     _createDeviceWrapper = new CreateDeviceWrapperFn(CreateDeviceWrapper);
