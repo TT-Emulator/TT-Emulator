@@ -207,7 +207,8 @@ namespace RetroTool
                     case Stick2Up: return "右摇杆 上";
                 }
             }
-            if (string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase))
+            if ((string.Equals(platformId ?? "", "psp", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(platformId ?? "", "psv", StringComparison.OrdinalIgnoreCase)))
             {
                 switch (id)
                 {

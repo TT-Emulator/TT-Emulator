@@ -237,6 +237,7 @@ internal sealed class MainForm : Form
 	private string _activeSaveDir;
 
 	private bool _touchDown;
+	private bool _psvRearTouch;
 	private int _fpsCap;
 	private bool _forceNative = Environment.GetEnvironmentVariable("RETROTOOL_FORCE_NATIVE") == "1";
 	private bool _forceNativeDone;
@@ -1442,18 +1443,18 @@ internal sealed class MainForm : Form
 		toolStripMenuItem9.DropDownItems.Add(new ToolStripSeparator());
 		ToolStripMenuItem miNative = new ToolStripMenuItem("原生 1× 窗口（点对点）");
 		miNative.Click += delegate { SetNativeOneToOne(); };
-		ToolStripMenuItem miFpsCap = new ToolStripMenuItem("FPS Cap");
+		ToolStripMenuItem miFpsCap = new ToolStripMenuItem("帧数上限");
 		foreach (int cap in new int[] { 0, 30, 60, 120, 144, 240 })
 		{
 			int v = cap;
-			ToolStripMenuItem it = new ToolStripMenuItem(v == 0 ? "Native (core)" : v + " fps");
+			ToolStripMenuItem it = new ToolStripMenuItem(v == 0 ? "原生（核心帧率）" : v + " fps");
 			it.Checked = (_fpsCap == v);
 			it.Click += delegate
 			{
 				_fpsCap = v;
-				foreach (ToolStripItem x in miFpsCap.DropDownItems) { ToolStripMenuItem mi = x as ToolStripMenuItem; if (mi != null) mi.Checked = (mi.Text == (v == 0 ? "Native (core)" : v + " fps")); }
+				foreach (ToolStripItem x in miFpsCap.DropDownItems) { ToolStripMenuItem mi = x as ToolStripMenuItem; if (mi != null) mi.Checked = (mi.Text == (v == 0 ? "原生（核心帧率）" : v + " fps")); }
 				SaveSettings(SettingsPath);
-				ShowTitleInfo(v == 0 ? "FPS cap: native" : "FPS cap: " + v);
+				ShowTitleInfo(v == 0 ? "帧数上限：原生" : "帧数上限：" + v);
 			};
 			miFpsCap.DropDownItems.Add(it);
 		}
@@ -5580,6 +5581,14 @@ internal sealed class MainForm : Form
 	protected override void OnMouseDown(MouseEventArgs e)
 	{
 		base.OnMouseDown(e);
+		if (_platform == RetroPlatform.PSV && e.Button == MouseButtons.Right)
+		{
+			/* Vita3K 以 L2 作为“背面触摸板”修饰键；右键拖动即背面触摸。 */
+			_psvRearTouch = true;
+			PressButton(0, 10, true);
+			UpdateTouchPointer(e.Location, true);
+			return;
+		}
 		if (e.Button == MouseButtons.Left)
 		{
 			if (_platform == RetroPlatform.Wii)
@@ -5602,6 +5611,7 @@ internal sealed class MainForm : Form
 	protected override void OnMouseMove(MouseEventArgs e)
 	{
 		base.OnMouseMove(e);
+		if (_psvRearTouch) { UpdateTouchPointer(e.Location, true); return; }
 		if (_platform == RetroPlatform.Wii)
 		{
 			UpdateWiiPointer(e.Location, _wiiPointerDown);
@@ -5641,6 +5651,13 @@ internal sealed class MainForm : Form
 	protected override void OnMouseUp(MouseEventArgs e)
 	{
 		base.OnMouseUp(e);
+		if (_platform == RetroPlatform.PSV && e.Button == MouseButtons.Right && _psvRearTouch)
+		{
+			_psvRearTouch = false;
+			UpdateTouchPointer(e.Location, false);
+			PressButton(0, 10, false);
+			return;
+		}
 		if (e.Button == MouseButtons.Left)
 		{
 			if (_platform == RetroPlatform.Wii)
