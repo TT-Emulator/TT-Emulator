@@ -1138,6 +1138,17 @@ internal sealed class MainForm : Form
 			UpdateTitle();
 			return;
 		}
+		/* WiiU 的 keys 只对加密盘（.wud/.wua/.wux）必需；解密 Loadiine 内容（.rpx/.elf/.wuhb）
+		   不需要 keys，别再挂“缺 keys”提示吓人。 */
+		if (id == "wiiu")
+		{
+			string ext = Path.GetExtension(_romPath ?? "").ToLowerInvariant();
+			if (ext == ".rpx" || ext == ".elf" || ext == ".wuhb" || ext == ".rpl")
+			{
+				UpdateTitle();
+				return;
+			}
+		}
 		switch (id)
 		{
 			case "ps3": _firmwareWarnSuffix = "  · 缺PS3固件"; break;

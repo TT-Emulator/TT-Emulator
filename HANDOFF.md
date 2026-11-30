@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `F6B7AFB93B9053AE4E07A03FEB0B21A472AF40B3E8E40B131F119E08BB305717`；
-> 构建时间 2026-11-30 18:14:19（PS3/WiiU renderer 实验都回退后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**797,184 B**，SHA-256 `23F6A8C245A31A322343C3092916F4E2726FE5D1099D9AD075DB2735919F18B9`；
+> 构建时间 2026-11-30 18:22:08（WiiU 解密内容不再误报“缺 keys”之后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -43,6 +43,9 @@
 > 低于默认 Vulkan 的 **47.5～48.5fps**，已回退——WiiU 保持 Cemu 默认 Vulkan + 前端 GL 回读。
 > **FF13 Trial**：公开的《Final Fantasy XIII Trial [BLJX 94005]》ISO **4,959.5 MB** 正在下载（已 ~1.55 GB），
 > 下完用它做“真实蓝光体量”的 PS3 测试（PS3 的 Vulkan 根因已定位，预期仍无画面，但能把证据补齐）。
+> **WiiU 提示修正**：解密 Loadiine 内容（`.rpx/.elf/.wuhb/.rpl`）不再挂“缺WiiU keys”标题提示；实测 Mutant Mudds 标题栏干净、画面正常。
+> **FF13 下载受阻**：archive.org 全部 ia 节点 TCP 443 超时（18:20 起），已下 **1,874.1 MB** 保留在 `notes\_dl\ff13-trial.iso`，
+> 网络恢复后用 `curl.exe -L -C - -o notes\_dl\ff13-trial.iso "<url>"` 续传即可。
 > **X360**：换 CoD2 Demo（297 MB zip → `default.xex`）后 Xenia `loaded=True` 但核心空转、**`bmp=(null)`**（不产帧），
 > Vulkan/OpenGL/`wait_for_frame` 都试过，**未 PASS**；300 MB Demo 已删，避免项目变大。
 > PSV 用 **NFSSE 原生 port**（MIT 免费）+ NFS SE 测试数据跑到 `ROAD & TRACK` 正片菜单：
