@@ -2468,8 +2468,7 @@ namespace RetroTool
             if (w <= 0 || h <= 0 || _glHost == null) return;
 
             int need = w * h * 4;
-            if (_hwPixels == null || _hwPixels.Length < need) _hwPixels = new byte[need];
-
+            bool trace = Environment.GetEnvironmentVariable("RETROTOOL_HW_TRACE") == "1";
             IntPtr buf = Marshal.AllocHGlobal(need);
             try
             {
@@ -2477,71 +2476,88 @@ namespace RetroTool
                    “用前端当前 FBO”；0 也按前端 FBO 处理。xemu / RPCS3 / Cemu / Xenia 都会传 -1，
                    以前直接把 -1 绑成 GL framebuffer → 读回来全是 0（黑/纯色）。 */
                 IntPtr target = (fbo == new IntPtr(-1) || fbo == IntPtr.Zero) ? IntPtr.Zero : fbo;
-                int readFbo = Environment.GetEnvironmentVariable("RETROTOOL_HW_DEFAULT_FBO") == "1"
-                    ? 0 : (target == IntPtr.Zero ? -1 : (int)target.ToInt64());
-                _glHost.ReadPixelsFrom(readFbo, w, h, buf);
-                Marshal.Copy(buf, _hwPixels, 0, need);
+                int readFbo;
+                if (Environment.GetEnvironmentVariable("RETROTOOL_HW_DEFAULT_FBO") == "1")
+                {
+                    readFbo = 0;
+                }
+                else if (target == IntPtr.Zero)
+                {
+                    readFbo = -1;
+                }
+                else if (target.ToInt64() > 0xFFFF)
+                {
+                    /* RPCS3 实测传的是指针样式的值（约 0x7FFD…，不是 FBO id），
+                       当 FBO 绑会读到垃圾；这种情况按“当前 FBO”读。 */
+                    readFbo = -1;
+                }
+                else
+                {
+                    readFbo = (int)target.ToInt64();
+                }
+                /* 直接读 BGRA（GL_BGRA）：与 Format32bppRgb 的内存顺序一致，每行一次 memcpy。
+                   以前用 GL_RGBA + 逐像素换序，1280×720 每帧 92 万像素的托管循环会把
+                   Cemu 从 58fps 拖到 16fps（实测），这里换成整行拷贝。 */
+                _glHost.ReadPixelsFromBgra(readFbo, w, h, buf);
+                uint glErr = _glHost.LastGlError();
+
+                lock (FrameLock)
+                {
+                    try
+                    {
+                        EnsureFrame(w, h);
+                        BitmapData bd = _frame.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly,
+                            PixelFormat.Format32bppRgb);
+                        try
+                        {
+                            for (int y = 0; y < h; y++)
+                            {
+                                IntPtr src = new IntPtr((long)buf + (long)(h - 1 - y) * w * 4);  // GL 原点在左下
+                                IntPtr dst = new IntPtr((long)bd.Scan0 + (long)y * bd.Stride);
+                                CopyMemory(dst, src, (UIntPtr)(uint)(w * 4));
+                            }
+                        }
+                        finally
+                        {
+                            _frame.UnlockBits(bd);
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        /* 有窗口正在用这张 Bitmap（GDI+ 忙）：这帧不画，下帧再来。 */
+                        return;
+                    }
+                }
+
+                if (trace)
+                {
+                    try
+                    {
+                        if (_hwPixels == null || _hwPixels.Length < need) _hwPixels = new byte[need];
+                        Marshal.Copy(buf, _hwPixels, 0, need);
+                        uint sum = 0;
+                        for (int i = 0; i < need; i += 4096) sum = sum * 31 + _hwPixels[i];
+                        string line = DateTime.Now.ToString("HH:mm:ss.fff") + " fbo=" + fbo.ToInt64() +
+                            " w=" + w + " h=" + h + " err=0x" + glErr.ToString("X") + " sum=" + sum + "\r\n";
+                        string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "hw-trace.log");
+                        Directory.CreateDirectory(Path.GetDirectoryName(log));
+                        File.AppendAllText(log, line, Encoding.UTF8);
+                    }
+                    catch
+                    {
+                    }
+                }
             }
             finally
             {
                 Marshal.FreeHGlobal(buf);
             }
-            if (Environment.GetEnvironmentVariable("RETROTOOL_HW_TRACE") == "1")
-            {
-                try
-                {
-                    uint sum = 0;
-                    for (int i = 0; i < need; i += 4096) sum = sum * 31 + _hwPixels[i];
-                    string line = DateTime.Now.ToString("HH:mm:ss.fff") + " fbo=" + fbo.ToInt64() +
-                        " w=" + w + " h=" + h + " sum=" + sum + "\r\n";
-                    string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "hw-trace.log");
-                    Directory.CreateDirectory(Path.GetDirectoryName(log));
-                    File.AppendAllText(log, line, Encoding.UTF8);
-                }
-                catch
-                {
-                }
-            }
-
-            lock (FrameLock)
-            {
-                try
-                {
-                EnsureFrame(w, h);
-                BitmapData bd = _frame.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly,
-                    PixelFormat.Format32bppRgb);
-                try
-                {
-                    for (int y = 0; y < h; y++)
-                    {
-                        int srcRow = (h - 1 - y) * w * 4;   // GL 原点在左下，行序要翻
-                        IntPtr dst = new IntPtr((long)bd.Scan0 + (long)y * bd.Stride);
-                        for (int x = 0; x < w; x++)
-                        {
-                            int s = srcRow + x * 4;
-                            int d = x * 4;
-                            _out[d] = _hwPixels[s + 2];      // B
-                            _out[d + 1] = _hwPixels[s + 1];  // G
-                            _out[d + 2] = _hwPixels[s];      // R
-                            _out[d + 3] = 255;
-                        }
-                        Marshal.Copy(_out, 0, dst, w * 4);
-                    }
-                }
-                finally
-                {
-                    _frame.UnlockBits(bd);
-                }
-                }
-                catch (InvalidOperationException)
-                {
-                    /* 有窗口正在用这张 Bitmap（GDI+ 忙）：这帧不画，下帧再来。 */
-                    return;
-                }
-            }
 
             FrameReady = true;
         }
+
+        [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")]
+        private static extern void CopyMemory(IntPtr dest, IntPtr src, UIntPtr count);
 
         private int _frameW;
         private int _frameH;

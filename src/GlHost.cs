@@ -296,6 +296,19 @@ namespace RetroTool
             glReadPixels(0, 0, w, h, 0x1908 /*GL_RGBA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, dst);
         }
 
+        /// <summary>
+        /// 直接读成 BGRA（GL_BGRA）。Bitmap 的 Format32bppRgb 内存就是 B,G,R,X，
+        /// 这样每行一次 Marshal.Copy 即可，省掉 1280×720 每帧 92 万像素的逐像素换序
+        /// （Cemu 大画面实测：逐像素换序会把 58fps 拖到 16fps）。
+        /// </summary>
+        public void ReadPixelsFromBgra(int fbo, int w, int h, IntPtr dst)
+        {
+            if (_glBindFramebuffer == null) return;
+            int target = fbo < 0 ? (int)_fbo.ToInt64() : fbo;
+            _glBindFramebuffer(0x8D40, target);
+            glReadPixels(0, 0, w, h, 0x80E1 /*GL_BGRA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, dst);
+        }
+
         public uint LastGlError()
         {
             return glGetError();

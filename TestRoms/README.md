@@ -68,6 +68,8 @@ TestRoms\
 | PSV | `PSV\Homebrew\NFSSE-PSVita.vpk` | PSV 真实游戏（NFSSE 原生 port；60.0fps，需 NFS SE 测试数据） |
 | PSV | `PSV\Homebrew\VitaPong.vpk` / `ViTetris.vpk` / `ShooterSpace.vpk` | PSV homebrew 冒烟/固件安装验证 |
 | PS3 | `PS3\Homebrew\NFSSE-PS3.pkg` | PS3 真实游戏（PKG 自动安装；能启动，画面损坏见 3.12 §3.2） |
+| PS3 | `PS3\Homebrew\TLOU-Demo-131MB.pkg` / `TLOU-Demo-Fix.pkg` | The Last of Us 官方 Demo（PSN PKG；能启动，画面同样损坏） |
+| WiiU | `WiiU\Homebrew\MutantMudds\`（`code\_uberMudds.rpx` + content/meta） | Mutant Mudds Super Challenge Event Preview（解密 Loadiine 格式；Cemu 画面正确、47.5fps） |
 | WiiU | `WiiU\Homebrew\homebrew_launcher.rpx` | Cemu homebrew 启动测试（本机缺有效 keys，加载后 0xC0000005） |
 
 > GG/SMS/NGPC 的验收 ROM 都是**网上可自由获取的 homebrew**（不是商业 ROM），来源 URL/用途写在 `manifest.tsv`；

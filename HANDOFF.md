@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**796,160 B**，SHA-256 `2ACFB4F6B82126C2BB38EE08960B8923A694BA7305A402B851DE967B3E8BC506`；
-> 构建时间 2026-11-30 10:33:16；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**796,672 B**，SHA-256 `D74981A6804A5920E8D0115DC0E0AEA67355D7C82E1188754891B45D7FCEA175`；
+> 构建时间 2026-11-30 10:51:12；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -22,6 +22,20 @@
 > 用户授权“官网放出的可以下载、ROM 只作开发测试”后：从索尼官方下载 **PS3 4.92 `PS3UPDAT.PUP`（206,177,436 B）**
 > 和 **PSV 3.74 `PSVUPDAT.PUP`（133,834,240 B；别用 56,768,512 B 的 PSP2UPDAT 包源）**，
 > 分别安装出 `bios\rpcs3\dev_flash`（1,075 文件）和 `bios\vita3k\os0`（69 文件）。
+>
+> **同轮补 3（2026-11-30 深夜）：Wii U 解密内容跑通、BIOS 补齐** ——
+> **Wii U：✅ 画面跑通**——`Mutant Mudds Super Challenge` Event Preview（Nindies@Home 的**解密 Loadiine 内容**，
+> `code\_uberMudds.rpx` + content/meta）在 Cemu 下 1280×720 画面完全正确（`screenshots\wiiu-game\t020.png`），
+> **不需要 keys**；去掉每帧 `glFinish` 后从 16.8fps 提到 **47.5fps**（仍低于 60，瓶颈是 720p 同步回读，下一步 PBO）。
+> 加密 `.wud/.wua` 仍需有效 keys。**PS3 画面问题确认不是内容相关**：换成 The Last of Us Demo（官方 PKG）也是同样噪声；
+> 已记录 RPCS3 `video_cb` 的 data 是指针样式（`0x7FFD…`，不是 FBO id），按 FBO/当前 FBO/FBO0 都试过。
+> **BIOS 补齐**：GB/GBC/SGB（256/2,304/256 B）装进 `cores\NINTENDO_GAME_BOY\bios\`，GBC 启动出现 GAME BOY logo
+> （`screenshots\gbc-bios\t010.png`）；FDS `disksys.rom`（8 KB）装进 `cores\NINTENDO_ENTERTAINMENT_SYSTEM\bios\`；
+> `AuditAssets` 可选 BIOS 未装 = **0**。NGPC BIOS 仍空（HLE 已能跑）。
+> **回读路径优化**：`GlHost` 新增 `ReadPixelsFromBgra`（GL_BGRA 直接对齐 `Format32bppRgb`，整行 memcpy），
+> 去掉每帧 `glFinish` 和 92 万像素的托管换序——Cemu 1280×720 从 **16.8fps → 47.5fps**，PSV/PS2 画面仍正确。
+> **X360**：换 CoD2 Demo（297 MB zip → `default.xex`）后 Xenia `loaded=True` 但核心空转、**`bmp=(null)`**（不产帧），
+> Vulkan/OpenGL/`wait_for_frame` 都试过，**未 PASS**；300 MB Demo 已删，避免项目变大。
 > PSV 用 **NFSSE 原生 port**（MIT 免费）+ NFS SE 测试数据跑到 `ROAD & TRACK` 正片菜单：
 > **avg_fps 60.0 / avg_paint 59.2 / 0 掉帧**、按键可用（`screenshots\psv-game\t020.png`）——**PSV 真实游戏 PASS**。
 > PS3 用同一份内容：PKG 自动安装、游戏启动、主窗口 **62.1fps / 0 长帧**，但 **HW FBO 回读画面损坏**
