@@ -11,7 +11,7 @@ namespace RetroTool
     /// 最小 Vulkan 后端：创建 instance/device/queue，向核心提供 libretro Vulkan 接口，
     /// 并在每帧把核心的 VkImage 拷回 CPU 显示（不需要交换链/窗口表面）。
     /// </summary>
-    internal sealed class VulkanHost
+    internal sealed partial class VulkanHost
     {
         internal static readonly bool Enabled = Environment.GetEnvironmentVariable("RETROTOOL_VULKAN") == "1";
 
@@ -513,7 +513,7 @@ namespace RetroTool
         }
 
         /// <summary>把核心刚 set_image 的 VkImage 拷回 CPU。imagePtr 指向 retro_vulkan_image。</summary>
-        internal Bitmap Capture(IntPtr imagePtr, int width, int height)
+        internal Bitmap CaptureSync(IntPtr imagePtr, int width, int height)
         {
             if (Environment.GetEnvironmentVariable("RETROTOOL_VULKAN_NOCAPTURE") == "1") return null;
             if (imagePtr == IntPtr.Zero || width <= 0 || height <= 0) return null;
@@ -601,7 +601,7 @@ namespace RetroTool
                 tr("submit before");
                 if (_queueSubmit(_queue, 1, ref si, _fence) != 0) { Marshal.FreeHGlobal(fencePtr); Marshal.FreeHGlobal(cmdPtr); return null; }
                 tr("submit after");
-                int wr = _waitForFences(_device, 1, fencePtr, 1, 1000000000UL);
+                int wr = Environment.GetEnvironmentVariable("RETROTOOL_VULKAN_NOWAIT") == "1" ? 0 : _waitForFences(_device, 1, fencePtr, 1, 1000000000UL);
                 Marshal.FreeHGlobal(fencePtr);
                 Marshal.FreeHGlobal(cmdPtr);
                 tr("wait done " + wr);
