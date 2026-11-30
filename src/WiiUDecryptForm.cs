@@ -184,11 +184,11 @@ namespace RetroTool
             string keys = KeysPath;
             if (!WiiUKeyLibrary.HasAnyKey())
             {
-                MessageBox.Show(this,
-                    "未找到可用的密钥库：\r\n" + keys + "\r\n\r\n" +
-                    "请先用游戏自带的 disc key 填充密钥库（运行 .wux 时程序也会提示填写并自动保存）。",
-                    "未找到 KEY", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                string k = AskForKey("密钥库里还没有任何 key。\r\n请填写这张盘的 32 位 disc key（会保存进密钥库）：");
+                if (k == null) return;
+                WiiUKeyLibrary.Append(k, Path.GetFileNameWithoutExtension(input));
+                keys = KeysPath;
+                RefreshKeys();
             }
             /* 让 Cemu 的 keys.txt 与库保持一致（wuxrs 直接用库文件）。 */
             WiiUKeyLibrary.SyncToCemu();
@@ -206,35 +206,85 @@ namespace RetroTool
             _running = true;
             _start.Enabled = false;
             _status.Text = "正在转换…";
-            string inputPath = input, outputPath = output;
+            StartConversion(input, output, 0);
+        }
+
+        private void StartConversion(string input, string output, int attempt)
+        {
+            _running = true;
+            _start.Enabled = false;
+            _status.Text = attempt == 0 ? "正在转换…" : "正在用新 KEY 重试…";
+            string keys = KeysPath;
+            string wuxrs = WiiUConverter.FindConverter();
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 string log;
-                bool ok = WiiUConverter.Convert(wuxrs, inputPath, outputPath, keys, out log);
+                bool ok = WiiUConverter.Convert(wuxrs, input, output, keys, out log);
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        _running = false;
-                        _start.Enabled = true;
-                        if (ok)
-                        {
-                            long size = 0;
-                            try { size = new FileInfo(outputPath).Length; } catch { }
-                            _status.Text = "转换完成：" + outputPath + "\r\n" + (size > 0 ? ("大小 " + (size / 1024 / 1024) + " MB") : "");
-                        }
-                        else
-                        {
-                            _status.Text = "转换失败，详见下方日志。";
-                            MessageBox.Show(this, "转换失败：\r\n\r\n" + Tail(log, 1500), "WiiU光盘解密",
-                                MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
+                        OnConversionDone(ok, log, input, output, attempt);
                     });
                 }
                 catch
                 {
                 }
             });
+        }
+
+        private void OnConversionDone(bool ok, string log, string input, string output, int attempt)
+        {
+            if (ok)
+            {
+                _running = false;
+                _start.Enabled = true;
+                long size = 0;
+                try { size = new FileInfo(output).Length; } catch { }
+                _status.Text = "转换完成：" + output + "\r\n" + (size > 0 ? ("大小 " + (size / 1024 / 1024) + " MB") : "");
+                return;
+            }
+            /* 失败且像缺 key：让用户补一个，写进库后自动重试一次（和加载 .wux 的行为一致）。 */
+            if (attempt < 1 && LooksLikeKeyError(log))
+            {
+                string k = AskForKey("这个盘不在密钥库里（或 key 不对）。\r\n" +
+                    "请填写 32 位 disc key，保存后自动重试转换：");
+                if (k != null)
+                {
+                    WiiUKeyLibrary.Append(k, Path.GetFileNameWithoutExtension(input));
+                    RefreshKeys();
+                    StartConversion(input, output, attempt + 1);
+                    return;
+                }
+            }
+            _running = false;
+            _start.Enabled = true;
+            _status.Text = "转换失败，详见下方日志。";
+            MessageBox.Show(this, "转换失败：\r\n\r\n" + Tail(log, 1500), "WiiU光盘解密",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private string AskForKey(string label)
+        {
+            return TextPromptForm.Ask(this, "输入 WiiU disc key", label, "", delegate(string s)
+            {
+                if (string.IsNullOrEmpty(s)) return "密钥不能为空";
+                if (s.Length != 32) return "长度必须是 32 个十六进制字符";
+                for (int i = 0; i < s.Length; i++)
+                {
+                    char c = s[i];
+                    bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                    if (!hex) return "只能包含 0-9 / a-f";
+                }
+                return null;
+            });
+        }
+
+        private static bool LooksLikeKeyError(string log)
+        {
+            if (string.IsNullOrEmpty(log)) return false;
+            string s = log.ToLowerInvariant();
+            return s.Contains("key") || s.Contains("missing") || s.Contains("none of the keys");
         }
 
         private static bool HasAnyKey(string path)

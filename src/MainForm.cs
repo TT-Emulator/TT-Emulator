@@ -1882,8 +1882,9 @@ internal sealed class MainForm : Form
 		if (key == null) return false;
 		try
 		{
-			/* 唯一真源：cores\<WIIU>\bios\key\keys.txt；Append 内部会同步到 Cemu 的 keys.txt。 */
-			WiiUKeyLibrary.Append(key, Path.GetFileName(romPath) + " (user)");
+			/* 唯一真源：cores\<WIIU>\bios\key\keys.txt；Append 内部会同步到 Cemu 的 keys.txt。
+			   命名和原有条目保持一致：用游戏名（这里取 ROM 文件名，不含扩展名）。 */
+			WiiUKeyLibrary.Append(key, Path.GetFileNameWithoutExtension(romPath));
 			ShowTitleInfo("已加入密钥库：" + WiiUKeyLibrary.Path);
 			return true;
 		}

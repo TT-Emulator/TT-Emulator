@@ -102,14 +102,30 @@ namespace RetroTool
             return true;
         }
 
-        /// <summary>追加一条密钥并立刻同步给 Cemu。</summary>
-        public static void Append(string key, string comment)
+        /// <summary>追加一条密钥并立刻同步给 Cemu；已存在同一密钥则不重复添加，返回 false。</summary>
+        public static bool Append(string key, string comment)
         {
             Ensure();
-            string line = key.ToLowerInvariant() + (string.IsNullOrEmpty(comment) ? "" : " # " + comment);
+            string norm = (key ?? "").Trim().ToLowerInvariant();
+            if (norm.Length != 32 || !IsHex(norm)) return false;
+            try
+            {
+                foreach (string line in File.ReadLines(Path))
+                {
+                    string s = line.Trim();
+                    int hash = s.IndexOf('#');
+                    if (hash >= 0) s = s.Substring(0, hash).Trim();
+                    if (string.Equals(s, norm, StringComparison.OrdinalIgnoreCase)) return false;
+                }
+            }
+            catch
+            {
+            }
+            string text = norm + (string.IsNullOrEmpty(comment) ? "" : " # " + comment);
             bool needNewline = File.Exists(Path) && new FileInfo(Path).Length > 0;
-            File.AppendAllText(Path, (needNewline ? "\r\n" : "") + line + "\r\n", Utf8);
+            File.AppendAllText(Path, (needNewline ? "\r\n" : "") + text + "\r\n", Utf8);
             SyncToCemu();
+            return true;
         }
     }
 }

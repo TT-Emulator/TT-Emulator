@@ -1,8 +1,8 @@
 # RetroTool 交接文档（索引）
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
-> 当前 `RetroTool.exe`：**811,520 B**，SHA-256 `D3BD4F75BA15B91DD6E510908EBC52578CAAA4DA1A02D4AF94C982F754C8D8CC`；
-> 构建时间 2026-11-30 20:19:29（WiiU 密钥库独立目录后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 当前 `RetroTool.exe`：**812,544 B**，SHA-256 `AE1498D6B19C696EAF8D6096980E4AD5150008EFF0C4679A96DFEDACA75171C3`；
+> 构建时间 2026-11-30 20:25:50（WiiU 补 key 命名 + 解密工具自动补 key 后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -95,6 +95,15 @@
 > `Ensure()`（首次从 Cemu 的 keys.txt 迁移）、`SyncToCemu()`（Cemu 只认 `bios\Cemu\keys.txt`，载入/转换前复制过去）、
 > `CountKeys/HasAnyKey/Append`；所有读 key 的行为（缺 key 弹窗、解密工具的“识别到 N 条密钥”、FirmwareCheck 提示）都指向这个库。
 > 验证：删掉 `bios\Cemu\keys.txt` 后载入 Zelda，会自动从库重建（5,396 行）并正常出画面；把库清空后载入，会弹“缺少 WiiU 光盘密钥”。
+>
+> **同轮补 12：补 key 的命名规则 + 解密工具自动补 key** ——
+> 缺 key 弹窗写入的是库 `bios\key\keys.txt`，命名和原有条目统一：**`<32位key> # <游戏名>`**，
+> 游戏名取 ROM 文件名（去扩展名），例如 `# Zelda no Densetsu - Kaze no Takuto HD (Japan)`；
+> 同一 key 已在库里则不重复添加；`Append` 后立即同步给 Cemu。
+> 已自动化验证：清空库 → 载入 Zelda → 弹框输入 32 位 key → 库尾出现 `# Zelda no Densetsu - Kaze no Takuto HD (Japan)`，`bios\Cemu\keys.txt` 同步出同一行。
+> **解密工具**也接入：库为空时先弹框要 key；转换失败且日志像缺 key（`key/missing/none of the keys`）时，弹框补 key → 自动重试一次。
+> 限制说明：WUX 是“压缩+加密”的盘，**拿到 key 之前读不出标题名/版本**（标题在加密的 meta 里），所以目前用文件名当注释；
+> 转换成功后 wuxrs 会给出标题名（如 `Zelda no Densetsu - Kaze no Takuto HD (Japan).wua`），后续可用它回填注释；版本号暂未记录。
 >
 > **WiiU 商业游戏（用户提供）**：`TestRoms\WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux`（**2,713.3 MB**，加密 WUX）。
 > Cemu 日志明确要求 **disc key**：`No disc key for ...wux. Put it beside the image as <name>.key, or add it to ...\Cemu\keys.txt`；
