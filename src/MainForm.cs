@@ -2265,6 +2265,11 @@ internal sealed class MainForm : Form
 			if (!string.IsNullOrEmpty(pkgMode)) _core.SetCoreOption("vita3k_pkg_mode", pkgMode);
 			string vitaRenderer = Environment.GetEnvironmentVariable("RETROTOOL_VITA_RENDERER");
 			if (!string.IsNullOrEmpty(vitaRenderer)) _core.SetCoreOption("vita3k_backend_renderer", vitaRenderer);
+			else if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_backend_renderer"))
+			{
+				_core.SetCoreOption("vita3k_backend_renderer",
+					Environment.GetEnvironmentVariable("RETROTOOL_VULKAN") == "1" ? "Vulkan" : "OpenGL");
+			}
 			string vitaRes = Environment.GetEnvironmentVariable("RETROTOOL_VITA_RES");
 			if (!string.IsNullOrEmpty(vitaRes))
 			{
@@ -10323,6 +10328,12 @@ private void PressButton(int id, bool down)
 	protected override void OnFormClosing(FormClosingEventArgs e)
 	{
 		LoadTrace("closing begin " + _platform);
+		if (_platform == RetroPlatform.PSV)
+		{
+			try { SaveSram(); } catch { }
+			try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
+			Environment.Exit(0);
+		}
 		CardUsage.Clear();
 		/* 镜像到核心子目录的 BIOS 是临时的：退出时清掉（崩溃/断电留下的清单下次启动清）。 */
 		BiosMirror.CleanAll();
@@ -10358,6 +10369,12 @@ private void PressButton(int id, bool down)
 			catch
 			{
 			}
+		}
+		if (_platform == RetroPlatform.PSV && _core != null && _core.VulkanActive)
+		{
+			LoadTrace("closing psv vulkan exit");
+			try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
+			Environment.Exit(0);
 		}
 		if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.PS3)
 		{

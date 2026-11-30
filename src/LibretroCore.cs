@@ -416,6 +416,7 @@ namespace RetroTool
         public bool AllowHwRender = true;
         /// <summary>PS3：拒绝 Vulkan 的 SET_HW_RENDER，让 RPCS3 走“帧拷回内存”的软件呈现。</summary>
         public bool RejectVulkan;
+        public bool VulkanActive { get { return _vulkanHost != null; } }
         private VulkanHost _vulkanHost;
         private IntPtr _vulkanNegotiation;
         /// <summary>诊断用：硬件渲染核心不回读 FBO（排查“卡在 glReadPixels”时设 true）。</summary>
