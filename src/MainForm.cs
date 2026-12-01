@@ -5157,6 +5157,7 @@ internal sealed class MainForm : Form
 		Rectangle contentArea = ContentArea;
 		int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
 		if (!HasGame) DrawBackdrop(e.Graphics);
+		Rectangle psvFrameRect = Rectangle.Empty;
 		if (_core != null)
 		{
 			int fw, fh, fstride;
@@ -5192,6 +5193,7 @@ internal sealed class MainForm : Form
 				{
 					Rectangle rect = FrameDestRect(fw, fh, contentArea, num2);
 					BlitFramePixels(e.Graphics, pixels, fw, fh, rect, smoothPs);
+					psvFrameRect = rect;
 				}
 			}
 		}
@@ -5199,6 +5201,11 @@ internal sealed class MainForm : Form
 		{
 			DrawScanlines(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width,
 				Math.Max(0, contentArea.Height - num2)));
+		}
+		/* PS5 手柄触摸板的叠加显示：圆环 = 手指在触摸板上的位置；后触模式多一个半透明框。 */
+		if (_platform == RetroPlatform.PSV && HasGame && psvFrameRect.Width > 8 && (_psvPadHover || _psvRearMode))
+		{
+			DrawPsvTouchOverlay(e.Graphics, psvFrameRect);
 		}		if (_waitingForLink)
 		{
 			if (_noRomFont == null)
@@ -7836,6 +7843,11 @@ private void PressButton(int id, bool down)
 	private bool _psvLedSet;
 	private bool _psvInputLog;
 	private long _psvInputLogAt;
+	/* 触摸板叠加显示（见 DrawPsvTouchOverlay） */
+	private bool _psvPadHover;
+	private float _psvPadX, _psvPadY;
+	private bool _psvPadContact;
+	private bool _psvRearMode;
 
 	/// <summary>PSV 输入追踪（RETROTOOL_PSV_INPUT_LOG=1）：每 ~250ms 一行，证明手柄数据到了前端。</summary>
 	private void PsvInputLog(string kind, string text)
@@ -7883,13 +7895,13 @@ private void PressButton(int id, bool down)
 	/// 按住 L2 时同一块触摸板映射到 Vita 的背面触摸区（libretro_input.cpp 的 rear_modifier）。
 	/// 只在按住/抬起那一帧写指针，不和鼠标抢。
 	/// </summary>
-	private void FeedPsvTouchpad()
+	private void FeedPsvTouchpad(Gamepad.State st)
 	{
 		if (_platform != RetroPlatform.PSV || _core == null || !_core.HasGame) return;
 		if (!_psvInputLog && Environment.GetEnvironmentVariable("RETROTOOL_PSV_INPUT_LOG") == "1") _psvInputLog = true;
 		float x, y;
-		bool down;
-		bool hasTouchpad = Gamepad.GetTouchpad(_pad1Index, out x, out y, out down);
+		bool finger;
+		bool hasTouchpad = Gamepad.GetTouchpad(_pad1Index, out x, out y, out finger);
 		if (!_psvTouchpadSeen)
 		{
 			_psvTouchpadSeen = true;
@@ -7907,32 +7919,99 @@ private void PressButton(int id, bool down)
 		}
 		if (!hasTouchpad)
 		{
-			_psvTouchpadHeld = false;
+			ClearPsvTouchState();
 			return;
 		}
-		/* 手指没法在无人的时候按触摸板：用一条横扫的合成触摸走同一条
-		   SetPointer → 核心 → Vita 前触 的路径，作为端到端证据。 */
-		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "1"
-			|| Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "2")
+		/* 交互约定（用户定的）：
+		   - 手指在触摸板上（未按下）= 画面上一个圆形虚影，显示它对应屏幕上哪一点；
+		   - 按下触摸板 = 手指接触屏幕；按住并划动 = 在屏幕上拖动；
+		   - 按住后触修饰键（默认 L2）= 这块触摸板改映射到 Vita 背面触摸板，
+		     画面显示背面触摸板的半透明框，手指位置按比例落在这个框里。 */
+		bool contact = st != null && st.TouchpadClick;
+		bool rear = false;
+		Gamepad.State pad = st ?? Gamepad.Poll(_pad1Index);
+		rear = GamepadMapping.IsDown(PsvRearModifier(), pad);
+		/* 核心只认 L2 当后触修饰键：自定义成别的键时，由前端替它按下 L2（松开时补一次 up，
+		   不去动用户真的按下的 L2）。 */
+		if (PsvRearModifier() != GamepadInput.LeftTrigger)
+		{
+			if (rear && !_psvSynthL2)
+			{
+				_psvSynthL2 = true;
+				PressButton(0, 12, true);
+			}
+			else if (!rear && _psvSynthL2)
+			{
+				_psvSynthL2 = false;
+				PressButton(0, 12, false);
+			}
+		}
+		string sim = Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM");
+		if (sim == "1" || sim == "2" || sim == "3")
 		{
 			long ms = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000);
 			double t = (ms % 4000) / 4000.0;
 			x = (float)t;
 			y = 0.5f;
-			down = true;
-			/* sim=2：同时按住 L2（libretro L2 = 12），核心据此把触摸写到 Vita 后端触摸区 */
-			if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "2")
+			finger = true;
+			contact = sim == "1" || sim == "3";   // sim=2 只悬停不按下
+			if (sim == "3")
+			{
+				rear = true;
 				PressButton(0, 12, true);
+			}
 		}
-		_psvTouchpadHeld = down;
-		if (!down && !_touchPadWasDown) return;
+		_psvPadHover = finger;
+		_psvPadX = x;
+		_psvPadY = y;
+		_psvPadContact = contact;
+		_psvRearMode = rear;
 		int nx = (int)Math.Round(x * 65534.0 - 32767.0);
 		int ny = (int)Math.Round(y * 65534.0 - 32767.0);
 		nx = Math.Max(-32767, Math.Min(32767, nx));
 		ny = Math.Max(-32767, Math.Min(32767, ny));
-		_core.SetPointer(nx, ny, down);
-		_touchPadWasDown = down;
-		PsvInputLog("touchpad", "ptr=" + nx + "," + ny + " down=" + down);
+		if (contact)
+		{
+			_core.SetPointer(nx, ny, true);
+			_psvTouchpadHeld = true;
+			PsvInputLog("touchpad", "ptr=" + nx + "," + ny + " contact rear=" + rear);
+		}
+		else if (_psvTouchpadHeld)
+		{
+			/* 松手：发一次 up，之后不再写指针（鼠标可以照常用） */
+			_core.SetPointer(nx, ny, false);
+			_psvTouchpadHeld = false;
+			PsvInputLog("touchpad", "ptr=" + nx + "," + ny + " release");
+		}
+	}
+
+	private void ClearPsvTouchState()
+	{
+		_psvTouchpadHeld = false;
+		_psvPadHover = false;
+		_psvPadContact = false;
+		_psvRearMode = false;
+	}
+
+	private GamepadInput _psvRearMod = (GamepadInput)(-1);
+	private bool _psvSynthL2;
+
+	/// <summary>后触修饰键：RETROTOOL_PSV_REAR_MOD（L2/R2/L1/R1/L3/R3…），默认 L2。</summary>
+	private GamepadInput PsvRearModifier()
+	{
+		if ((int)_psvRearMod != -1) return _psvRearMod;
+		string name = Environment.GetEnvironmentVariable("RETROTOOL_PSV_REAR_MOD");
+		switch ((name ?? "").Trim().ToUpperInvariant())
+		{
+			case "R2": _psvRearMod = GamepadInput.RightTrigger; break;
+			case "L1": _psvRearMod = GamepadInput.LeftShoulder; break;
+			case "R1": _psvRearMod = GamepadInput.RightShoulder; break;
+			case "L3": _psvRearMod = GamepadInput.LeftStick; break;
+			case "R3": _psvRearMod = GamepadInput.RightStick; break;
+			case "BACK": _psvRearMod = GamepadInput.Back; break;
+			default: _psvRearMod = GamepadInput.LeftTrigger; break;
+		}
+		return _psvRearMod;
 	}
 
 	/// <summary>灯条 = 玩家 1 的蓝色（纯装饰，Vita 侧没有对应概念）。</summary>
@@ -7941,6 +8020,60 @@ private void PressButton(int id, bool down)
 		if (_platform != RetroPlatform.PSV || _psvLedSet || _core == null || !_core.HasGame) return;
 		_psvLedSet = true;
 		try { Gamepad.SetLed(_pad1Index, 0, 90, 255); } catch { }
+	}
+
+	/// <summary>
+	/// 触摸板叠加：前触模式画一个圆形虚影（按下变实心），后触模式再画半透明框表示
+	/// Vita 背面触摸板的实际尺寸，手指位置按比例落在这个框里。
+	/// 后触面板在 Vita 触摸坐标空间里是 y∈[108,889]（1088 高），与核心
+	/// libretro_input.cpp 里 `108 + norm_y * 781` 的映射一致。
+	/// </summary>
+	private void DrawPsvTouchOverlay(Graphics g, Rectangle frame)
+	{
+		Rectangle panel = frame;
+		if (_psvRearMode)
+		{
+			int y0 = frame.Y + (int)Math.Round(frame.Height * (108.0 / 1088.0));
+			int y1 = frame.Y + (int)Math.Round(frame.Height * (889.0 / 1088.0));
+			panel = new Rectangle(frame.X, y0, frame.Width, Math.Max(4, y1 - y0));
+			using (SolidBrush fill = new SolidBrush(Color.FromArgb(46, 90, 170, 255)))
+			{
+				g.FillRectangle(fill, panel);
+			}
+			using (Pen pen = new Pen(Color.FromArgb(170, 130, 200, 255), 2f))
+			{
+				g.DrawRectangle(pen, panel);
+			}
+			if (_overlayFont == null) _overlayFont = new Font("Microsoft YaHei", 12f);
+			TextRenderer.DrawText(g, "后触", _overlayFont,
+				new Rectangle(panel.X + 8, panel.Y + 6, Math.Max(20, panel.Width - 16), 26),
+				Color.FromArgb(235, 205, 232, 255), TextFormatFlags.Left | TextFormatFlags.Top);
+		}
+		float nx = Math.Min(1f, Math.Max(0f, _psvPadX));
+		float ny = Math.Min(1f, Math.Max(0f, _psvPadY));
+		int px = panel.X + (int)Math.Round(panel.Width * nx);
+		int py = panel.Y + (int)Math.Round(panel.Height * ny);
+		int rad = Math.Max(9, Math.Min(panel.Width, panel.Height) / 14);
+		Rectangle ring = new Rectangle(px - rad, py - rad, rad * 2, rad * 2);
+		SmoothingMode smooth = g.SmoothingMode;
+		g.SmoothingMode = SmoothingMode.AntiAlias;
+		if (_psvPadContact)
+		{
+			using (SolidBrush b = new SolidBrush(Color.FromArgb(190, 255, 255, 255))) g.FillEllipse(b, ring);
+			using (Pen p = new Pen(Color.FromArgb(235, 40, 120, 255), 2.5f)) g.DrawEllipse(p, ring);
+		}
+		else
+		{
+			/* 悬停：中空圆环 + 中心小点，不遮挡画面 */
+			using (SolidBrush b = new SolidBrush(Color.FromArgb(60, 255, 255, 255))) g.FillEllipse(b, ring);
+			using (Pen p = new Pen(Color.FromArgb(190, 255, 255, 255), 2f)) g.DrawEllipse(p, ring);
+			int dot = Math.Max(2, rad / 4);
+			using (SolidBrush b2 = new SolidBrush(Color.FromArgb(210, 255, 255, 255)))
+			{
+				g.FillEllipse(b2, new Rectangle(px - dot, py - dot, dot * 2, dot * 2));
+			}
+		}
+		g.SmoothingMode = smooth;
 	}
 
 	/// <summary>PS5/DS4 触摸板 → WiiU GamePad 触摸（libretro POINTER）。</summary>
@@ -7977,7 +8110,7 @@ private void PressButton(int id, bool down)
 		FeedMotion();
 		FeedTouchpad();
 		FeedPsvMotion();
-		FeedPsvTouchpad();
+		FeedPsvTouchpad(st);
 		ApplyPsvLed();
 		PollGamepad2();
 		if (!st.Connected)

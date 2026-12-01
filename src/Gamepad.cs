@@ -76,6 +76,8 @@ namespace RetroTool
             public ushort Buttons;
             public float LX, LY, RX, RY;
             public byte LT, RT;
+            /// <summary>触摸板被按下（DualSense/DS4 的触摸板 click，SDL 按钮 20）。</summary>
+            public bool TouchpadClick;
         }
 
         public static State Poll()

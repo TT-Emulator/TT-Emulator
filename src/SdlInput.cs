@@ -112,6 +112,8 @@ namespace RetroTool
             state.LX = lx; state.LY = ly;
             state.RX = rx; state.RY = ry;
             state.LT = lt; state.RT = rt;
+            /* 触摸板 click（DualSense/DS4）：SDL 的按钮 20，不占 Buttons 的位。 */
+            state.TouchpadClick = SDL_GameControllerGetButton(h, 20) != 0;
             return true;
         }
 

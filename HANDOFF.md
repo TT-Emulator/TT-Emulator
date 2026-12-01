@@ -1806,3 +1806,9 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - 新诊断：`VITA3K_INPUT_TRACE=1`（核心打 `input:` 行）、`RETROTOOL_PSV_INPUT_LOG=1`（前端 `notes\psv-input.log`）、
   `RETROTOOL_TOUCH_SIM=1/2`（合成触摸，验收用）。
 - 详见 [handover/3.19-PSV-DualSense全功能.md](handover/3.19-PSV-DualSense全功能.md)。
+- **2026-12-01（16:5x）补：触摸板交互改成"悬停/按下/后触框"**（用户定的方案）——
+  手指放上去只在画面上画圆形虚影、不发送触摸；**按下触摸板才算接触屏幕**，按住划动=拖动；
+  按住后触修饰键（默认 L2，`RETROTOOL_PSV_REAR_MOD=L2/R2/L1/R1/L3/R3` 可改）时，
+  画面显示后触面板半透明框（Vita 触摸坐标 y∈[108,889]，即画面高度 9.9%–81.7%），手指按比例落在框里。
+  三种状态实测（`RETROTOOL_TOUCH_SIM=1/2/3`）：接触 `front=1` 横扫、只悬停 `front=0 back=0`、
+  后触 `back=1 buttons=0x100`；截图 `screenshots\_scratch\psv-touch-1/2/3\t009.png`。
