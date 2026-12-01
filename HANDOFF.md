@@ -1707,3 +1707,14 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - 回放功能保留（`snaps 20/10s、rw=On`）。
 - 详见 [3.16-X68000-性能修复.md](handover/3.16-X68000-性能修复.md)；证据图 `handover/images/sugoi-*.png`。
 - 回滚：`src/MainForm.cs.bak-x68perf`、`src/Platform.cs.bak-x68perf`、`RetroTool.exe.bak-x68perf`（exe 不入库）。
+---
+
+## 2026-12-01：PSV Vulkan 前端与 Vita3K 核心调试（交接）
+
+- **Vulkan 前端已打通**：`src\VulkanHost.cs` / `VulkanHost.Readback.cs` / `LibretroCore.cs`，v1 设备协商、`retro_hw_render_interface_vulkan`、DIB 回读、双缓冲；PSV 2×/4× 实测约 59fps，干净退出。默认仍是 OpenGL，`RETROTOOL_VULKAN=1` 才启用。
+- **颜色问题定位**：Vulkan 3D 场景过曝/削顶（surface `fmt=43 R8G8B8A8_SRGB`，苹果树取色树干 210/233/146、天空 215/252/252）；原版核心同样如此，非前端/倍率/自编译造成。OpenGL 颜色正确。
+- **性能问题定位**：OpenGL 2× 苹果树场景 `process_batches=16.3ms`、`present=0.01ms`，瓶颈在 Vita3K OpenGL 游戏渲染；1× 约 59fps，2× 约 50–55fps。
+- **核心编译环境已搭好**：CMake/Ninja/vcpkg/Strawberry Perl/NASM/VS2026；源码 `notes\_dl\vita3k-libretro`，产物 `build\win\bin\vita3k_libretro.dll`；原版备份 `cores\SONY_PLAYSTATION_VITA\core\vita3k_libretro.dll.orig`。
+- **核心诊断**：`present-src`、`timing` 日志已加；`VITA3K_DUMP_SURFACE=1` 第 100 帧 dump 成功，第 900 帧（苹果树）因共用 staging 回读崩溃（`0xC0000409`），待改专用 host-visible buffer。
+- **仍需做**：修 surface dump → 判断削顶阶段；或 profile `process_batches` 优化 OpenGL 2×；最终回归 1×/2×/4×（OpenGL + Vulkan）。
+- 详见 [handover/3.17-PSV-Vulkan与核心调试.md](handover/3.17-PSV-Vulkan与核心调试.md)。
