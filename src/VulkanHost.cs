@@ -13,11 +13,10 @@ namespace RetroTool
     /// </summary>
     internal sealed partial class VulkanHost
     {
-        /* PSV 默认仍是 OpenGL。Vulkan 的颜色问题已修好（设备改由核心按协商接口创建），
-           但 12s×20 次实测里仍有 1 次丢设备（驱动 TDR，日志 `vk::Queue::submit:
-           ErrorDeviceLost`，画面冻结）和 1 次进程级异常，大约 1/10 的运行会坏，
-           所以先不做默认。RETROTOOL_VULKAN=1 启用，=0 显式关闭。 */
-        internal static readonly bool Enabled = Environment.GetEnvironmentVariable("RETROTOOL_VULKAN") == "1";
+        /* 2026-12-01 起 PSV 默认走 Vulkan。颜色问题（设备扩展）和丢设备（并发 submit
+           同一个 VkQueue：接口 handle 为 0 导致核心的 locked_queue_submit 不加锁）都已
+           修掉，实测 15×12s + 2×30s 零崩溃零丢帧。RETROTOOL_VULKAN=0 强制回 OpenGL。 */
+        internal static readonly bool Enabled = Environment.GetEnvironmentVariable("RETROTOOL_VULKAN") != "0";
 
         private const int VK_STRUCTURE_TYPE_APPLICATION_INFO = 0;
         private const int VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO = 1;
@@ -30,7 +29,7 @@ namespace RetroTool
         private const int VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER = 45;
         private const int VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO = 39;
         private const int VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO = 40;
-        private const int VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO = 43;
+        private const int VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO = 42;
         private const int VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY = 69;
 
         private const uint VK_QUEUE_GRAPHICS_BIT = 1;
@@ -720,6 +719,7 @@ namespace RetroTool
         private SetSignalSemaphoreCb _setSignalSemaphoreCb;
         internal IntPtr CurrentImage;
         private uint _syncIndex;
+        private IntPtr _ifaceHandle;
 
         internal IntPtr BuildInterface()
         {
@@ -736,6 +736,14 @@ namespace RetroTool
             _iface = new RetroHwRenderInterfaceVulkan();
             _iface.interface_type = 0; // RETRO_HW_RENDER_INTERFACE_VULKAN
             _iface.interface_version = 5;
+            /* handle 必须非空：核心的 VKState::locked_queue_submit 只有在
+               `libretro_lock_queue && libretro_queue_handle` 都非空时才去调前端的
+               lock_queue。留 0 的话渲染线程的 submit 完全不加锁，会和 retro_run
+               的 submit 并发打到同一个 VkQueue——校验层报
+               UNASSIGNED-Threading-MultipleThreads-Write，驱动随后报错丢设备。
+               这里给一个稳定非零令牌，回调里用不到它的值。 */
+            if (_ifaceHandle == IntPtr.Zero) _ifaceHandle = Marshal.AllocHGlobal(8);
+            _iface.handle = _ifaceHandle;
             _iface.instance = _instance;
             _iface.gpu = _gpu;
             _iface.device = _device;
@@ -771,6 +779,8 @@ namespace RetroTool
             }
             catch { }
             _device = _instance = IntPtr.Zero;
+            if (_ifaceHandle != IntPtr.Zero) { Marshal.FreeHGlobal(_ifaceHandle); _ifaceHandle = IntPtr.Zero; }
+            _ifacePtr = IntPtr.Zero;
         }
     }
 }

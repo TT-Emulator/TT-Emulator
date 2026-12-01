@@ -1746,7 +1746,7 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   ③ Cemu/RPCS3 等其它 Vulkan 核心未回归。
 - 详见 [handover/3.18-PSV-Vulkan颜色修复.md](handover/3.18-PSV-Vulkan颜色修复.md)。
 
-### 同轮追加（13:00）：默认仍留 OpenGL，Vulkan 丢设备待修
+### 同轮追加（13:00）：默认仍留 OpenGL，Vulkan 丢设备待修 — 已在 14:40 解决，见下条
 
 - 用户要求把 PSV 默认切 Vulkan、保留更接近真机的颜色。颜色这半已达成，**默认没切**：
   Vulkan 实测约 **1/10 运行丢设备**（`nvlddmkm` id 153 TDR，核心日志
@@ -1757,3 +1757,19 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   未捕获异常不再 `0xC0000409`，改为日志 `render thread: frame failed: <what>` 后继续（10/10 不再崩）。
 - 下一步：装 Vulkan SDK 开 validation layer / RenderDoc，抓第一条 invalid usage；
   修掉 TDR 再切默认。新增诊断开关：`VITA3K_VK_DISABLE=<扩展名>`、`RETROTOOL_VK_SYNCREAD=1`。
+
+### 同轮收尾（14:40）：丢设备根因已修，PSV 默认已切 Vulkan
+
+- 校验层（免提权从 SDK 安装包里解出 `notes\vksdk\Bin`，21MB）抓到根因：
+  **前端 `retro_hw_render_interface_vulkan.handle` 从没赋值（0）**，核心
+  `VKState::locked_queue_submit` 的 `lock_queue && handle` 条件不成立 → 渲染线程的
+  `vkQueueSubmit` 不加锁，与 `retro_run` 的 submit 并发打同一个 VkQueue
+  （`UNASSIGNED-Threading-MultipleThreads-Write`），驱动报 `nvlddmkm` 153 / `ErrorDeviceLost`。
+- 同轮另修两条规范违规：`VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO` 43→42（前端常量写错）；
+  无 surface 时不再要求 `VK_KHR_swapchain`（核心）。
+- 验证：校验层 0 违规；**15×12s + 2×30s 零崩溃零丢帧**（修前约 1/3 失败）；
+  默认 Vulkan 1×/2× **59.6fps**、4× **59.9fps**，OpenGL 回退 56.1fps；
+  真实主程序 28s 存活、画面在动、颜色正常。
+- **PSV 默认渲染器已改为 Vulkan**；`RETROTOOL_VULKAN=0` 强制 OpenGL。
+- 另：`robustBufferAccess` 默认开启（`VITA3K_NO_ROBUST=1` 关），越界访问不再直接丢上下文。
+- 详见 [handover/3.18-PSV-Vulkan颜色修复.md](handover/3.18-PSV-Vulkan颜色修复.md) §11。
