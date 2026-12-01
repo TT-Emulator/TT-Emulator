@@ -4537,6 +4537,9 @@ internal sealed class MainForm : Form
 	}
 
 	private int _resizeCount;
+	private int _emuFrames;
+	private long _rateAt;
+	private int _ratePaints;
 	protected override void OnResize(EventArgs e)
 	{
 		base.OnResize(e);
@@ -8991,6 +8994,23 @@ private void PressButton(int id, bool down)
 		if (_frameMode)
 		{
 			ApplyMask(num);
+		}
+		/* 速率诊断：每秒把 emu 帧率/绘制次数/窗口尺寸写一行（从渲染线程写，UI 卡住也能留下证据） */
+		if (Environment.GetEnvironmentVariable("RETROTOOL_RATE_LOG") == "1")
+		{
+			_emuFrames++;
+			long rateNow = Stopwatch.GetTimestamp();
+			if (rateNow - _rateAt > Stopwatch.Frequency)
+			{
+				try
+				{
+					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rate.log"),
+						DateTime.Now.ToString("HH:mm:ss.fff") + " emu=" + _emuFrames + "/s paints_delta=" + (PaintCount - _ratePaints)
+						+ " window=" + ClientSize + " state=" + WindowState + Environment.NewLine);
+				}
+				catch { }
+				_rateAt = rateNow; _emuFrames = 0; _ratePaints = (int)PaintCount;
+			}
 		}
 		long coreStart = Stopwatch.GetTimestamp();
 		_core.Run();
