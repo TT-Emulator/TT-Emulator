@@ -102,6 +102,10 @@ namespace RetroTool
         private IntPtr _hwnd;
         private double _lastPresentMs;
         private bool _presentErrLogged;
+        private long _presentOk;
+        private long _presentFail;
+        public long PresentOk { get { return System.Threading.Interlocked.Read(ref _presentOk); } }
+        public long PresentFail { get { return System.Threading.Interlocked.Read(ref _presentFail); } }
 
         public bool Ready { get { return _device != IntPtr.Zero && _texSurface != IntPtr.Zero && _backBuffer != IntPtr.Zero; } }
         public string Error { get; private set; }
@@ -235,8 +239,11 @@ namespace RetroTool
             _getSurfaceLevel = Fn<GetSurfaceLevelFn>(_texture, 3 + 15);
             hr = _getSurfaceLevel(_texture, 0, out _texSurface);
             if (hr != 0 || _texSurface == IntPtr.Zero) { Error = "GetSurfaceLevel 失败 " + Hr(hr); Log(Error); return false; }
-            _lockRect = Fn<LockRectFn>(_texSurface, 3 + 6);
-            _unlockRect = Fn<UnlockRectFn>(_texSurface, 3 + 7);
+            /* IDirect3DSurface9 继承 IDirect3DResource9（GetDevice/SetPrivateData/GetPrivateData/FreePrivateData/
+               SetPriority/GetPriority/PreLoad/GetType 共 8 个），之后才是 GetContainer/GetDesc/LockRect/UnlockRect。
+               所以 LockRect = 3+10、UnlockRect = 3+11（之前误写 3+6/3+7，调到别的函数，返回 0xDEADBEEF）。 */
+            _lockRect = Fn<LockRectFn>(_texSurface, 3 + 10);
+            _unlockRect = Fn<UnlockRectFn>(_texSurface, 3 + 11);
             _srcW = srcW; _srcH = srcH;
             if (_dstRectPtr == IntPtr.Zero) _dstRectPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RECT)));
             RECT dst = new RECT { Left = 0, Top = 0, Right = _clientW, Bottom = _clientH };
@@ -247,7 +254,7 @@ namespace RetroTool
         /// <summary>上传一帧并呈现。返回 false 表示这一帧没呈现（设备丢失等）。</summary>
         public bool Present(byte[] pixels, int srcW, int srcH, int stride)
         {
-            if (!Ready || pixels == null) { Log("Present: not ready ready=" + Ready + " pixels=" + (pixels != null)); return false; }
+            if (!Ready || pixels == null) { System.Threading.Interlocked.Increment(ref _presentFail); Log("Present: not ready ready=" + Ready + " pixels=" + (pixels != null)); return false; }
             if (srcW != _srcW || srcH != _srcH)
             {
                 if (!Ensure(_hwnd, _clientW, _clientH, srcW, srcH)) return false;
@@ -255,7 +262,7 @@ namespace RetroTool
             if (_testCooperativeLevel != null)
             {
                 int state = _testCooperativeLevel(_device);
-                if (state == D3DERR_DEVICELOST) { Log("Present: device lost"); return false; }
+                if (state == D3DERR_DEVICELOST) { System.Threading.Interlocked.Increment(ref _presentFail); Log("Present: device lost"); return false; }
                 if (state == D3DERR_DEVICENOTRESET)
                 {
                     CreateOrReset(_hwnd, _clientW, _clientH, srcW, srcH);
@@ -267,7 +274,7 @@ namespace RetroTool
             int hr = _lockRect(_texSurface, 0, out locked, IntPtr.Zero, D3DLOCK_DISCARD | D3DLOCK_WRITEONLY);
             if (hr != 0)
             {
-                Error = "LockRect 失败 " + Hr(hr);
+                Error = "LockRect 失败 " + Hr(hr); System.Threading.Interlocked.Increment(ref _presentFail);
                 return false;
             }
             try
@@ -286,10 +293,11 @@ namespace RetroTool
             hr = _stretchRect(_device, _texSurface, IntPtr.Zero, _backBuffer, _dstRectPtr, D3DTEXF_POINT);
             if (hr != 0)
             {
-                Error = "StretchRect 失败 " + Hr(hr);
+                Error = "StretchRect 失败 " + Hr(hr); System.Threading.Interlocked.Increment(ref _presentFail);
                 return false;
             }
             hr = _present(_device, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hr == 0) System.Threading.Interlocked.Increment(ref _presentOk); else System.Threading.Interlocked.Increment(ref _presentFail);
             if (hr != 0 && !_presentErrLogged) { _presentErrLogged = true; Log("Present 返回 " + Hr(hr)); }
             _lastPresentMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
             if (hr == D3DERR_DEVICELOST) { Error = "Present: 设备丢失"; return false; }

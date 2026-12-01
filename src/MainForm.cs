@@ -9050,7 +9050,7 @@ private void PressButton(int id, bool down)
 				{
 					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rate.log"),
 						DateTime.Now.ToString("HH:mm:ss.fff") + " emu=" + _emuFrames + "/s paints_delta=" + (PaintCount - _ratePaints)
-						+ " window=" + ClientSize + " state=" + WindowState + " present=" + (_d3dPresenting ? "d3d9" : "gdi") + Environment.NewLine);
+						+ " window=" + ClientSize + " state=" + WindowState + " present=" + (_d3dPresenting ? "d3d9" : "gdi") + " pok=" + (_d3dPresent != null ? _d3dPresent.PresentOk : 0) + " pfail=" + (_d3dPresent != null ? _d3dPresent.PresentFail : 0) + " perr=" + ((_d3dPresent != null && _d3dPresent.Error != null) ? _d3dPresent.Error : "-") + Environment.NewLine);
 				}
 				catch { }
 				_rateAt = rateNow; _emuFrames = 0; _ratePaints = (int)PaintCount;
