@@ -20,6 +20,7 @@ namespace RetroTool
         [DllImport("SDL2.dll")] private static extern int SDL_IsGameController(int index);
         [DllImport("SDL2.dll")] private static extern IntPtr SDL_GameControllerOpen(int index);
         [DllImport("SDL2.dll")] private static extern void SDL_GameControllerClose(IntPtr c);
+        [DllImport("SDL2.dll")] private static extern int SDL_GameControllerGetAttached(IntPtr c);
         [DllImport("SDL2.dll")] private static extern byte SDL_GameControllerGetButton(IntPtr c, int button);
         [DllImport("SDL2.dll")] private static extern short SDL_GameControllerGetAxis(IntPtr c, int axis);
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerHasSensor(IntPtr c, int type);
@@ -71,7 +72,14 @@ namespace RetroTool
             EnsureInit();
             if (!_ok || index < 0) return IntPtr.Zero;
             IntPtr h;
-            if (_handles.TryGetValue(index, out h) && h != IntPtr.Zero) return h;
+            if (_handles.TryGetValue(index, out h) && h != IntPtr.Zero)
+            {
+                /* 手柄掉线/重连（USB 拔插、蓝牙切换）后旧句柄会变成"挂着但没数据"，
+                   以前会一直读它 → 整局手柄都没反应。这里检查 attached，失效就重开。 */
+                if (SDL_GameControllerGetAttached(h) != 0) return h;
+                try { SDL_GameControllerClose(h); } catch { }
+                _handles.Remove(index);
+            }
             int count = SDL_NumJoysticks();
             if (index >= count) return IntPtr.Zero;
             if (SDL_IsGameController(index) != 1) return IntPtr.Zero;

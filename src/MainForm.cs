@@ -5207,6 +5207,12 @@ internal sealed class MainForm : Form
 			_scaleModeEnvValue = Environment.GetEnvironmentVariable("RETROTOOL_SCALE_MODE") ?? "";
 		if (_scaleModeEnvValue.Length > 0)
 		{
+			if (!_scaleModeEnvApplied)
+			{
+				/* 记下本来该用的模式：SaveSettings 仍写原值，免得验收钩子把用户的设置改掉 */
+				_scaleModeBeforeEnv = _scaleMode;
+				_scaleModeEnvApplied = true;
+			}
 			ScaleMode want = _scaleMode;
 			if (string.Equals(_scaleModeEnvValue, "fit", StringComparison.OrdinalIgnoreCase)) want = ScaleMode.Fit;
 			else if (string.Equals(_scaleModeEnvValue, "stretch", StringComparison.OrdinalIgnoreCase)) want = ScaleMode.Stretch;
@@ -5220,20 +5226,47 @@ internal sealed class MainForm : Form
 			SetClientContentDevice(_core.FrameSize.Width, _core.FrameSize.Height);
 		}
 		long timestamp = Stopwatch.GetTimestamp();
+		double paintGapMs = 0.0;
 		if (_lastPaintAt != 0)
 		{
-			double num = (double)(timestamp - _lastPaintAt) * 1000.0 / (double)Stopwatch.Frequency;
-			if (num > MaxPaintGapMs)
+			paintGapMs = (double)(timestamp - _lastPaintAt) * 1000.0 / (double)Stopwatch.Frequency;
+			if (paintGapMs > MaxPaintGapMs)
 			{
-				MaxPaintGapMs = num;
+				MaxPaintGapMs = paintGapMs;
 			}
-			if (num > 40.0)
+			if (paintGapMs > 40.0)
 			{
 				LongPaintGaps++;
 			}
 		}
 		_lastPaintAt = timestamp;
 		PaintCount++;
+		/* 帧率 OSD：按 1 秒窗口统计平均 fps、当前帧耗时、窗口内最长帧、>20ms 的"卡一下"次数 */
+		if (_showFps)
+		{
+			if (_fpsWindowAt == 0)
+			{
+				_fpsWindowAt = timestamp;
+				_fpsWindowFrames = 0;
+			}
+			else
+			{
+				_fpsWindowFrames++;
+				if (paintGapMs > _frameMsMax) _frameMsMax = paintGapMs;
+				if (paintGapMs > 20.0) _fpsLongWindow++;
+			}
+			long elapsed = timestamp - _fpsWindowAt;
+			if (elapsed >= Stopwatch.Frequency)
+			{
+				_fpsShown = _fpsWindowFrames * (double)Stopwatch.Frequency / (double)elapsed;
+				_frameMsShown = _fpsShown > 0.5 ? 1000.0 / _fpsShown : 0.0;
+				_fpsLongTotal += _fpsLongWindow;
+				_fpsLongWindow = 0;
+				_fpsWindowFrames = 0;
+				_fpsWindowAt = timestamp;
+				_frameMsMax = 0.0;
+			}
+		}
 		e.Graphics.Clear(Color.Black);
 		Rectangle contentArea = ContentArea;
 		int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
@@ -5287,6 +5320,20 @@ internal sealed class MainForm : Form
 		if (_platform == RetroPlatform.PSV && HasGame && psvFrameRect.Width > 8 && (_psvPadHover || _psvRearMode))
 		{
 			DrawPsvTouchOverlay(e.Graphics, psvFrameRect);
+		}
+		if (_showFps && HasGame)
+		{
+			DrawFpsOsd(e.Graphics, contentArea, num2);
+			if (!_fpsTraceDone)
+			{
+				_fpsTraceDone = true;
+				try
+				{
+					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "fps-osd.log"),
+						DateTime.Now.ToString("HH:mm:ss.fff") + " osd drawn area=" + contentArea + "\r\n");
+				}
+				catch { }
+			}
 		}		if (_waitingForLink)
 		{
 			if (_noRomFont == null)
@@ -6510,6 +6557,14 @@ internal sealed class MainForm : Form
 	protected override void OnKeyDown(KeyEventArgs e)
 	{
 		base.OnKeyDown(e);
+		/* F3：帧率/卡顿 OSD 开关（看"镜头拉近卡顿"这类问题用） */
+		if (e.KeyCode == Keys.F3 && e.Modifiers == Keys.None)
+		{
+			_showFps = !_showFps;
+			Invalidate();
+			e.Handled = true;
+			return;
+		}
 		if (_rewindPause)
 		{
 			if (e.KeyCode == Keys.Escape)
@@ -7944,6 +7999,8 @@ private void PressButton(int id, bool down)
 	private bool _psvPadContact;
 	private bool _psvRearMode;
 	private string _scaleModeEnvValue;
+	private bool _scaleModeEnvApplied;
+	private ScaleMode _scaleModeBeforeEnv;
 	/* 手柄轮询默认在 UI 线程（与键盘同一线程）。2026-12-01 实测：从渲染线程每帧调
 	   SDL_GameControllerUpdate 会持续分配 USER 对象（约 250 个/秒），40~80 秒就把每进程
 	   1 万个 USER 句柄耗光，随后 "创建窗口句柄时出错"，打开设置/菜单时崩溃。
@@ -7952,6 +8009,20 @@ private void PressButton(int id, bool down)
 	/* USER 句柄接近上限时留一条记录（每进程上限 10000，出现过一次耗尽崩溃） */
 	private bool _userHandleWarned;
 	private int _userHandleCheckTick;
+	/* 帧率 OSD（F3 切换；RETROTOOL_SHOW_FPS=1 可强制打开） */
+	private bool _showFps = Environment.GetEnvironmentVariable("RETROTOOL_SHOW_FPS") == "1";
+	private long _fpsWindowAt;
+	private int _fpsWindowFrames;
+	private double _fpsShown;
+	private double _frameMsShown;
+	private double _frameMsMax;
+	private int _fpsLongWindow;
+	private int _fpsLongTotal;
+	private Font _fpsFont;
+	private bool _fpsTraceDone;
+	/* 手柄状态快照（每 5 秒写 notes\pad-trace.log，用于"手柄突然失灵"这类问题取证） */
+	private long _padTraceAt;
+	private bool _padTraceLastConnected;
 	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
 	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
 	private bool _probeDone;
@@ -8164,6 +8235,26 @@ private void PressButton(int id, bool down)
 	}
 
 	/// <summary>
+	/// 帧率/卡顿 OSD（F3 开关）：平均 fps、每帧耗时、上一秒内最长帧、累计 >20ms 的卡顿次数。
+	/// 判断"镜头拉近卡不卡"看 max 那一列——它比平均 fps 更能反映肉眼的一顿一顿。
+	/// </summary>
+	private void DrawFpsOsd(Graphics g, Rectangle area, int top)
+	{
+		if (_fpsFont == null) _fpsFont = new Font("Consolas", 10.5f, FontStyle.Bold);
+		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}",
+			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal);
+		Size size = TextRenderer.MeasureText(text, _fpsFont);
+		Rectangle box = new Rectangle(area.X + 10, area.Y + top + 10, size.Width + 14, size.Height + 8);
+		using (SolidBrush back = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
+		{
+			g.FillRectangle(back, box);
+		}
+		TextRenderer.DrawText(g, text, _fpsFont,
+			new Rectangle(box.X + 7, box.Y + 4, size.Width, size.Height),
+			Color.FromArgb(245, 235, 255, 130));
+	}
+
+	/// <summary>
 	/// 触摸板叠加：前触模式画一个圆形虚影（按下变实心），后触模式再画半透明框表示
 	/// Vita 背面触摸板的实际尺寸，手指位置按比例落在这个框里。
 	/// 后触面板在 Vita 触摸坐标空间里是 y∈[108,889]（1088 高），与核心
@@ -8251,6 +8342,25 @@ private void PressButton(int id, bool down)
 		}
 
 		Gamepad.State st = Gamepad.Poll(_pad1Index);
+		/* 手柄状态快照（每 5 秒一行）：下次再出现"手柄突然失灵"，这份日志能直接看出
+		   是连不上（connected=0）还是读到了但没反应。 */
+		long padNow = Stopwatch.GetTimestamp();
+		if (padNow - _padTraceAt > Stopwatch.Frequency * 5)
+		{
+			_padTraceAt = padNow;
+			if (st.Connected != _padTraceLastConnected || st.Connected)
+			{
+				_padTraceLastConnected = st.Connected;
+				try
+				{
+					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "pad-trace.log"),
+						DateTime.Now.ToString("HH:mm:ss.fff") + " connected=" + st.Connected + " buttons=0x"
+						+ st.Buttons.ToString("X4") + " LX=" + st.LX.ToString("0.00") + " LY=" + st.LY.ToString("0.00")
+						+ " LT=" + st.LT + " RT=" + st.RT + " touchClick=" + st.TouchpadClick + "\r\n");
+				}
+				catch { }
+			}
+		}
 		FeedMotion();
 		FeedTouchpad();
 		FeedPsvMotion();
@@ -10699,7 +10809,7 @@ private void PressButton(int id, bool down)
 		Directory.CreateDirectory(_configDir);
 		StringBuilder stringBuilder = new StringBuilder();
 		stringBuilder.Append("bgimage=").Append((_backgroundImage == null) ? "" : _backgroundImage).Append('\n');
-		stringBuilder.Append("scale=").Append(_scaleMode.ToString()).Append('\n');
+		stringBuilder.Append("scale=").Append((_scaleModeEnvApplied ? _scaleModeBeforeEnv : _scaleMode).ToString()).Append('\n');
 		stringBuilder.Append("inactive=").Append(_inactiveMode.ToString()).Append('\n');
 		stringBuilder.Append("volume=").Append(_volume).Append('\n');
 		stringBuilder.Append("audiodevice=").Append(_audioDevice).Append('\n');
