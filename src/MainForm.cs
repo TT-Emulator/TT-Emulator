@@ -5132,6 +5132,19 @@ internal sealed class MainForm : Form
 
 	protected override void OnPaint(PaintEventArgs e)
 	{
+		/* 验收用钩子：RETROTOOL_SCALE_MODE=integer|fit|stretch 强制缩放模式。
+		   每帧对齐一次是故意的——RETROTOOL_WIN 会在启动时把模式改成 Integer，
+		   这里要保证"最终生效的是环境变量指定的那个"。 */
+		if (_scaleModeEnvValue == null)
+			_scaleModeEnvValue = Environment.GetEnvironmentVariable("RETROTOOL_SCALE_MODE") ?? "";
+		if (_scaleModeEnvValue.Length > 0)
+		{
+			ScaleMode want = _scaleMode;
+			if (string.Equals(_scaleModeEnvValue, "fit", StringComparison.OrdinalIgnoreCase)) want = ScaleMode.Fit;
+			else if (string.Equals(_scaleModeEnvValue, "stretch", StringComparison.OrdinalIgnoreCase)) want = ScaleMode.Stretch;
+			else if (string.Equals(_scaleModeEnvValue, "integer", StringComparison.OrdinalIgnoreCase)) want = ScaleMode.Integer;
+			if (want != _scaleMode) _scaleMode = want;
+		}
 		if (_forceNative && !_forceNativeDone && HasGame && _core != null && _core.FrameSize.Width > 16)
 		{
 			_forceNativeDone = true;
@@ -7848,6 +7861,7 @@ private void PressButton(int id, bool down)
 	private float _psvPadX, _psvPadY;
 	private bool _psvPadContact;
 	private bool _psvRearMode;
+	private string _scaleModeEnvValue;
 
 	/// <summary>PSV 输入追踪（RETROTOOL_PSV_INPUT_LOG=1）：每 ~250ms 一行，证明手柄数据到了前端。</summary>
 	private void PsvInputLog(string kind, string text)
@@ -7947,14 +7961,20 @@ private void PressButton(int id, bool down)
 			}
 		}
 		string sim = Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM");
-		if (sim == "1" || sim == "2" || sim == "3")
+		if (sim == "1" || sim == "2" || sim == "3" || sim == "4")
 		{
 			long ms = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000);
 			double t = (ms % 4000) / 4000.0;
 			x = (float)t;
 			y = 0.5f;
 			finger = true;
-			contact = sim == "1" || sim == "3";   // sim=2 只悬停不按下
+			contact = sim == "1" || sim == "3" || sim == "4";
+			if (sim == "4")
+			{
+				/* 固定点，给"三种缩放模式是否对得上"做测量用 */
+				x = 0.25f;
+				y = 0.5f;
+			}
 			if (sim == "3")
 			{
 				rear = true;
@@ -8062,6 +8082,9 @@ private void PressButton(int id, bool down)
 		int py = panel.Y + (int)Math.Round(panel.Height * ny);
 		int rad = Math.Max(9, Math.Min(panel.Width, panel.Height) / 14);
 		Rectangle ring = new Rectangle(px - rad, py - rad, rad * 2, rad * 2);
+		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "4")
+			PsvInputLog("overlay", "mode=" + _scaleMode + " rect=" + frame.X + "," + frame.Y + "," + frame.Width + "x" + frame.Height
+				+ " panel=" + panel.X + "," + panel.Y + "," + panel.Width + "x" + panel.Height + " point=" + px + "," + py);
 		SmoothingMode smooth = g.SmoothingMode;
 		g.SmoothingMode = SmoothingMode.AntiAlias;
 		if (_psvPadContact)
