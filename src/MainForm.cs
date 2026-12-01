@@ -5298,6 +5298,9 @@ internal sealed class MainForm : Form
 				_fpsWindowFrames = 0;
 				_fpsWindowAt = timestamp;
 				_frameMsMax = 0.0;
+				if (_paintMsCount > 0) { _paintMsShown = _paintMsSum / _paintMsCount; }
+				_paintMsSum = 0;
+				_paintMsCount = 0;
 			}
 		}
 		e.Graphics.Clear(Color.Black);
@@ -5412,7 +5415,10 @@ internal sealed class MainForm : Form
 		}
 		DrawLinkBanner(e.Graphics, contentArea, num2);
 		DrawWindowFrame(e.Graphics);
-		PaintTicks += Stopwatch.GetTimestamp() - timestamp;
+		long paintEnd = Stopwatch.GetTimestamp();
+		PaintTicks += paintEnd - timestamp;
+		_paintMsSum += (paintEnd - timestamp) * 1000.0 / Stopwatch.Frequency;
+		_paintMsCount++;
 	}
 
 	private void DrawNdsHalf(Graphics g, Bitmap frame, Rectangle area, int top, int halfIndex)
@@ -8096,6 +8102,10 @@ private void PressButton(int id, bool down)
 	private double _blitMs;
 	/* 核心 retro_run 每帧耗时（判断瓶颈在核心还是前端） */
 	private double _coreMs;
+	/* per-paint cost in ms (Clear + overlays + frame), to see where a maximized window loses time */
+	private double _paintMsSum;
+	private int _paintMsCount;
+	private double _paintMsShown;
 	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
 	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
 	private bool _probeDone;
@@ -8400,7 +8410,7 @@ private void PressButton(int id, bool down)
 			+ " 秒表=" + string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds)
 			+ " | fps=" + _fpsShown.ToString("0.0") + " frame=" + _frameMsShown.ToString("0.0") + "ms max=" + _frameMsMax.ToString("0.0")
 			+ "ms jank=" + _fpsLongTotal + " | " + frameText + " | " + AudioDebugLine()
-			+ " | core=" + _coreMs.ToString("0.0") + "ms copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms"
+			+ " | core=" + _coreMs.ToString("0.0") + "ms copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms paint=" + _paintMsShown.ToString("0.0") + "ms"
 			+ (BlitSmooth ? "smooth" : "nearest")
 			+ " | 平台=" + Platforms.Name(_platform) + " 核心=" + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-")
 			+ " 缩放=" + _scaleMode + " 窗口=" + ClientSize.Width + "x" + ClientSize.Height;
@@ -8423,8 +8433,9 @@ private void PressButton(int id, bool down)
 	private void DrawFpsOsd(Graphics g, Rectangle area, int top)
 	{
 		if (_fpsFont == null) _fpsFont = new Font("Consolas", 10.5f, FontStyle.Bold);
-		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}   核心 {4:0.0}  拷贝 {5:0.0}  位块 {6:0.0} ms{7}",
-			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal, _coreMs, _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "");
+		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}   核心 {4:0.0}  拷贝 {5:0.0}  位块 {6:0.0}  绘制 {8:0.0}{7}",
+			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal, _coreMs, _copyMs, _blitMs,
+			BlitSmooth ? "（平滑）" : "", _paintMsShown);
 		Size size = TextRenderer.MeasureText(text, _fpsFont);
 		Rectangle box = new Rectangle(area.X + 10, area.Y + top + 10, size.Width + 14, size.Height + 8);
 		using (SolidBrush back = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
