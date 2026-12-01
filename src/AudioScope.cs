@@ -24,6 +24,11 @@ namespace RetroTool
         private bool _isPcm16;
         private bool _started;
         private int _pumpCount;
+        /* 按"块"增量累计统计，Pump 里只做一次除法，不在 UI 线程遍历整段窗口 */
+        private float _blockPeak;
+        private double _blockSumSq;
+        private int _blockCount;
+        private int _pngBusy;
 
         public float PeakDb = -120f;
         public float RmsDb = -120f;
@@ -67,6 +72,8 @@ namespace RetroTool
             if (e.BytesRecorded <= 0) return;
             int bps = _isFloat ? 4 : 2;
             int frames = e.BytesRecorded / (bps * _channels);
+            float blockPeak = 0f;
+            double blockSumSq = 0;
             lock (_gate)
             {
                 for (int i = 0; i < frames; i++)
@@ -79,34 +86,42 @@ namespace RetroTool
                             ? BitConverter.ToSingle(e.Buffer, offset)
                             : BitConverter.ToInt16(e.Buffer, offset) / 32768f;
                     }
-                    _window.Add(sum / _channels);
+                    float mono = sum / _channels;
+                    _window.Add(mono);
+                    float abs = mono < 0 ? -mono : mono;
+                    if (abs > blockPeak) blockPeak = abs;
+                    blockSumSq += (double)mono * mono;
                 }
                 int maxKeep = _sampleRate * 2;
                 if (_window.Count > maxKeep)
                 {
                     _window.RemoveRange(0, _window.Count - maxKeep);
                 }
+                /* 增量统计（只累计本块） */
+                if (blockPeak > _blockPeak) _blockPeak = blockPeak;
+                _blockSumSq += blockSumSq;
+                _blockCount += frames;
             }
         }
 
-        /// <summary>由 UI 线程定时调用：更新统计，按需写日志与波形图。</summary>
+        /// <summary>
+        /// 由 UI 线程定时调用（约 66Hz）：只做 O(1) 的统计换算；
+        /// 波形 PNG 最多每 2 秒写一次，而且丢到线程池写——以前每 60ms 在 UI 线程编码一张 PNG，
+        /// 会造成 30ms 级偶发长帧（调试模式自己变成卡顿源）。
+        /// </summary>
         public void Pump()
         {
-            float peak = 0f;
-            double sumSquares = 0;
+            float peak;
+            double sumSquares;
             int count;
-            int clips = 0;
             lock (_gate)
             {
-                count = _window.Count;
-                for (int i = 0; i < count; i++)
-                {
-                    float v = _window[i];
-                    float a = v < 0 ? -v : v;
-                    if (a > peak) peak = a;
-                    if (a >= 0.999f) clips++;
-                    sumSquares += (double)v * v;
-                }
+                peak = _blockPeak;
+                sumSquares = _blockSumSq;
+                count = _blockCount;
+                _blockPeak = 0f;
+                _blockSumSq = 0;
+                _blockCount = 0;
             }
             if (count > 0)
             {
@@ -114,16 +129,30 @@ namespace RetroTool
                 PeakDb = ToDb(peak);
                 RmsDb = ToDb(rms);
                 if (peak > 0.0005f) HeardSound = true;
+                if (peak >= 0.999f) ClipCount++;
             }
-            ClipCount += clips;
             _pumpCount++;
             if (_pumpCount % 2 == 0)
             {
                 AppendLog();
             }
-            if (_pumpCount % 4 == 0)
+            if (_pumpCount % 130 == 0 && _pngBusy == 0)
             {
-                WriteWaveform();
+                _pngBusy = 1;
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        WriteWaveform();
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        _pngBusy = 0;
+                    }
+                });
             }
         }
 

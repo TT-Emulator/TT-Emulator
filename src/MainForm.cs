@@ -776,10 +776,11 @@ internal sealed class MainForm : Form
 				if (_probeTicks == 0) ProbeTrace("timer first tick probeAfter=" + _probeAfterSec);
 				/* 手柄轮询放在 UI 线程（见 _pollOnEmuThread 的注释：渲染线程调 SDL 会漏 USER 句柄） */
 				if (!_pollOnEmuThread) PollGamepad();
-				/* 调试模式：音频示波器取样 + 每 2 秒把状态写一行日志（不截图也能读数据） */
-				if (_debugMode)
+				/* 调试模式：音频示波器取样 + 每 2 秒把状态写一行日志（不截图也能读数据）
+				   RETROTOOL_FPS_LOG=1 时只写日志、不画叠加，用来量"无叠加时到底卡不卡" */
+				if (_debugMode || _fpsLogOn)
 				{
-					if (_audioScope != null) _audioScope.Pump();
+					if (_debugMode && _audioScope != null) _audioScope.Pump();
 					if (Stopwatch.GetTimestamp() - _debugLogAt > Stopwatch.Frequency * 2)
 					{
 						_debugLogAt = Stopwatch.GetTimestamp();
@@ -5254,7 +5255,7 @@ internal sealed class MainForm : Form
 		_lastPaintAt = timestamp;
 		PaintCount++;
 		/* 帧率 OSD：按 1 秒窗口统计平均 fps、当前帧耗时、窗口内最长帧、>20ms 的"卡一下"次数 */
-		if (_showFps || _debugMode)
+		if (_showFps || _debugMode || _fpsLogOn)
 		{
 			if (_fpsWindowAt == 0)
 			{
@@ -8049,6 +8050,8 @@ private void PressButton(int id, bool down)
 	/* 调试模式（F4 或 RETROTOOL_DEBUG=1）：真实画面绿框 + 秒表/帧率 HUD + 右侧色卡 + 音频示波器。
 	   目的是"没人看着时，AI 只靠截图和日志就能判断运行状态是否正常"。 */
 	private bool _debugMode = Environment.GetEnvironmentVariable("RETROTOOL_DEBUG") == "1";
+	/* 只记帧率/卡顿日志、不画任何叠加（用来量"不做调试叠加时到底卡不卡"） */
+	private readonly bool _fpsLogOn = Environment.GetEnvironmentVariable("RETROTOOL_FPS_LOG") == "1";
 	private Stopwatch _gameClock;
 	private AudioScope _audioScope;
 	private Font _debugFont;
