@@ -233,6 +233,9 @@ namespace RetroTool
         private EndCommandBufferFn _endCommandBuffer;
         private ResetCommandBufferFn _resetCommandBuffer;
         private QueueSubmitFn _queueSubmit;
+        private delegate int QueueWaitIdleFn(IntPtr queue);
+        private QueueWaitIdleFn _queueWaitIdle;
+        internal void WaitIdle() { try { if (_queueWaitIdle != null) _queueWaitIdle(_queue); } catch { } }
         private CreateBufferFn _createBuffer;
         private DestroyBufferFn _destroyBuffer;
         private GetBufferMemoryRequirementsFn _getBufferMemoryRequirements;
@@ -299,8 +302,13 @@ namespace RetroTool
             _negotiationPtr = ptr;
             if (ptr == IntPtr.Zero) return;
             RetroNegotiationVulkan n = (RetroNegotiationVulkan)Marshal.PtrToStructure(ptr, typeof(RetroNegotiationVulkan));
-            if (n.interface_version >= 2 && n.create_device2 != IntPtr.Zero)
+            /* 以前这里只取 create_device2，而 Vita3K 登记的是 v1 的 create_device（create_device2 为 NULL），
+               于是两个回调都是 NULL，设备只能由前端自己建：核心报
+               “RetroArch made the device itself”，丢掉 std430/shader interlock 等扩展。 */
+            if (n.create_device2 != IntPtr.Zero && n.interface_version >= 2)
                 _createDevice2 = (CreateDevice2Fn)Marshal.GetDelegateForFunctionPointer(n.create_device2, typeof(CreateDevice2Fn));
+            if (n.create_device != IntPtr.Zero)
+                _createDevice1 = (CreateDevice1Fn)Marshal.GetDelegateForFunctionPointer(n.create_device, typeof(CreateDevice1Fn));
         }
 
         private IntPtr CreateDeviceWrapper(IntPtr gpu, IntPtr opaque, IntPtr createInfo)
@@ -362,7 +370,7 @@ namespace RetroTool
                     IntPtr ctxPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RetroVulkanContext)));
                     Marshal.StructureToPtr(ctx, ctxPtr, false);
                     IntPtr getInst = vkGetInstanceProcAddr(_instance, "vkGetInstanceProcAddr");
-                    bool made = _createDevice1(ctxPtr, _instance, IntPtr.Zero, IntPtr.Zero, getInst,
+                    bool made = _createDevice1(ctxPtr, _instance, _gpu, IntPtr.Zero, getInst,
                         IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero);
                     if (made)
                     {
@@ -371,14 +379,14 @@ namespace RetroTool
                     }
                     Marshal.FreeHGlobal(ctxPtr);
                 }
-                if (_createDevice2 != null)
+                if (_createDevice2 != null && _device == IntPtr.Zero)
                 {
                     _createDeviceWrapper = new CreateDeviceWrapperFn(CreateDeviceWrapper);
                     RetroVulkanContext ctx = new RetroVulkanContext();
                     IntPtr ctxPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RetroVulkanContext)));
                     Marshal.StructureToPtr(ctx, ctxPtr, false);
                     IntPtr getInst = vkGetInstanceProcAddr(_instance, "vkGetInstanceProcAddr");
-                    bool made = _createDevice2(ctxPtr, _instance, IntPtr.Zero, IntPtr.Zero, getInst,
+                    bool made = _createDevice2(ctxPtr, _instance, _gpu, IntPtr.Zero, getInst,
                         Marshal.GetFunctionPointerForDelegate(_createDeviceWrapper), IntPtr.Zero);
                     if (made)
                     {

@@ -2306,15 +2306,19 @@ internal sealed class MainForm : Form
 				/* 关掉左下角的 “N shaders” 编译提示（不影响编译，只是不显示浮层） */
 				_core.SetCoreOption("vita3k_compile_overlay", "disabled");
 			}
-			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_resolution_multiplier"))
+			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_resolution_multiplier")
+				&& string.IsNullOrEmpty(vitaRes))
 			{
 				/* 2x + external-host + 关 surface sync：60s 实测 59.8fps / 17.2ms / 0 click */
 				_core.SetCoreOption("vita3k_resolution_multiplier", "2");
 			}
-			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_memory_mapping"))
+			if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_memory_mapping")
+				&& string.IsNullOrEmpty(vitaMem))
 			{
 				_core.SetCoreOption("vita3k_memory_mapping", "external-host");
 			}
+			string vitaHigh = Environment.GetEnvironmentVariable("RETROTOOL_VITA_HIGHACC");
+			if (!string.IsNullOrEmpty(vitaHigh)) _core.SetCoreOption("vita3k_high_accuracy", vitaHigh == "1" ? "enabled" : "disabled");
 			string vitaSync = Environment.GetEnvironmentVariable("RETROTOOL_VITA_SYNC");
 			if (vitaSync == "1") _core.SetCoreOption("vita3k_disable_surface_sync", "enabled");
 			else if (vitaSync == "0") _core.SetCoreOption("vita3k_disable_surface_sync", "disabled");

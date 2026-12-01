@@ -1718,3 +1718,30 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - **核心诊断**：`present-src`、`timing` 日志已加；`VITA3K_DUMP_SURFACE=1` 第 100 帧 dump 成功，第 900 帧（苹果树）因共用 staging 回读崩溃（`0xC0000409`），待改专用 host-visible buffer。
 - **仍需做**：修 surface dump → 判断削顶阶段；或 profile `process_batches` 优化 OpenGL 2×；最终回归 1×/2×/4×（OpenGL + Vulkan）。
 - 详见 [handover/3.17-PSV-Vulkan与核心调试.md](handover/3.17-PSV-Vulkan与核心调试.md)。
+
+---
+
+## 2026-12-01（第二轮）：PSV Vulkan 画面发白/颜色异常 —— 已定位并修复
+
+- **根因**（推翻了上一条"Vita3K Vulkan 渲染本身过曝"的结论）：**前端创建的 Vulkan 设备缺少核心要求的可选扩展**。
+  核心日志：`Vulkan: RetroArch made the device itself, so memory mapping and the optional extensions are off`。
+  两个前端 bug：(1) `VulkanHost.SetNegotiation()` 从未被调用，核心的 `create_device`（只登记 v1）拿不到；
+  (2) `SET_HW_RENDER`(case 14) 就建了设备，而核心顺序是 14 → 43（交协商接口）→ 41（取接口），设备建早了必用裸设备。
+- **修法**（`src\LibretroCore.cs`、`src\VulkanHost.cs`）：case 14 只登记、case 43 把协商接口交给 VulkanHost、
+  case 41 先 `EnsureVulkanDevice()` 再给接口；`SetNegotiation` 同时取 v1 `create_device`；`gpu` 参数改用真实 `_gpu`。
+- **效果**：设备由核心创建，启用 `uniform_buffer_standard_layout / image_format_list / buffer_device_address /
+  external_memory_host / fragment_shader_interlock`；memory mapping `Disabled` → **External Host**；
+  3D 场景白纱消失（树场景整幅均值 `(210,240,225)` → `(119,136,125)`），几何/叶片细节恢复。
+- **证据**：surface 与 present 逐字节相同（排除呈现拷贝）、surface alpha 全 0（排除 alpha 合成）、
+  2D logo 三后端同色（排除全局 gamma）。对比图 `screenshots\psv-vulkan-color\before-after-opengl.png`。
+- **残余差异（口味问题，非 bug）**：3D 比 OpenGL 亮一档 sRGB（岩石区域 Vulkan `(121,120,87)` vs `enc(GL)=(120,121,77)`）。
+  Vulkan 用 `R8G8B8A8_SRGB` 图像（写入时硬件编码），OpenGL 全程 `GL_RGBA8`；上游 Vulkan 侧更接近真机。
+  想让 Vulkan 输出与 OpenGL 一致：`VITA3K_SURFACE_LINEAR=1`。
+- **实测**（RTX 5080，External Host）：Vulkan 2×（1440×816）**58.7fps**、4×（2880×1632）**59.6fps**、
+  默认 30s **59.6fps**，均 PASS；OpenGL 28s 54.9fps PASS。
+- **顺带修**：`RETROTOOL_VITA_RES` / `RETROTOOL_VITA_MEMMAP` 被默认值覆盖（env 先设、默认后设），
+  导致 `=4` 实测仍是 2×；现在默认值写入会跳过被 env 指定的项。
+- **遗留**：① Vulkan + 窗口截图（`DrawToBitmap` 与渲染线程竞争）约 1/3 运行 `0xC0000409`（原生 C++ 异常，
+  改动前就有，不截图 4/4 通过）；② 原版核心 `.orig` + 新前端组合回读失败，发布仍用自编译 DLL；
+  ③ Cemu/RPCS3 等其它 Vulkan 核心未回归。
+- 详见 [handover/3.18-PSV-Vulkan颜色修复.md](handover/3.18-PSV-Vulkan颜色修复.md)。

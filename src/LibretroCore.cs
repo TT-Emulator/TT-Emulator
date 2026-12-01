@@ -419,6 +419,8 @@ namespace RetroTool
         public bool VulkanActive { get { return _vulkanHost != null; } }
         private VulkanHost _vulkanHost;
         private IntPtr _vulkanNegotiation;
+        /// <summary>Vulkan 设备是否已按协商接口建好（见 case 41 的延迟创建）。</summary>
+        private bool _vulkanDeviceCreated;
         /// <summary>诊断用：硬件渲染核心不回读 FBO（排查“卡在 glReadPixels”时设 true）。</summary>
         public bool SkipHwReadback;
         /// <summary>诊断：非空时每隔 N 帧把“核心原始帧”（不经过窗口缩放）存成 PNG。</summary>
@@ -1432,7 +1434,7 @@ namespace RetroTool
                 if (_vulkanHost == null)
                 {
                     _vulkanHost = new VulkanHost();
-                    if (!_vulkanHost.Create()) { _hwFailed = true; _vulkanHost = null; }
+                    if (!EnsureVulkanDevice()) { _vulkanHost = null; _hwFailed = true; }
                     else _hwResetPending = true;
                 }
                 return;
@@ -1455,6 +1457,27 @@ namespace RetroTool
         }
 
         private bool _hwResetPending;
+
+        /// <summary>
+        /// 建 Vulkan 设备，且只在核心的协商接口登记之后建——核心的 create_device 回调就在那里，
+        /// 由核心建设备才能带上它需要的扩展（std430 uniform 布局、shader interlock /
+        /// rasterization order、image format list 等）；否则核心只能收养前端的裸设备、
+        /// 走降级渲染路径（3D 场景发白）。
+        /// </summary>
+        private bool EnsureVulkanDevice()
+        {
+            if (_vulkanHost == null) return false;
+            if (_vulkanDeviceCreated) return true;
+            if (_vulkanNegotiation != IntPtr.Zero) _vulkanHost.SetNegotiation(_vulkanNegotiation);
+            if (!_vulkanHost.Create())
+            {
+                try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " vulkan create failed: " + (VulkanHost.LastError ?? "") + "\\r\\n"); } catch { }
+                return false;
+            }
+            _vulkanDeviceCreated = true;
+            try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " vulkan device created by core, negotiation=" + (_vulkanNegotiation != IntPtr.Zero) + "\\r\\n"); } catch { }
+            return true;
+        }
 
         private void EnsureHwRender()
         {
@@ -2020,8 +2043,19 @@ namespace RetroTool
                         _hwContextType = ctxType;
                         if (ctxType == 6 && VulkanHost.Enabled)
                         {
-                            _vulkanHost = new VulkanHost();
-                            if (!_vulkanHost.Create()) { _vulkanHost = null; return false; }
+                            /* 设备不能在这里就建：核心的调用顺序是“先 SET_HW_RENDER（case 14），
+                               再交协商接口（case 43）”，而核心的 create_device 回调只有拿到
+                               协商接口才存在。早建就只能用前端自己的裸设备——Vita3K 会因此
+                               “RetroArch made the device itself”，丢掉 std430 uniform 布局、
+                               shader interlock / rasterization order、format list 等扩展，
+                               3D 场景走降级路径（实测画面发白）。真正的 Create 放到 case 41，
+                               那时协商接口已登记，设备由核心按自己的需求创建。 */
+                            if (_vulkanHost == null)
+                            {
+                                _vulkanHost = new VulkanHost();
+                                _vulkanDeviceCreated = false;
+                                if (_vulkanNegotiation != IntPtr.Zero) _vulkanHost.SetNegotiation(_vulkanNegotiation);
+                            }
                             _hwContextReset = Marshal.ReadIntPtr(data, 8);
                             _hwDepth = Marshal.ReadByte(data, 32) != 0;
                             _hwStencil = Marshal.ReadByte(data, 33) != 0;
@@ -2093,10 +2127,13 @@ namespace RetroTool
                 case 43: // SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE（Vulkan）
                     if (data == IntPtr.Zero) return false;
                     _vulkanNegotiation = data;
+                    /* 必须在建设备之前交给 VulkanHost：核心的 create_device1/2 就在这个结构里，
+                       设备由核心建才能带上它需要的扩展（见 case 14 的说明）。 */
+                    if (_vulkanHost != null) _vulkanHost.SetNegotiation(data);
                     return true;
                 case 41: // GET_HW_RENDER_INTERFACE（Vulkan）
-                    try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " case41 host=" + (_vulkanHost != null) + " err=" + (VulkanHost.LastError ?? "") + "\\r\\n"); } catch { }
                     if (data == IntPtr.Zero || _vulkanHost == null) return false;
+                    if (!EnsureVulkanDevice()) return false;
                     Marshal.WriteIntPtr(data, _vulkanHost.BuildInterface());
                     return true;
                 case 31: // GET_SAVE_DIRECTORY

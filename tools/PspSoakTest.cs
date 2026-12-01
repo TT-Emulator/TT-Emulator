@@ -64,14 +64,32 @@ namespace RetroTool
                 .GetValue(_form);
         }
 
+        /// <summary>
+        /// 窗口截图。DrawToBitmap 会向窗口发 WM_PRINT，并在这条 UI 线程上读子控件的
+        /// DIB 位图；Vulkan 路径的渲染线程同时在往那块位图里写（60/s），GDI+ 偶发抛
+        /// 异常把整个进程带走（实测 2x/4x 跑十几秒就 0xC0000409）。截图是诊断手段，
+        /// 失败就记一笔继续跑，不能让一次截图毁掉整轮 soak。
+        /// </summary>
         private static void Shot(int second)
         {
             if (string.IsNullOrEmpty(_shotDir)) return;
-            Directory.CreateDirectory(_shotDir);
-            using (Bitmap bmp = new Bitmap(_form.ClientSize.Width, _form.ClientSize.Height))
+            try
             {
-                _form.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
-                bmp.Save(Path.Combine(_shotDir, "t" + second.ToString("000") + ".png"), ImageFormat.Png);
+                Directory.CreateDirectory(_shotDir);
+                using (Bitmap bmp = new Bitmap(_form.ClientSize.Width, _form.ClientSize.Height))
+                {
+                    _form.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                    bmp.Save(Path.Combine(_shotDir, "t" + second.ToString("000") + ".png"), ImageFormat.Png);
+                }
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    File.AppendAllText(Path.Combine(_shotDir, "shot-errors.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " t=" + second + " " + ex.GetType().Name + ": " + ex.Message + "\r\n");
+                }
+                catch { }
             }
         }
 
