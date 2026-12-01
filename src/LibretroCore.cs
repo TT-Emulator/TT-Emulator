@@ -417,6 +417,8 @@ namespace RetroTool
         /// <summary>PS3：拒绝 Vulkan 的 SET_HW_RENDER，让 RPCS3 走“帧拷回内存”的软件呈现。</summary>
         public bool RejectVulkan;
         public bool VulkanActive { get { return _vulkanHost != null; } }
+        /// <summary>核心通过 RETRO_ENVIRONMENT_SHUTDOWN 请求收尾（Vulkan 设备丢失时）。</summary>
+        public volatile bool ShutdownRequested;
         private VulkanHost _vulkanHost;
         private IntPtr _vulkanNegotiation;
         /// <summary>Vulkan 设备是否已按协商接口建好（见 case 41 的延迟创建）。</summary>
@@ -2012,6 +2014,9 @@ namespace RetroTool
                     ReadCoreMessage(data);
                     return true;
                 case 7: // SHUTDOWN
+                    /* 核心要前端收尾。Vita3K 在 Vulkan 设备丢失（驱动报错 / GPU 故障）后
+                       每帧都失败，只能请前端重开；MainForm 会带存档退出并用 OpenGL 重开本作。 */
+                    ShutdownRequested = true;
                     return true;
                 case 8: // SET_PERFORMANCE_LEVEL
                     return true;

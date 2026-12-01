@@ -1775,3 +1775,17 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - **PSV 默认渲染器已改为 Vulkan**；`RETROTOOL_VULKAN=0` 强制 OpenGL。
 - 另：`robustBufferAccess` 默认开启（`VITA3K_NO_ROBUST=1` 关），越界访问不再直接丢上下文。
 - 详见 [handover/3.18-PSV-Vulkan颜色修复.md](handover/3.18-PSV-Vulkan颜色修复.md) §11。
+
+### 同轮收尾（15:10）：把"丢设备"本身治掉
+
+- **根因修复后重跑最容易复现的"背靠背连续启动"：12/12、30/30 全部 exit 0，0 次丢设备**（修前约 1/3 失败）。
+- 加固：默认启用 **`VK_EXT_robustness2`**（`robustBufferAccess2`+`nullDescriptor`）——Vita3K 的
+  uniform/顶点走 BDA，Vulkan 1.0 的 `robustBufferAccess` 管不到 BDA 指针；越界现在返回 0 而不是杀上下文，
+  实测无性能损失（59.2fps）。`VITA3K_NO_ROBUST=1` 可关。
+- 定位：默认启用 **`VK_EXT_device_fault`**，万一再丢会打 `[device fault] address type=… reported=… precision=…`
+  + `vendor code/data`，直接看出是越界读/写还是驱动内部错误（本轮 30/30 未触发，暂无样本）。
+- 兜底（实测通过）：连续 3 帧呈现失败 → 核心 `RETRO_ENVIRONMENT_SHUTDOWN` → 前端写
+  `notes\device-lost.log`、存档、**用 OpenGL 重启进程重开本作**。踩坑：`Process.Start` 默认继承父进程句柄，
+  子进程会卡在 `remove_all: 文件正被另一个进程使用`；改 `UseShellExecute=true` + 3s 启动延迟后正常，
+  子进程 `Backend: OpenGL` 且出画面（`screenshots\psv-vulkan-color\recover-b.png`）。
+- 验证开关：`VITA3K_FORCE_SHUTDOWN_AFTER=<秒>`（模拟丢设备）、`RETROTOOL_START_DELAY_MS`（重开延迟）。

@@ -94,6 +94,16 @@ namespace RetroTool
             Application.ThreadException += OnThreadException;
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
 
+            /* 自动重开（Vulkan 设备丢失后带 OpenGL 重启）时，上一个进程刚被 TerminateProcess
+               结束：Vita3K 存储里的解密文件可能还占着，GPU 驱动也还在收尾。等一会儿再载入，
+               否则子进程会卡在 "The content is closed again: it could not be prepared"。 */
+            int startDelay;
+            if (int.TryParse(Environment.GetEnvironmentVariable("RETROTOOL_START_DELAY_MS"), out startDelay)
+                && startDelay > 0)
+            {
+                System.Threading.Thread.Sleep(Math.Min(startDelay, 20000));
+            }
+
             string romPath = null;
             string corePath = null;
             bool smoke = false;

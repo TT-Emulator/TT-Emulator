@@ -365,6 +365,8 @@ internal sealed class MainForm : Form
 	private Thread _linkWaitThread;
 
 	private string _romPath;
+	/// <summary>Vulkan 设备丢失的自动恢复只做一次，避免反复重开。</summary>
+	private bool _videoLostHandled;
 
 	private string _gameName;
 
@@ -780,6 +782,13 @@ internal sealed class MainForm : Form
 				{
 					_core.FrameReady = false;
 					Invalidate();
+				}
+				/* 核心请求收尾：Vulkan 设备丢失后每帧失败，画面会冻住。
+				   带存档退出，并用 OpenGL 重开本作（见 HandleVideoDeviceLost）。 */
+				if (_core != null && _core.ShutdownRequested && !_videoLostHandled)
+				{
+					_videoLostHandled = true;
+					HandleVideoDeviceLost();
 				}
 				if (_core != null && _core.AudioOpen)
 				{
@@ -1897,6 +1906,61 @@ internal sealed class MainForm : Form
 			}
 			LoadRom(_romPath);
 		}
+	}
+
+	/// <summary>
+	/// Vulkan 设备丢失（驱动报错 / GPU 故障）后核心请求收尾：画面已冻结，继续跑没有意义。
+	/// PSV 在原进程里卸载 Vita3K 核心有已知的退出崩溃，所以带存档退出、再用 OpenGL 重开本作
+	/// （OpenGL 路径实测稳定，不会连续丢设备）。
+	/// </summary>
+	private void HandleVideoDeviceLost()
+	{
+		bool vulkan = _core != null && _core.VulkanActive;
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "device-lost.log"),
+				DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " platform=" + _platform +
+				" vulkan=" + vulkan + " rom=" + (_romPath ?? "") + "\r\n", Encoding.UTF8);
+		}
+		catch
+		{
+		}
+		if (!vulkan)
+		{
+			/* 其它机种没有可回退的后端：只提示，不擅自丢进度。 */
+			ShowTitleInfo("渲染设备丢失，画面已停止；请重开本作");
+			return;
+		}
+		try { SaveSram(); } catch { }
+		ShowTitleInfo("Vulkan 设备丢失，已保存存档，正在用 OpenGL 重开本作…");
+		try
+		{
+			/* 用 ShellExecute 方式重开：Process.Start 默认（UseShellExecute=false）会让子进程
+			   继承本进程的句柄，而 Vita3K 正开着 ux0\app\... 里的文件，子进程拿到继承句柄后
+			   自己就会卡在 `remove_all: 文件正被另一个进程使用`，重装失败。
+			   环境变量改成写进本进程环境再启动，子进程照常继承。 */
+			Environment.SetEnvironmentVariable("RETROTOOL_VULKAN", "0", EnvironmentVariableTarget.Process);
+			Environment.SetEnvironmentVariable("RETROTOOL_START_DELAY_MS", "3000", EnvironmentVariableTarget.Process);
+			System.Diagnostics.ProcessStartInfo psi =
+				new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath);
+			string args = string.IsNullOrEmpty(_romPath) ? "" : "\"" + _romPath + "\"";
+			if (!string.IsNullOrEmpty(_activeCorePath)) args += " --core \"" + _activeCorePath + "\"";
+			psi.Arguments = args;
+			psi.UseShellExecute = true;
+			psi.WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory;
+			System.Diagnostics.Process.Start(psi);
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show(this, "用 OpenGL 重开失败：" + ex.Message +
+				"\r\n\r\n请手动重开本作（可先设环境变量 RETROTOOL_VULKAN=0）。",
+				"渲染设备丢失", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			return;
+		}
+		try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
+		Environment.Exit(0);
 	}
 
 	/// <summary>WiiU .wud/.wux 缺 disc key 时让用户补一个，追加进 Cemu 密钥库。</summary>
