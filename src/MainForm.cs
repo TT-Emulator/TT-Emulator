@@ -4492,6 +4492,13 @@ internal sealed class MainForm : Form
 	{
 		base.OnResize(e);
 		Invalidate();
+		/* MenuStrip 是子窗口：父窗口 Invalidate 不会重画它，最大化/还原后右上角会缺一块，
+		   鼠标划过（触发它自己的重画）才恢复。这里显式让它立即重画。 */
+		if (_menu != null && !_menu.IsDisposed)
+		{
+			_menu.Invalidate();
+			_menu.Update();
+		}
 	}
 
 	protected override void WndProc(ref Message m)
@@ -5621,10 +5628,24 @@ internal sealed class MainForm : Form
 		else
 		{
 			int num8 = Math.Max(1, Math.Min(num / frameW, num2 / frameH));
-			num3 = frameW * num8;
-			num4 = frameH * num8;
-			num5 = (num - num3) / 2;
-			num6 = (num2 - num4) / 2;
+			if ((long)frameW > num || (long)frameH > num2)
+			{
+				/* 整数倍但窗口连 1× 都放不下：以前会按 1× 居中画出画面外（画面被裁一刀）。
+				   PSV 内部 2× 就是 1440×816，1280 宽的窗口必然落进这里。
+				   这是"没得选"的情况，退回等比缩放，宁可差一点倍数也不要裁掉画面。 */
+				double fitScale = Math.Min((double)num / (double)frameW, (double)num2 / (double)frameH);
+				num3 = Math.Max(1, (int)Math.Round((double)frameW * fitScale));
+				num4 = Math.Max(1, (int)Math.Round((double)frameH * fitScale));
+				num5 = (num - num3) / 2;
+				num6 = (num2 - num4) / 2;
+			}
+			else
+			{
+				num3 = frameW * num8;
+				num4 = frameH * num8;
+				num5 = (num - num3) / 2;
+				num6 = (num2 - num4) / 2;
+			}
 		}
 		return new Rectangle(area.X + num5, area.Y + top + num6, num3, num4);
 	}
