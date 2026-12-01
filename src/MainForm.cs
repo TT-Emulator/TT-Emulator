@@ -424,6 +424,8 @@ internal sealed class MainForm : Form
 	private ToolStripMenuItem _miStretch;
 
 	private ToolStripMenuItem _miMemory;
+	private ToolStripMenuItem _miDebugMode;
+	private ToolStripMenuItem _miFpsOsd;
 
 	private ToolStripMenuItem _miRecent;
 
@@ -1553,6 +1555,15 @@ internal sealed class MainForm : Form
 		};
 		toolStripMenuItem9.DropDownItems.Add(_miVolumeDown);
 		ToolStripMenuItem toolStripMenuItem10 = new ToolStripMenuItem("工具(&T)");
+		/* 调试/帧率开关放在菜单里：F3/F4 在默认键位里已经被内存搜索/逐帧占用，
+		   不能再抢（2026-12-01 实测按 F4 打不开调试模式，还顺手把内存搜索挤掉了）。 */
+		_miDebugMode = new ToolStripMenuItem("调试模式（绿框/秒表/色卡/音频）");
+		_miDebugMode.Click += delegate { SetDebugMode(!_debugMode); UpdateDebugMenu(); };
+		toolStripMenuItem10.DropDownItems.Add(_miDebugMode);
+		_miFpsOsd = new ToolStripMenuItem("显示帧率与卡顿");
+		_miFpsOsd.Click += delegate { _showFps = !_showFps; UpdateDebugMenu(); Invalidate(); };
+		toolStripMenuItem10.DropDownItems.Add(_miFpsOsd);
+		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		_miMemory = new ToolStripMenuItem("游侠修改…");
 		_miMemory.Click += delegate
 		{
@@ -6594,18 +6605,21 @@ internal sealed class MainForm : Form
 	protected override void OnKeyDown(KeyEventArgs e)
 	{
 		base.OnKeyDown(e);
-		/* F3：帧率/卡顿 OSD 开关（看"镜头拉近卡顿"这类问题用） */
-		if (e.KeyCode == Keys.F3 && e.Modifiers == Keys.None)
+		/* Ctrl+Shift+D：调试模式（绿框 + 秒表 + 帧率 + 色卡 + 音频示波器）
+		   Ctrl+Shift+F：帧率/卡顿 OSD
+		   不用 F3/F4：默认键位里它们是"内存搜索/逐帧"，抢了会破坏原有功能。 */
+		if (e.KeyCode == Keys.D && e.Control && e.Shift)
 		{
-			_showFps = !_showFps;
-			Invalidate();
+			SetDebugMode(!_debugMode);
+			UpdateDebugMenu();
 			e.Handled = true;
 			return;
 		}
-		/* F4：调试模式（绿框 + 秒表 + 帧率 + 色卡 + 音频示波器） */
-		if (e.KeyCode == Keys.F4 && e.Modifiers == Keys.None)
+		if (e.KeyCode == Keys.F && e.Control && e.Shift)
 		{
-			SetDebugMode(!_debugMode);
+			_showFps = !_showFps;
+			UpdateDebugMenu();
+			Invalidate();
 			e.Handled = true;
 			return;
 		}
@@ -8315,8 +8329,14 @@ private void PressButton(int id, bool down)
 		Invalidate();
 	}
 
-	private void DebugTrace(string text)
+	/// <summary>刷新"工具"菜单里两个开关的勾选状态。</summary>
+	private void UpdateDebugMenu()
 	{
+		if (_miDebugMode != null) _miDebugMode.Checked = _debugMode;
+		if (_miFpsOsd != null) _miFpsOsd.Checked = _showFps;
+	}
+
+	private void DebugTrace(string text)	{
 		try
 		{
 			File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "debug-mode.log"),
@@ -8401,8 +8421,8 @@ private void PressButton(int id, bool down)
 	private void DrawFpsOsd(Graphics g, Rectangle area, int top)
 	{
 		if (_fpsFont == null) _fpsFont = new Font("Consolas", 10.5f, FontStyle.Bold);
-		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}",
-			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal);
+		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}   拷贝 {4:0.0}  位块 {5:0.0} ms{6}",
+			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal, _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "");
 		Size size = TextRenderer.MeasureText(text, _fpsFont);
 		Rectangle box = new Rectangle(area.X + 10, area.Y + top + 10, size.Width + 14, size.Height + 8);
 		using (SolidBrush back = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
