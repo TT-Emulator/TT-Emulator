@@ -5345,7 +5345,7 @@ internal sealed class MainForm : Form
 				frameFillsArea = pre.Width >= contentArea.Width - 2 && pre.Height >= (contentArea.Height - num2) - 2;
 			}
 		}
-		if (!frameFillsArea) FillRectGdi(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, Math.Max(0, contentArea.Height - num2)));
+		if (!frameFillsArea && !_d3dPresentEnabled) FillRectGdi(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, Math.Max(0, contentArea.Height - num2)));
 		if (!HasGame) DrawBackdrop(e.Graphics);
 		Rectangle psvFrameRect = Rectangle.Empty;
 		if (_core != null)
@@ -5384,7 +5384,21 @@ internal sealed class MainForm : Form
 				else
 				{
 					Rectangle rect = FrameDestRect(fw, fh, contentArea, num2);
-					BlitFramePixels(e.Graphics, pixels, fw, fh, rect, smoothPs);
+					_d3dPresenting = false;
+					if (_d3dPresentEnabled)
+					{
+						if (_d3dPresent == null) _d3dPresent = new D3dPresent();
+						if (_d3dPresent.Ensure(Handle, ClientSize.Width, ClientSize.Height, fw, fh)
+							&& _d3dPresent.Present(pixels, fw, fh, fstride))
+						{
+							_blitMs = _d3dPresent.LastPresentMs;
+							_d3dPresenting = true;
+						}
+					}
+					if (!_d3dPresenting)
+					{
+						BlitFramePixels(e.Graphics, pixels, fw, fh, rect, smoothPs);
+					}
 					psvFrameRect = rect;
 				}
 			}
@@ -5395,11 +5409,11 @@ internal sealed class MainForm : Form
 				Math.Max(0, contentArea.Height - num2)));
 		}
 		/* PS5 手柄触摸板的叠加显示：圆环 = 手指在触摸板上的位置；后触模式多一个半透明框。 */
-		if (_platform == RetroPlatform.PSV && HasGame && psvFrameRect.Width > 8 && (_psvPadHover || _psvRearMode))
+		if (!_d3dPresenting && _platform == RetroPlatform.PSV && HasGame && psvFrameRect.Width > 8 && (_psvPadHover || _psvRearMode))
 		{
 			DrawPsvTouchOverlay(e.Graphics, psvFrameRect);
 		}
-		if (_showFps && HasGame)
+		if (!_d3dPresenting && _showFps && HasGame)
 		{
 			DrawFpsOsd(e.Graphics, contentArea, num2);
 			if (!_fpsTraceDone)
@@ -5413,7 +5427,7 @@ internal sealed class MainForm : Form
 				catch { }
 			}
 		}
-		if (_debugMode && HasGame)
+		if (!_d3dPresenting && _debugMode && HasGame)
 		{
 			DrawDebugHud(e.Graphics, contentArea, num2, psvFrameRect);
 		}		if (_waitingForLink)
@@ -8176,6 +8190,10 @@ private void PressButton(int id, bool down)
 	private double _blitMs;
 	/* 核心 retro_run 每帧耗时（判断瓶颈在核心还是前端） */
 	private double _coreMs;
+	/* GPU present (plan A): RETROTOOL_PRESENT=d3d9. GDI path stays as fallback. */
+	private readonly bool _d3dPresentEnabled = string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_PRESENT"), "d3d9", StringComparison.OrdinalIgnoreCase);
+	private D3dPresent _d3dPresent;
+	private bool _d3dPresenting;
 	/* per-paint cost in ms (Clear + overlays + frame), to see where a maximized window loses time */
 	private double _paintMsSum;
 	private int _paintMsCount;
