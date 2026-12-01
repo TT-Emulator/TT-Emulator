@@ -88,6 +88,13 @@ namespace RetroTool
         [STAThread]
         private static void Main(string[] args)
         {
+            /* 诊断用：RETROTOOL_DPI_UNAWARE=1 让进程变 DPI-unaware，窗口表面只有逻辑尺寸
+               （4K@300% 下 = 1280×720），由 DWM 用 GPU 放大到全屏。用来验证
+               "4K 全屏掉帧是不是窗口表面上传(约 30MB/帧)造成的"。 */
+            if (Environment.GetEnvironmentVariable("RETROTOOL_DPI_UNAWARE") == "1")
+            {
+                try { SetProcessDpiAwarenessContext(new IntPtr(-1)); } catch { }
+            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -197,5 +204,7 @@ namespace RetroTool
                 TimerResolution.End();
             }
         }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     }
 }
