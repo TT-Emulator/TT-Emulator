@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace RetroTool
@@ -29,6 +30,12 @@ namespace RetroTool
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerGetTouchpadFinger(IntPtr c, int touchpad, int finger,
             out byte state, out float x, out float y, out float pressure);
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerRumble(IntPtr c, ushort low, ushort high, uint ms);
+        [DllImport("user32.dll")] private static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+        [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+        private static uint UserObjects() { return GetGuiResources(GetCurrentProcess(), 1); }
+
+        /// <summary>当前进程的 USER 对象数（诊断句柄泄漏用；每个进程上限 10000）。</summary>
+        internal static uint UserObjectCount() { return UserObjects(); }
         [DllImport("SDL2.dll")] private static extern void SDL_GameControllerUpdate();
         [DllImport("SDL2.dll")] private static extern void SDL_Quit();
 

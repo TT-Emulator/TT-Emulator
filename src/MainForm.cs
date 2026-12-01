@@ -773,6 +773,26 @@ internal sealed class MainForm : Form
 			_timer.Interval = 15;
 			_timer.Tick += delegate
 			{
+				/* 手柄轮询放在 UI 线程（见 _pollOnEmuThread 的注释：渲染线程调 SDL 会漏 USER 句柄） */
+				if (!_pollOnEmuThread) PollGamepad();
+				/* USER 句柄接近每进程上限（10000）时留一条记录：真到 10000 之后
+				   任何窗口创建都会失败（历史上表现为"打开设置就崩"）。每 ~2 秒查一次。 */
+				if (++_userHandleCheckTick >= 120)
+				{
+					_userHandleCheckTick = 0;
+					uint userObjects = SdlInput.UserObjectCount();
+					if (!_userHandleWarned && userObjects > 8000)
+					{
+						_userHandleWarned = true;
+						try
+						{
+							File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "error.log"),
+								DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\nUSER 句柄接近上限：" + userObjects
+								+ "（上限 10000，继续增长会崩溃；检查是否又在非 UI 线程调 SDL 轮询）\r\n\r\n");
+						}
+						catch { }
+					}
+				}
 				MotionTick(0.015f);
 				if (_rewindHeld)
 				{
@@ -4089,7 +4109,10 @@ internal sealed class MainForm : Form
 			}
 			/* 手柄在渲染线程轮询：和 _core.Run() 同线程写入按钮，避免 UI 线程轮询
 			   与核心读按钮之间的时序/可见性问题（键盘事件仍走 UI 线程）。 */
-			PollGamepad();
+			if (_pollOnEmuThread)
+			{
+				PollGamepad();
+			}
 			if (_paused)
 			{
 				/* 暂停时也要执行 UI 线程投递的核心操作：倒带/逐帧回退要 unserialize + 重跑，
@@ -7862,6 +7885,14 @@ private void PressButton(int id, bool down)
 	private bool _psvPadContact;
 	private bool _psvRearMode;
 	private string _scaleModeEnvValue;
+	/* 手柄轮询默认在 UI 线程（与键盘同一线程）。2026-12-01 实测：从渲染线程每帧调
+	   SDL_GameControllerUpdate 会持续分配 USER 对象（约 250 个/秒），40~80 秒就把每进程
+	   1 万个 USER 句柄耗光，随后 "创建窗口句柄时出错"，打开设置/菜单时崩溃。
+	   放到 UI 线程后 60 秒稳定在 44 个。RETROTOOL_POLL_EMU=1 可退回渲染线程（复现用）。 */
+	private readonly bool _pollOnEmuThread = Environment.GetEnvironmentVariable("RETROTOOL_POLL_EMU") == "1";
+	/* USER 句柄接近上限时留一条记录（每进程上限 10000，出现过一次耗尽崩溃） */
+	private bool _userHandleWarned;
+	private int _userHandleCheckTick;
 
 	/// <summary>PSV 输入追踪（RETROTOOL_PSV_INPUT_LOG=1）：每 ~250ms 一行，证明手柄数据到了前端。</summary>
 	private void PsvInputLog(string kind, string text)
@@ -7890,6 +7921,7 @@ private void PressButton(int id, bool down)
 	private void FeedPsvMotion()
 	{
 		if (_platform != RetroPlatform.PSV || _core == null || !_core.HasGame) return;
+		if (Environment.GetEnvironmentVariable("RETROTOOL_NO_MOTION") == "1") return;
 		if (!_psvInputLog && Environment.GetEnvironmentVariable("RETROTOOL_PSV_INPUT_LOG") == "1") _psvInputLog = true;
 		float ax, ay, az, gx, gy, gz;
 		if (Gamepad.GetMotion(_pad1Index, out ax, out ay, out az, out gx, out gy, out gz))
@@ -7912,6 +7944,7 @@ private void PressButton(int id, bool down)
 	private void FeedPsvTouchpad(Gamepad.State st)
 	{
 		if (_platform != RetroPlatform.PSV || _core == null || !_core.HasGame) return;
+		if (Environment.GetEnvironmentVariable("RETROTOOL_NO_TOUCHPAD") == "1") { ClearPsvTouchState(); return; }
 		if (!_psvInputLog && Environment.GetEnvironmentVariable("RETROTOOL_PSV_INPUT_LOG") == "1") _psvInputLog = true;
 		float x, y;
 		bool finger;

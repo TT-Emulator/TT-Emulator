@@ -1822,3 +1822,20 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - **等用户回家实测**：①悬停圆环是否跟手 ②后触框位置/大小是否符合手感 ③六轴方向（反了就改 `FeedPsvMotion()` 一处乘 -1）。
 - 交接档 §0 就是给这次实测准备的逐项验收表（含"不对时改哪里"）。
 
+
+---
+
+## 2026-12-01（19:00）：崩溃定位并修复 —— USER 句柄泄漏（"打开设置就崩"）
+
+- **现象**：用户实测 1 分半后点菜单「设置」崩溃；`notes\error.log` 崩前连发
+  `Win32Exception: 创建窗口句柄时出错`（堆栈在 `ToolStripDropDown.Show` → `MouseHoverTimer.Start`）；
+  WER 记 `BEX64 / ucrtbase.dll / c0000409`；同时 6 条 `LiveKernelEvent 141`（伴生，不是起因）。
+- **根因**：进程 **USER 对象以 ~250 个/秒泄漏**，撞到每进程 10000 上限后任何 `CreateWindowEx` 都失败。
+  实测：不轮询手柄 +3/14s；轮询在**渲染线程** +3505/14s；同一轮询放 **UI 线程** 60 秒不涨。
+  泄漏点是"在渲染线程每帧调 SDL 手柄 API"（SDL 事件/手柄子系统不跨线程安全）。
+  **与 DualSense 触摸/六轴改动无关**：11-29、12-01 07:07 的 error.log 已有同样报错。
+- **修复**：`PollGamepad()` 默认回到 UI 线程（`_timer.Tick`，内部仍限 120Hz）；
+  `RETROTOOL_POLL_EMU=1` 保留渲染线程路径用于复现/回退；新增 USER>8000 时写 `notes\error.log` 告警。
+- **验证**：60 秒 USER 43→49→46（原 2441→7444→10000）；20 秒 soak `avg_fps=59.4`、`maxGap=17.2ms`、
+  `front=1` 触摸与六轴照常到达核心。
+- 详见 [handover/3.20-句柄泄漏崩溃修复.md](handover/3.20-句柄泄漏崩溃修复.md)。
