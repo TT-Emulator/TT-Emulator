@@ -1839,3 +1839,22 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
 - **验证**：60 秒 USER 43→49→46（原 2441→7444→10000）；20 秒 soak `avg_fps=59.4`、`maxGap=17.2ms`、
   `front=1` 触摸与六轴照常到达核心。
 - 详见 [handover/3.20-句柄泄漏崩溃修复.md](handover/3.20-句柄泄漏崩溃修复.md)。
+
+---
+
+## 2026-12-01（19:09）：第二次崩溃 —— 运行中点"专业核心选项"（已修）
+
+- **现象**：游戏运行中打开「系统设置」→ 点「专业核心选项…」→ 崩溃；
+  事件日志 19:04:52 `0xc0000409`、`ucrtbase.dll`（偏移与 18:31 那次相同）；
+  `notes\error.log` **没有**新记录（3.20 的 USER 句柄泄漏已止住，这是另一个问题）。
+- **根因**：`CoreOptionsForm` → `LibretroCore.ProbeCoreOptions()` 会 `LoadLibrary` **同一个核心 DLL**
+  并 `retro_init`/`retro_deinit`。该 DLL 正为运行中的游戏加载，Windows 返回同一模块实例，
+  于是初始化/销毁直接作用在正在跑的游戏上 → 原生崩溃。
+  （`MustProbeInHelperProcess` 早就把 vita3k 列进"必须独立进程探测"，但只有 `PeekSystemInfo` 用了。）
+- **复现**：新增钩子 `RETROTOOL_PROBE_AFTER=<秒>`：修复前 `probe start` 后进程退出码 **0xC0000005**；
+  修复后 `probe done options=39`（1ms）且存活。
+- **修复**：运行中不再加载同一核心——`ProbeCoreOptions` 对"同一个正在运行的核心"直接返回
+  运行实例的选项快照（新增 `ActiveInstance`，`Load` 登记 / `Dispose` 清空）；跨"框架型"核心直接返回空；
+  对话框读不到选项时给红字提示。验收钩子另加 `RETROTOOL_PROBE_FORM=1`（真的开那个对话框）。
+- **验证**：运行中开对话框 `form built` → `form shown` 存活；12 秒 soak `avg_fps=59.1` PASS。
+- 详见 [handover/3.21-核心选项崩溃修复.md](handover/3.21-核心选项崩溃修复.md)。

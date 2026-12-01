@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -87,6 +87,18 @@ namespace RetroTool
             _defs = LibretroCore.ProbeCoreOptions(_corePath);
             foreach (var kv in CoreOptionStore.Load(_tabId)) _values[kv.Key] = kv.Value;
             Rebuild();
+            if (_defs.Count == 0)
+            {
+                /* 游戏运行中不再同进程加载同一个核心（会把正在跑的游戏弄崩），
+                   所以这时可能读不到选项——给用户一个明确解释，而不是一片空白。 */
+                Label hint = new Label();
+                hint.SetBounds(S(12), S(88), S(1040), S(44));
+                hint.ForeColor = Color.FromArgb(150, 60, 60);
+                hint.Text = "没有读到这个核心的选项。游戏运行中不会再加载同一个核心（会破坏正在运行的游戏）；"
+                    + "需要读取真实选项请先退出游戏，再打开这个窗口。";
+                Controls.Add(hint);
+                hint.BringToFront();
+            }
         }
 
         private static string CategoryOf(CoreOptionDef d)

@@ -773,8 +773,46 @@ internal sealed class MainForm : Form
 			_timer.Interval = 15;
 			_timer.Tick += delegate
 			{
+				if (_probeTicks == 0) ProbeTrace("timer first tick probeAfter=" + _probeAfterSec);
 				/* 手柄轮询放在 UI 线程（见 _pollOnEmuThread 的注释：渲染线程调 SDL 会漏 USER 句柄） */
 				if (!_pollOnEmuThread) PollGamepad();
+				/* 验收钩子：运行中探测"专业核心选项"（RETROTOOL_PROBE_AFTER=秒），复现崩溃用 */
+				if (_probeAfterSec > 0 && !_probeDone)
+				{
+					_probeTicks++;
+					if (_probeTicks * 15 >= _probeAfterSec * 1000)
+					{
+						_probeDone = true;
+						string probeCore = ResolveCorePath(_platform);
+						ProbeTrace("probe start " + probeCore);
+						System.Threading.ThreadPool.QueueUserWorkItem(delegate
+						{
+							List<CoreOptionDef> defs = LibretroCore.ProbeCoreOptions(probeCore);
+							ProbeTrace("probe done options=" + (defs == null ? -1 : defs.Count));
+						});
+						if (Environment.GetEnvironmentVariable("RETROTOOL_PROBE_FORM") == "1")
+						{
+							/* 走真实路径：构造并显示"专业核心选项"对话框 4 秒（复现/验证用） */
+							BeginInvoke((MethodInvoker)delegate
+							{
+								try
+								{
+									CoreOptionsForm form = new CoreOptionsForm(PlatformRegistry.TabIdFor(_platform), probeCore, "验收");
+									ProbeTrace("form built");
+									System.Windows.Forms.Timer closer = new System.Windows.Forms.Timer { Interval = 4000 };
+									closer.Tick += delegate { closer.Stop(); closer.Dispose(); try { form.Close(); } catch { } };
+									closer.Start();
+									form.Show();
+									ProbeTrace("form shown");
+								}
+								catch (Exception ex)
+								{
+									ProbeTrace("form failed: " + ex.GetType().Name + " " + ex.Message);
+								}
+							});
+						}
+					}
+				}
 				/* USER 句柄接近每进程上限（10000）时留一条记录：真到 10000 之后
 				   任何窗口创建都会失败（历史上表现为"打开设置就崩"）。每 ~2 秒查一次。 */
 				if (++_userHandleCheckTick >= 120)
@@ -7893,6 +7931,28 @@ private void PressButton(int id, bool down)
 	/* USER 句柄接近上限时留一条记录（每进程上限 10000，出现过一次耗尽崩溃） */
 	private bool _userHandleWarned;
 	private int _userHandleCheckTick;
+	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
+	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
+	private bool _probeDone;
+	private int _probeTicks;
+
+	private static int ParseIntEnv(string name)
+	{
+		int value;
+		return int.TryParse(Environment.GetEnvironmentVariable(name), out value) ? value : 0;
+	}
+
+	private static void ProbeTrace(string text)
+	{
+		try
+		{
+			File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "probe-trace.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " " + text + "\r\n");
+		}
+		catch
+		{
+		}
+	}
 
 	/// <summary>PSV 输入追踪（RETROTOOL_PSV_INPUT_LOG=1）：每 ~250ms 一行，证明手柄数据到了前端。</summary>
 	private void PsvInputLog(string kind, string text)

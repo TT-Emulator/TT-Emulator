@@ -693,6 +693,9 @@ namespace RetroTool
         /// </summary>
         public static volatile bool ActiveCoreLoaded;
 
+        /// <summary>当前正在运行的核心实例（Load 时登记、Dispose 时清空），供"运行中读选项"用。</summary>
+        private static LibretroCore ActiveInstance;
+
         private static bool MustProbeInHelperProcess(string corePath)
         {
             string file = Path.GetFileName(corePath) ?? "";
@@ -790,6 +793,7 @@ namespace RetroTool
             {
                 throw new Exception("加载核心失败：" + _corePath + "\r\n错误码：" + Marshal.GetLastWin32Error());
             }
+            ActiveInstance = this;
 
             _setEnv = GetFn<SetEnvFn>("retro_set_environment");
             _setVideo = GetFn<SetVideoFn>("retro_set_video_refresh");
@@ -1901,12 +1905,34 @@ namespace RetroTool
         {
             var list = new List<CoreOptionDef>();
             if (string.IsNullOrEmpty(corePath) || !File.Exists(corePath)) return list;
+            string full;
+            try { full = Path.GetFullPath(corePath); } catch { full = corePath; }
+            /* 游戏运行中：同一个核心 DLL 再 LoadLibrary 拿到的是同一个模块实例，
+               retro_set_environment / retro_init / retro_deinit 会直接作用到正在运行的游戏上
+               （实测：PSV 跑着时点"专业核心选项"→ 0xC0000005 / 0xC0000409 崩溃）。
+               这种情况只返回运行实例已经解析好的选项，绝不再碰 DLL。 */
+            if (ActiveCoreLoaded)
+            {
+                LibretroCore live = ActiveInstance;
+                if (live != null && live._corePath != null
+                    && string.Equals(live._corePath, full, StringComparison.OrdinalIgnoreCase))
+                {
+                    IReadOnlyList<CoreOptionDef> defs = live.CoreOptions;
+                    if (defs != null)
+                    {
+                        for (int i = 0; i < defs.Count; i++) list.Add(defs[i]);
+                    }
+                    return list;
+                }
+                /* 换一个"框架型"核心也不在本进程加载（同 PeekSystemInfo 的规则） */
+                if (MustProbeInHelperProcess(full)) return list;
+            }
             try
             {
                 using (LibretroCore c = new LibretroCore())
                 {
                     c.UseAudio = false;
-                    c.Load(corePath);
+                    c.Load(full);
                     c.Init();
                     list.AddRange(c.CoreOptions);
                 }
@@ -3454,6 +3480,7 @@ namespace RetroTool
         public void Dispose()
         {
             _disposed = true;
+            if (object.ReferenceEquals(ActiveInstance, this)) ActiveInstance = null;
             if (_handle == IntPtr.Zero) return;
 
             try
