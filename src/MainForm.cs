@@ -7964,6 +7964,13 @@ private void PressButton(int id, bool down)
 		_psvPadHover = finger;
 		_psvPadX = x;
 		_psvPadY = y;
+		/* 兜底：万一某手柄/SDL 组合不上报触摸板 click（按钮 20），
+		   RETROTOOL_PSV_TOUCH_CONTACT=finger 把"手指放上去"也算接触（退回旧行为）。 */
+		if (string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_PSV_TOUCH_CONTACT"), "finger",
+			StringComparison.OrdinalIgnoreCase))
+		{
+			contact = finger;
+		}
 		_psvPadContact = contact;
 		_psvRearMode = rear;
 		int nx = (int)Math.Round(x * 65534.0 - 32767.0);
