@@ -787,6 +787,11 @@ internal sealed class MainForm : Form
 					{
 						_debugLogAt = Stopwatch.GetTimestamp();
 						WriteDebugState("画面=" + _debugFrameRect.X + "," + _debugFrameRect.Y + "," + _debugFrameRect.Width + "x" + _debugFrameRect.Height);
+					if (_debugMode && Stopwatch.GetTimestamp() - _selfShotAt > Stopwatch.Frequency * 10)
+					{
+						_selfShotAt = Stopwatch.GetTimestamp();
+						CaptureSelfShot();
+					}
 					}
 				}
 				/* 验收钩子：运行中探测"专业核心选项"（RETROTOOL_PROBE_AFTER=秒），复现崩溃用 */
@@ -1875,8 +1880,13 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>把内容区吸附到当前帧尺寸的整数倍（设备像素）。1× 即原生分辨率窗口。</summary>
+	private bool _snappingToInteger;
 	private void SnapWindowToInteger()
 	{
+		if (_snappingToInteger) return;
+		_snappingToInteger = true;
+		try
+		{
 		if (!HasGame || _core == null || !IsHandleCreated) return;
 		Size fs = _core.FrameSize;
 		if (fs.Width < 2 || fs.Height < 2) return;
@@ -1897,8 +1907,13 @@ internal sealed class MainForm : Form
 			WindowSizeLog("snap-integer skipped (frame " + fs + " > work " + maxContentW + "x" + maxContentH + ") -> Fit");
 			return;
 		}
-		SetClientContentDevice(fs.Width * n, fs.Height * n);
-		WindowSizeLog("snap-integer n=" + n + " frame=" + fs + " client=" + ClientSize);
+			SetClientContentDevice(fs.Width * n, fs.Height * n);
+			WindowSizeLog("snap-integer n=" + n + " frame=" + fs + " client=" + ClientSize);
+		}
+		finally
+		{
+			_snappingToInteger = false;
+		}
 	}
 
 	/// <summary>
@@ -4521,16 +4536,26 @@ internal sealed class MainForm : Form
 		t.Start();
 	}
 
+	private int _resizeCount;
 	protected override void OnResize(EventArgs e)
 	{
 		base.OnResize(e);
+		if (Environment.GetEnvironmentVariable("RETROTOOL_RESIZE_LOG") == "1" && _resizeCount < 400)
+		{
+			_resizeCount++;
+			try
+			{
+				File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "resize.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " #" + _resizeCount + " client=" + ClientSize + " state=" + WindowState + Environment.NewLine);
+			}
+			catch { }
+		}
 		Invalidate();
 		/* MenuStrip 是子窗口：父窗口 Invalidate 不会重画它，最大化/还原后右上角会缺一块，
 		   鼠标划过（触发它自己的重画）才恢复。这里显式让它立即重画。 */
 		if (_menu != null && !_menu.IsDisposed)
 		{
 			_menu.Invalidate();
-			_menu.Update();
 		}
 	}
 
@@ -5297,15 +5322,27 @@ internal sealed class MainForm : Form
 				_fpsLongWindow = 0;
 				_fpsWindowFrames = 0;
 				_fpsWindowAt = timestamp;
+				_frameMsMaxShown = _frameMsMax;
 				_frameMsMax = 0.0;
 				if (_paintMsCount > 0) { _paintMsShown = _paintMsSum / _paintMsCount; }
 				_paintMsSum = 0;
 				_paintMsCount = 0;
 			}
 		}
-		e.Graphics.Clear(Color.Black);
 		Rectangle contentArea = ContentArea;
 		int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		/* 只在需要的地方清屏：画面铺满内容区时整窗 Clear 是白费的一次全屏填充（最大化时约 1-2ms/帧） */
+		bool frameFillsArea = false;
+		if (_core != null && HasGame)
+		{
+			Size preSize = _core.FrameSize;
+			if (preSize.Width > 16 && preSize.Height > 16)
+			{
+				Rectangle pre = FrameDestRect(preSize.Width, preSize.Height, contentArea, num2);
+				frameFillsArea = pre.Width >= contentArea.Width - 2 && pre.Height >= (contentArea.Height - num2) - 2;
+			}
+		}
+		if (!frameFillsArea) FillRectGdi(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, Math.Max(0, contentArea.Height - num2)));
 		if (!HasGame) DrawBackdrop(e.Graphics);
 		Rectangle psvFrameRect = Rectangle.Empty;
 		if (_core != null)
@@ -5785,6 +5822,27 @@ internal sealed class MainForm : Form
 			}
 		}
 	}
+	/// <summary>
+	/// 用 GDI PatBlt 填一块纯黑（比 GDI+ 的 Graphics.Clear/FillRectangle 快得多：
+	/// 4K 最大化时整窗 830 万像素，GDI+ 填充要十几毫秒，GDI 只要 1-2ms）。
+	/// </summary>
+	private void FillRectGdi(Graphics g, Rectangle r)
+	{
+		if (r.Width <= 0 || r.Height <= 0) return;
+		IntPtr hdc = g.GetHdc();
+		try
+		{
+			IntPtr brush = Gdi32.CreateSolidBrush(0x00000000);
+			IntPtr old = Gdi32.SelectObject(hdc, brush);
+			Gdi32.PatBlt(hdc, r.X, r.Y, r.Width, r.Height, 0x00F00021 /* PATCOPY */);
+			Gdi32.SelectObject(hdc, old);
+			Gdi32.DeleteObject(brush);
+		}
+		finally
+		{
+			g.ReleaseHdc(hdc);
+		}
+	}
 	private void BlitFramePixels(Graphics g, byte[] pixels, int w, int h, Rectangle dest, bool smooth)
 	{
 		if (dest.Width <= 0 || dest.Height <= 0) return;
@@ -5823,6 +5881,18 @@ internal sealed class MainForm : Form
 	{
 		[DllImport("gdi32.dll")]
 		internal static extern int SetStretchBltMode(IntPtr hdc, int mode);
+
+		[DllImport("gdi32.dll")]
+		internal static extern IntPtr CreateSolidBrush(int color);
+
+		[DllImport("gdi32.dll")]
+		internal static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+		[DllImport("gdi32.dll")]
+		internal static extern bool DeleteObject(IntPtr obj);
+
+		[DllImport("gdi32.dll")]
+		internal static extern bool PatBlt(IntPtr hdc, int x, int y, int w, int h, int rop);
 
 		[DllImport("gdi32.dll")]
 		internal static extern int StretchDIBits(IntPtr hdc, int xDest, int yDest, int wDest, int hDest,
@@ -8080,6 +8150,7 @@ private void PressButton(int id, bool down)
 	private double _fpsShown;
 	private double _frameMsShown;
 	private double _frameMsMax;
+	private double _frameMsMaxShown;
 	private int _fpsLongWindow;
 	private int _fpsLongTotal;
 	private Font _fpsFont;
@@ -8106,6 +8177,8 @@ private void PressButton(int id, bool down)
 	private double _paintMsSum;
 	private int _paintMsCount;
 	private double _paintMsShown;
+	/* debug mode: self screenshot every 10s so an agent can read the HUD without asking the user */
+	private long _selfShotAt;
 	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
 	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
 	private bool _probeDone;
@@ -8341,6 +8414,35 @@ private void PressButton(int id, bool down)
 		Invalidate();
 	}
 
+	/// <summary>
+	/// 调试模式下每 10 秒把窗口内容自己存一张到 notes\shot-HHmmss.png。
+	/// 外部工具用 PrintWindow 抓不到 WinForms 自绘的客户区（实测全黑），
+	/// 但 DrawToBitmap 在进程内是可行的（soak 工具一直这么截图），所以让程序自己截。
+	/// </summary>
+	private void CaptureSelfShot()
+	{
+		try
+		{
+			Point clientOrigin = PointToScreen(Point.Empty);
+			int dx = Math.Max(0, clientOrigin.X - Left);
+			int dy = Math.Max(0, clientOrigin.Y - Top);
+			using (Bitmap full = new Bitmap(Width, Height))
+			{
+				DrawToBitmap(full, new Rectangle(0, 0, full.Width, full.Height));
+				int cw = Math.Max(1, Math.Min(ClientSize.Width, full.Width - dx));
+				int ch = Math.Max(1, Math.Min(ClientSize.Height, full.Height - dy));
+				using (Bitmap bmp = full.Clone(new Rectangle(dx, dy, cw, ch), full.PixelFormat))
+				{
+					string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+					Directory.CreateDirectory(dir);
+					bmp.Save(Path.Combine(dir, "shot-" + DateTime.Now.ToString("HHmmss") + ".png"), ImageFormat.Png);
+				}
+			}
+		}
+		catch
+		{
+		}
+	}
 	/// <summary>刷新"工具"菜单里两个开关的勾选状态。</summary>
 	private void UpdateDebugMenu()
 	{
@@ -8392,7 +8494,7 @@ private void PressButton(int id, bool down)
 		{
 			"DEBUG " + DateTime.Now.ToString("HH:mm:ss") + "  秒表 "
 				+ string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds),
-			string.Format("fps {0:0.0}   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}", _fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal),
+			string.Format("fps {0:0.0}   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}", _fpsShown, _frameMsShown, _frameMsMaxShown, _fpsLongTotal),
 			string.Format("窗口 {0}x{1}   画面 {2}x{3} @ ({4},{5})   缩放 {6}", ClientSize.Width, ClientSize.Height,
 				frame.Width, frame.Height, frame.X, frame.Y, _scaleMode),
 			"平台 " + Platforms.Name(_platform) + "   帧 " + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-"),
@@ -8408,7 +8510,7 @@ private void PressButton(int id, bool down)
 		TimeSpan elapsed = _gameClock != null ? _gameClock.Elapsed : TimeSpan.Zero;
 		string line = DateTime.Now.ToString("HH:mm:ss.fff") + " | " + DateTime.Now.ToString("HH:mm:ss")
 			+ " 秒表=" + string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds)
-			+ " | fps=" + _fpsShown.ToString("0.0") + " frame=" + _frameMsShown.ToString("0.0") + "ms max=" + _frameMsMax.ToString("0.0")
+			+ " | fps=" + _fpsShown.ToString("0.0") + " frame=" + _frameMsShown.ToString("0.0") + "ms max=" + _frameMsMaxShown.ToString("0.0")
 			+ "ms jank=" + _fpsLongTotal + " | " + frameText + " | " + AudioDebugLine()
 			+ " | core=" + _coreMs.ToString("0.0") + "ms copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms paint=" + _paintMsShown.ToString("0.0") + "ms"
 			+ (BlitSmooth ? "smooth" : "nearest")
@@ -8434,7 +8536,7 @@ private void PressButton(int id, bool down)
 	{
 		if (_fpsFont == null) _fpsFont = new Font("Consolas", 10.5f, FontStyle.Bold);
 		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}   核心 {4:0.0}  拷贝 {5:0.0}  位块 {6:0.0}  绘制 {8:0.0}{7}",
-			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal, _coreMs, _copyMs, _blitMs,
+			_fpsShown, _frameMsShown, _frameMsMaxShown, _fpsLongTotal, _coreMs, _copyMs, _blitMs,
 			BlitSmooth ? "（平滑）" : "", _paintMsShown);
 		Size size = TextRenderer.MeasureText(text, _fpsFont);
 		Rectangle box = new Rectangle(area.X + 10, area.Y + top + 10, size.Width + 14, size.Height + 8);
