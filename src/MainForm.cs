@@ -776,6 +776,16 @@ internal sealed class MainForm : Form
 				if (_probeTicks == 0) ProbeTrace("timer first tick probeAfter=" + _probeAfterSec);
 				/* 手柄轮询放在 UI 线程（见 _pollOnEmuThread 的注释：渲染线程调 SDL 会漏 USER 句柄） */
 				if (!_pollOnEmuThread) PollGamepad();
+				/* 调试模式：音频示波器取样 + 每 2 秒把状态写一行日志（不截图也能读数据） */
+				if (_debugMode)
+				{
+					if (_audioScope != null) _audioScope.Pump();
+					if (Stopwatch.GetTimestamp() - _debugLogAt > Stopwatch.Frequency * 2)
+					{
+						_debugLogAt = Stopwatch.GetTimestamp();
+						WriteDebugState("画面=" + _debugFrameRect.X + "," + _debugFrameRect.Y + "," + _debugFrameRect.Width + "x" + _debugFrameRect.Height);
+					}
+				}
 				/* 验收钩子：运行中探测"专业核心选项"（RETROTOOL_PROBE_AFTER=秒），复现崩溃用 */
 				if (_probeAfterSec > 0 && !_probeDone)
 				{
@@ -4375,6 +4385,8 @@ internal sealed class MainForm : Form
 	protected override void OnShown(EventArgs e)
 	{
 		base.OnShown(e);
+		/* 调试模式：RETROTOOL_DEBUG=1 启动即开（音频示波器也一起起来），F4 可随时切 */
+		if (_debugMode) SetDebugMode(true);
 		if (_contentSizeOverride.HasValue)
 		{
 			/* 句柄已创建，按设备像素落一次（300% DPI 下也能拿到真正的 1280×720 内容区）。 */
@@ -5242,7 +5254,7 @@ internal sealed class MainForm : Form
 		_lastPaintAt = timestamp;
 		PaintCount++;
 		/* 帧率 OSD：按 1 秒窗口统计平均 fps、当前帧耗时、窗口内最长帧、>20ms 的"卡一下"次数 */
-		if (_showFps)
+		if (_showFps || _debugMode)
 		{
 			if (_fpsWindowAt == 0)
 			{
@@ -5334,6 +5346,10 @@ internal sealed class MainForm : Form
 				}
 				catch { }
 			}
+		}
+		if (_debugMode && HasGame)
+		{
+			DrawDebugHud(e.Graphics, contentArea, num2, psvFrameRect);
 		}		if (_waitingForLink)
 		{
 			if (_noRomFont == null)
@@ -6562,6 +6578,13 @@ internal sealed class MainForm : Form
 		{
 			_showFps = !_showFps;
 			Invalidate();
+			e.Handled = true;
+			return;
+		}
+		/* F4：调试模式（绿框 + 秒表 + 帧率 + 色卡 + 音频示波器） */
+		if (e.KeyCode == Keys.F4 && e.Modifiers == Keys.None)
+		{
+			SetDebugMode(!_debugMode);
 			e.Handled = true;
 			return;
 		}
@@ -8023,6 +8046,14 @@ private void PressButton(int id, bool down)
 	/* 手柄状态快照（每 5 秒写 notes\pad-trace.log，用于"手柄突然失灵"这类问题取证） */
 	private long _padTraceAt;
 	private bool _padTraceLastConnected;
+	/* 调试模式（F4 或 RETROTOOL_DEBUG=1）：真实画面绿框 + 秒表/帧率 HUD + 右侧色卡 + 音频示波器。
+	   目的是"没人看着时，AI 只靠截图和日志就能判断运行状态是否正常"。 */
+	private bool _debugMode = Environment.GetEnvironmentVariable("RETROTOOL_DEBUG") == "1";
+	private Stopwatch _gameClock;
+	private AudioScope _audioScope;
+	private Font _debugFont;
+	private long _debugLogAt;
+	private Rectangle _debugFrameRect;
 	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
 	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
 	private bool _probeDone;
@@ -8232,6 +8263,106 @@ private void PressButton(int id, bool down)
 		if (_platform != RetroPlatform.PSV || _psvLedSet || _core == null || !_core.HasGame) return;
 		_psvLedSet = true;
 		try { Gamepad.SetLed(_pad1Index, 0, 90, 255); } catch { }
+	}
+
+	/// <summary>
+	/// 调试模式开关：绿框（真实画面范围）+ 左上角 HUD（真实秒表/帧率/窗口与画面矩形/平台）
+	/// + 右侧色卡 + 音频示波器。开一次就把音频 loopback 也带上。
+	/// </summary>
+	private void SetDebugMode(bool on)
+	{
+		_debugMode = on;
+		if (_gameClock == null) _gameClock = new Stopwatch();
+		if (on)
+		{
+			if (!_gameClock.IsRunning) _gameClock.Start();
+			if (_audioScope == null) _audioScope = new AudioScope();
+			_audioScope.Start();
+			DebugTrace("ON   audio=" + _audioScope.Status);
+		}
+		else
+		{
+			if (_audioScope != null) _audioScope.Stop();
+			_gameClock.Stop();
+			DebugTrace("OFF");
+		}
+		Invalidate();
+	}
+
+	private void DebugTrace(string text)
+	{
+		try
+		{
+			File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "debug-mode.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " debug " + text + Environment.NewLine);
+		}
+		catch
+		{
+		}
+	}
+
+	private string AudioDebugLine()
+	{
+		if (_audioScope == null) return "音频 未启用";
+		return string.Format("音频 {0}  peak {1:0.0} RMS {2:0.0} 削波 {3} {4}",
+			_audioScope.HeardSound ? "有声" : "无声", _audioScope.PeakDb, _audioScope.RmsDb,
+			_audioScope.ClipCount, _audioScope.Status);
+	}
+
+	/// <summary>调试模式叠加：绿框 + 左上角 HUD + 右侧色卡。</summary>
+	private void DrawDebugHud(Graphics g, Rectangle area, int top, Rectangle frameRect)
+	{
+		if (_debugFont == null) _debugFont = new Font("Consolas", 10f, FontStyle.Bold);
+		if (_gameClock == null) _gameClock = Stopwatch.StartNew();
+		if (!_gameClock.IsRunning) _gameClock.Start();
+		Rectangle frame = frameRect;
+		if (frame.Width <= 4 && _core != null)
+		{
+			Size fs = _core.FrameSize;
+			frame = FrameDestRect(fs.Width, fs.Height, area, top);
+		}
+		if (frame.Width <= 4)
+		{
+			frame = new Rectangle(area.X, area.Y + top, Math.Max(1, area.Width), Math.Max(1, area.Height - top));
+		}
+		DebugOverlay.DrawFrameBox(g, frame);
+		DebugOverlay.DrawColorBars(g, frame);
+		_debugFrameRect = frame;
+
+		TimeSpan elapsed = _gameClock.Elapsed;
+		string[] lines =
+		{
+			"DEBUG " + DateTime.Now.ToString("HH:mm:ss") + "  秒表 "
+				+ string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds),
+			string.Format("fps {0:0.0}   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}", _fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal),
+			string.Format("窗口 {0}x{1}   画面 {2}x{3} @ ({4},{5})   缩放 {6}", ClientSize.Width, ClientSize.Height,
+				frame.Width, frame.Height, frame.X, frame.Y, _scaleMode),
+			"平台 " + Platforms.Name(_platform) + "   帧 " + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-"),
+			AudioDebugLine(),
+		};
+		DebugOverlay.DrawHud(g, frame, lines, _debugFont);
+	}
+
+	/// <summary>把同一批数据写成一行到 notes\debug-state.log，给"不截图也能读数据"用。</summary>
+	private void WriteDebugState(string frameText)
+	{
+		TimeSpan elapsed = _gameClock != null ? _gameClock.Elapsed : TimeSpan.Zero;
+		string line = DateTime.Now.ToString("HH:mm:ss.fff") + " | " + DateTime.Now.ToString("HH:mm:ss")
+			+ " 秒表=" + string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds)
+			+ " | fps=" + _fpsShown.ToString("0.0") + " frame=" + _frameMsShown.ToString("0.0") + "ms max=" + _frameMsMax.ToString("0.0")
+			+ "ms jank=" + _fpsLongTotal + " | " + frameText + " | " + AudioDebugLine()
+			+ " | 平台=" + Platforms.Name(_platform) + " 核心=" + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-")
+			+ " 缩放=" + _scaleMode + " 窗口=" + ClientSize.Width + "x" + ClientSize.Height;
+		try
+		{
+			string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "debug-state.log");
+			File.AppendAllText(file, line + Environment.NewLine);
+			FileInfo info = new FileInfo(file);
+			if (info.Exists && info.Length > 512 * 1024) File.Delete(file);
+		}
+		catch
+		{
+		}
 	}
 
 	/// <summary>

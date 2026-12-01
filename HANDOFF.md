@@ -1858,3 +1858,18 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   对话框读不到选项时给红字提示。验收钩子另加 `RETROTOOL_PROBE_FORM=1`（真的开那个对话框）。
 - **验证**：运行中开对话框 `form built` → `form shown` 存活；12 秒 soak `avg_fps=59.1` PASS。
 - 详见 [handover/3.21-核心选项崩溃修复.md](handover/3.21-核心选项崩溃修复.md)。
+
+---
+
+## 2026-12-01（19:41）：调试模式（给 AI 截图取证用）
+
+- **开关**：`F4` 随时切；`RETROTOOL_DEBUG=1` 启动即开；`F3` 只开帧率 OSD。
+- **画面元素**：①**绿框**=真实游戏画面范围（不在窗口边缘/过小/没有 → 画面异常）；
+  ②左上 HUD：**真实秒表**（墙钟，不跟帧率绑定）+ fps + 当前帧 ms + 上一秒最长帧 + 卡顿(>20ms) 计数
+  + 窗口/画面矩形/缩放模式 + 平台/核心帧 + 音频状态；③右侧**色卡**（8 彩条 + 8 级灰阶）。
+- **落盘**：`notes\debug-state.log`（每 2 秒一行机器可读状态）、`notes\audio-scope.log`（peak/rms/削波）、
+  `notes\audio-scope.png`（最近 2 秒波形，dB 刻度；线性刻度下 -35dB 音乐只有 1 像素高）、`notes\debug-mode.log`。
+- **音频**：WASAPI loopback 录 Windows 默认输出混音 → 判断"游戏有没有出声"。实测警告页 `-120dBFS heard=False`，
+  标题音乐 `peak=-35.9 rms=-47.5 dBFS heard=True` 且波形有内容。
+- 证据图：`screenshots\psv-dualsense\debug-hud.png`、`audio-scope.png`。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md)。
