@@ -1789,3 +1789,20 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   子进程会卡在 `remove_all: 文件正被另一个进程使用`；改 `UseShellExecute=true` + 3s 启动延迟后正常，
   子进程 `Backend: OpenGL` 且出画面（`screenshots\psv-vulkan-color\recover-b.png`）。
 - 验证开关：`VITA3K_FORCE_SHUTDOWN_AFTER=<秒>`（模拟丢设备）、`RETROTOOL_START_DELAY_MS`（重开延迟）。
+
+---
+
+## 2026-12-01（15:55）：PSV × DualSense（PS5 手柄）全功能接入
+
+- **之前已有**：按键按 DualShock 4 布局；`DualSenseHid` 把音频切到手柄内置扬声器（模拟 Vita 喇叭）；
+  SDL 触摸板/六轴读取函数都在，但**只喂给 WiiU/GC**——PSV 上触摸只能用鼠标、六轴一帧没喂（Vita 呈失重）。
+- **本轮补上**：触摸板 → Vita 前触；按住 L2 → 后触（核心的 rear_modifier）；六轴 → SceMotion（SDL 的 m/s²、rad/s 正好是
+  libretro 传感器约定）；手柄没有六轴时给"平放"重力；灯条蓝色（装饰）。
+- **顺带修 bug**：前端 `input_state_cb` 对 POINTER 的 index 0..N 全回"按下"，核心据此把同一个指针当成 **8 个手指**
+  （鼠标触屏一直如此）。现在 `index > 0` 回未按下，`front=1`。
+- **证据**（真 DualSense，USB）：六轴 前端 `-0.34,9.73,1.63` m/s² → 核心 `accel=(0.03,-0.99,-0.17)` g（静止 -1g）；
+  前触 `front=1 f0` 横扫 373→611→850→1090；后触 `back=1 b0` 600→838→1077、`buttons=0x100`(L2)；58.5fps 不掉帧。
+- **待用户反馈**：六轴轴向未翻转，若某游戏倾斜/陀螺方向反了，改 `FeedPsvMotion()` 一处乘 -1。
+- 新诊断：`VITA3K_INPUT_TRACE=1`（核心打 `input:` 行）、`RETROTOOL_PSV_INPUT_LOG=1`（前端 `notes\psv-input.log`）、
+  `RETROTOOL_TOUCH_SIM=1/2`（合成触摸，验收用）。
+- 详见 [handover/3.19-PSV-DualSense全功能.md](handover/3.19-PSV-DualSense全功能.md)。

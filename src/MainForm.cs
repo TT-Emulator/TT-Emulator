@@ -5970,6 +5970,8 @@ internal sealed class MainForm : Form
 		/* PSV 是单屏触摸：鼠标落在画面内就换算成 0..65534 的绝对指针坐标。 */
 		if (_platform == RetroPlatform.PSV && _core != null && _core.HasGame)
 		{
+			/* 手指在 PS5 手柄触摸板上时，指针归触摸板（见 FeedPsvTouchpad），鼠标不抢。 */
+			if (_psvTouchpadHeld) return;
 			Rectangle psvRect;
 			lock (_core.FrameLock)
 			{
@@ -7827,6 +7829,120 @@ private void PressButton(int id, bool down)
 		_core.SetMotion(ax, ay, az, gx, gy, gz);
 	}
 
+	/* ---------------- PSV：DualSense 全功能接入 ---------------- */
+
+	private bool _psvTouchpadHeld;
+	private bool _psvTouchpadSeen;
+	private bool _psvLedSet;
+	private bool _psvInputLog;
+	private long _psvInputLogAt;
+
+	/// <summary>PSV 输入追踪（RETROTOOL_PSV_INPUT_LOG=1）：每 ~250ms 一行，证明手柄数据到了前端。</summary>
+	private void PsvInputLog(string kind, string text)
+	{
+		if (!_psvInputLog) return;
+		long now = Stopwatch.GetTimestamp();
+		if (now - _psvInputLogAt < Stopwatch.Frequency / 4) return;
+		_psvInputLogAt = now;
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "psv-input.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " " + kind + " " + text + "\r\n");
+		}
+		catch
+		{
+		}
+	}
+
+	/// <summary>
+	/// PS5 手柄六轴 → Vita SceMotion。核心按 libretro 传感器约定（m/s²、rad/s）换算，
+	/// SDL 给的正是这两个单位，所以原样喂。手柄没有六轴时给“平放”的重力，
+	/// 否则 Vita 会处在失重状态（改之前 PSV 上根本不喂，核心读到的就是 0,0,0）。
+	/// </summary>
+	private void FeedPsvMotion()
+	{
+		if (_platform != RetroPlatform.PSV || _core == null || !_core.HasGame) return;
+		if (!_psvInputLog && Environment.GetEnvironmentVariable("RETROTOOL_PSV_INPUT_LOG") == "1") _psvInputLog = true;
+		float ax, ay, az, gx, gy, gz;
+		if (Gamepad.GetMotion(_pad1Index, out ax, out ay, out az, out gx, out gy, out gz))
+		{
+			_core.SetMotion(ax, ay, az, gx, gy, gz);
+			PsvInputLog("motion", "accel=" + ax.ToString("0.00") + "," + ay.ToString("0.00") + "," + az.ToString("0.00")
+				+ " gyro=" + gx.ToString("0.00") + "," + gy.ToString("0.00") + "," + gz.ToString("0.00"));
+		}
+		else
+		{
+			_core.SetMotion(0f, 9.80665f, 0f, 0f, 0f, 0f);
+		}
+	}
+
+	/// <summary>
+	/// PS5 手柄触摸板 → Vita 触摸屏（libretro POINTER）。核心把 L2 当作“后触修饰键”：
+	/// 按住 L2 时同一块触摸板映射到 Vita 的背面触摸区（libretro_input.cpp 的 rear_modifier）。
+	/// 只在按住/抬起那一帧写指针，不和鼠标抢。
+	/// </summary>
+	private void FeedPsvTouchpad()
+	{
+		if (_platform != RetroPlatform.PSV || _core == null || !_core.HasGame) return;
+		if (!_psvInputLog && Environment.GetEnvironmentVariable("RETROTOOL_PSV_INPUT_LOG") == "1") _psvInputLog = true;
+		float x, y;
+		bool down;
+		bool hasTouchpad = Gamepad.GetTouchpad(_pad1Index, out x, out y, out down);
+		if (!_psvTouchpadSeen)
+		{
+			_psvTouchpadSeen = true;
+			/* 一次性直写（不走 250ms 节流）：先弄清 SDL 到底有没有把这块触摸板报出来 */
+			try
+			{
+				string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+				Directory.CreateDirectory(dir);
+				File.AppendAllText(Path.Combine(dir, "psv-input.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " touchpad " + (hasTouchpad ? "present" : "NOT present") + "\r\n");
+			}
+			catch
+			{
+			}
+		}
+		if (!hasTouchpad)
+		{
+			_psvTouchpadHeld = false;
+			return;
+		}
+		/* 手指没法在无人的时候按触摸板：用一条横扫的合成触摸走同一条
+		   SetPointer → 核心 → Vita 前触 的路径，作为端到端证据。 */
+		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "1"
+			|| Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "2")
+		{
+			long ms = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000);
+			double t = (ms % 4000) / 4000.0;
+			x = (float)t;
+			y = 0.5f;
+			down = true;
+			/* sim=2：同时按住 L2（libretro L2 = 12），核心据此把触摸写到 Vita 后端触摸区 */
+			if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_SIM") == "2")
+				PressButton(0, 12, true);
+		}
+		_psvTouchpadHeld = down;
+		if (!down && !_touchPadWasDown) return;
+		int nx = (int)Math.Round(x * 65534.0 - 32767.0);
+		int ny = (int)Math.Round(y * 65534.0 - 32767.0);
+		nx = Math.Max(-32767, Math.Min(32767, nx));
+		ny = Math.Max(-32767, Math.Min(32767, ny));
+		_core.SetPointer(nx, ny, down);
+		_touchPadWasDown = down;
+		PsvInputLog("touchpad", "ptr=" + nx + "," + ny + " down=" + down);
+	}
+
+	/// <summary>灯条 = 玩家 1 的蓝色（纯装饰，Vita 侧没有对应概念）。</summary>
+	private void ApplyPsvLed()
+	{
+		if (_platform != RetroPlatform.PSV || _psvLedSet || _core == null || !_core.HasGame) return;
+		_psvLedSet = true;
+		try { Gamepad.SetLed(_pad1Index, 0, 90, 255); } catch { }
+	}
+
 	/// <summary>PS5/DS4 触摸板 → WiiU GamePad 触摸（libretro POINTER）。</summary>
 	private void FeedTouchpad()
 	{
@@ -7860,6 +7976,9 @@ private void PressButton(int id, bool down)
 		Gamepad.State st = Gamepad.Poll(_pad1Index);
 		FeedMotion();
 		FeedTouchpad();
+		FeedPsvMotion();
+		FeedPsvTouchpad();
+		ApplyPsvLed();
 		PollGamepad2();
 		if (!st.Connected)
 		{

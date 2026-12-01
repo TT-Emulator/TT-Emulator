@@ -24,6 +24,7 @@ namespace RetroTool
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerHasSensor(IntPtr c, int type);
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerSetSensorEnabled(IntPtr c, int type, int enabled);
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerGetSensorData(IntPtr c, int type, float[] data, int count);
+        [DllImport("SDL2.dll")] private static extern int SDL_GameControllerSetLED(IntPtr c, byte r, byte g, byte b);
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerGetNumTouchpads(IntPtr c);
         [DllImport("SDL2.dll")] private static extern int SDL_GameControllerGetTouchpadFinger(IntPtr c, int touchpad, int finger,
             out byte state, out float x, out float y, out float pressure);
@@ -121,6 +122,21 @@ namespace RetroTool
             try
             {
                 return SDL_GameControllerRumble(h, left, right, 100) == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>灯条（DualSense/DS4）：玩家配色，纯装饰，SDLError 时静默返回 false。</summary>
+        internal static bool SetLed(int index, byte r, byte g, byte b)
+        {
+            IntPtr h = Handle(index);
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                return SDL_GameControllerSetLED(h, r, g, b) == 0;
             }
             catch
             {

@@ -2973,13 +2973,16 @@ namespace RetroTool
                     }
                     catch { }
                 }
+                /* 只支持单指：index 0 之外一律“没有按下”。核心按 libretro 约定从
+                   index 0 递增读到第一个未按下的触点为止，如果每个 index 都回按下，
+                   它会把同一个指针当成 8 个手指（Vita 前触会收到 8 点同位置的多点触摸）。 */
+                if (index > 0) return 0;
                 if (id == 0) return _pointerX;
                 if (id == 1) return _pointerY;
                 if (id == 2) return _pointerDown ? (short)1 : (short)0;
             }
             return 0;
         }
-
         private int _inputLogCount;
         private short _pointerX;
         private short _pointerY;

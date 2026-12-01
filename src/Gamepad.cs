@@ -170,6 +170,12 @@ namespace RetroTool
             return SdlInput.GetTouchpad(index, out x, out y, out down);
         }
 
+        /// <summary>灯条颜色（DualSense/DS4）；不支持的手柄静默失败。</summary>
+        public static bool SetLed(int index, byte r, byte g, byte b)
+        {
+            return SdlInput.SetLed(index, r, g, b);
+        }
+
         public static bool HasNativeAnalog(RetroPlatform platform)
         {
             return platform == RetroPlatform.ThreeDS || platform == RetroPlatform.PSP ||
