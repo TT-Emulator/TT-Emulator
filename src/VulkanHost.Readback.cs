@@ -20,6 +20,8 @@ namespace RetroTool
 
         private readonly RbSlot[] _rb = { new RbSlot(), new RbSlot() };
         private int _rbNext;
+        /// <summary>回读是否当场完成（见 Capture 里的说明）。</summary>
+        private static readonly bool _syncRead = Environment.GetEnvironmentVariable("RETROTOOL_VK_SYNCREAD") == "1";
         private static void LogRb(string s) { try { System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "vulkan.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + s + "\\r\\n"); } catch { } }
         private long _capCount, _capReadTicks, _capRecTicks;
 
@@ -250,7 +252,20 @@ namespace RetroTool
             }
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!EnsureRbBuffer(s, width, height, fmt)) { LogRb("EnsureRbBuffer failed " + width + "x" + height + " fmt=" + fmt); return result; }
+            if (Environment.GetEnvironmentVariable("RETROTOOL_VK_QUEUEWAIT") == "1") WaitIdle();
             RecordRb(s, image, layout, width, height);
+            /* RETROTOOL_VK_SYNCREAD=1：当场等回读栅栏，而不是隔一帧异步取。
+               异步版会让"核心已经开始复用/重建这张呈现图"与"前端的拷贝还排着队"
+               重叠——实测 Vulkan 下会丢设备（日志 `vk::Queue::submit: ErrorDeviceLost`，
+               进程 0xC0000409）。同步只多花一次 fence 等待（1440×816 约 2ms）。 */
+            bool syncRead = _syncRead;
+            if (syncRead)
+            {
+                Bitmap now = ReadRb(s);
+                s.Pending = false;
+                if (now != null) result = now;
+                else LogRb("sync ReadRb null " + s.W + "x" + s.H);
+            }
             long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             _capReadTicks += t1 - t0; _capRecTicks += t2 - t1;
             if (_capCount % 60 == 0)

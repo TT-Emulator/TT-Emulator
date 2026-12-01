@@ -1745,3 +1745,15 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   改动前就有，不截图 4/4 通过）；② 原版核心 `.orig` + 新前端组合回读失败，发布仍用自编译 DLL；
   ③ Cemu/RPCS3 等其它 Vulkan 核心未回归。
 - 详见 [handover/3.18-PSV-Vulkan颜色修复.md](handover/3.18-PSV-Vulkan颜色修复.md)。
+
+### 同轮追加（13:00）：默认仍留 OpenGL，Vulkan 丢设备待修
+
+- 用户要求把 PSV 默认切 Vulkan、保留更接近真机的颜色。颜色这半已达成，**默认没切**：
+  Vulkan 实测约 **1/10 运行丢设备**（`nvlddmkm` id 153 TDR，核心日志
+  `vk::Queue::submit: ErrorDeviceLost`，画面冻结）；同批 OpenGL 4/4 通过、0 次 TDR。
+- 已排除：前端回读（`RETROTOOL_VULKAN_NOCAPTURE=1` 仍丢）、同步回读（更差，已回退）、
+  surface sync 关、内存映射三种模式（external-host 最稳，保留）、单个可选扩展（样本内无显著差异）。
+- 核心侧已加兜底：渲染线程主循环 + `libretro_copy_frame_for_presentation` 都 try/catch，
+  未捕获异常不再 `0xC0000409`，改为日志 `render thread: frame failed: <what>` 后继续（10/10 不再崩）。
+- 下一步：装 Vulkan SDK 开 validation layer / RenderDoc，抓第一条 invalid usage；
+  修掉 TDR 再切默认。新增诊断开关：`VITA3K_VK_DISABLE=<扩展名>`、`RETROTOOL_VK_SYNCREAD=1`。

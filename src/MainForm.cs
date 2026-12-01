@@ -2285,6 +2285,9 @@ internal sealed class MainForm : Form
 			if (!string.IsNullOrEmpty(vitaRenderer)) _core.SetCoreOption("vita3k_backend_renderer", vitaRenderer);
 			else if (!CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform)).ContainsKey("vita3k_backend_renderer"))
 			{
+				/* 默认仍 OpenGL。Vulkan 的颜色问题已修好、2×/4× 都能 ~59fps，但实测约
+				   1/10 运行会丢设备（TDR，画面冻结），所以先不做默认；
+				   RETROTOOL_VULKAN=1 走 Vulkan。 */
 				_core.SetCoreOption("vita3k_backend_renderer",
 					Environment.GetEnvironmentVariable("RETROTOOL_VULKAN") == "1" ? "Vulkan" : "OpenGL");
 			}

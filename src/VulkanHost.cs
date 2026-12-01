@@ -13,6 +13,10 @@ namespace RetroTool
     /// </summary>
     internal sealed partial class VulkanHost
     {
+        /* PSV 默认仍是 OpenGL。Vulkan 的颜色问题已修好（设备改由核心按协商接口创建），
+           但 12s×20 次实测里仍有 1 次丢设备（驱动 TDR，日志 `vk::Queue::submit:
+           ErrorDeviceLost`，画面冻结）和 1 次进程级异常，大约 1/10 的运行会坏，
+           所以先不做默认。RETROTOOL_VULKAN=1 启用，=0 显式关闭。 */
         internal static readonly bool Enabled = Environment.GetEnvironmentVariable("RETROTOOL_VULKAN") == "1";
 
         private const int VK_STRUCTURE_TYPE_APPLICATION_INFO = 0;
