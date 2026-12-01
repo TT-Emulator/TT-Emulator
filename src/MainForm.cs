@@ -8194,6 +8194,7 @@ private void PressButton(int id, bool down)
 	private readonly bool _d3dPresentEnabled = string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_PRESENT"), "d3d9", StringComparison.OrdinalIgnoreCase);
 	private D3dPresent _d3dPresent;
 	private bool _d3dPresenting;
+	private bool _d3dPresentErrorLogged;
 	/* per-paint cost in ms (Clear + overlays + frame), to see where a maximized window loses time */
 	private double _paintMsSum;
 	private int _paintMsCount;
@@ -8536,7 +8537,8 @@ private void PressButton(int id, bool down)
 			+ " | core=" + _coreMs.ToString("0.0") + "ms copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms paint=" + _paintMsShown.ToString("0.0") + "ms"
 			+ (BlitSmooth ? "smooth" : "nearest")
 			+ " | 平台=" + Platforms.Name(_platform) + " 核心=" + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-")
-			+ " 缩放=" + _scaleMode + " 窗口=" + ClientSize.Width + "x" + ClientSize.Height;
+			+ " 缩放=" + _scaleMode + " 窗口=" + ClientSize.Width + "x" + ClientSize.Height
+			+ " 呈现=" + (_d3dPresenting ? "d3d9" : "gdi");
 		try
 		{
 			string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "debug-state.log");

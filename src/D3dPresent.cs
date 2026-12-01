@@ -117,6 +117,16 @@ namespace RetroTool
             return (T)(object)Marshal.GetDelegateForFunctionPointer(Vtbl(obj, slot), typeof(T));
         }
 
+        private static void Log(string text)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "present.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " " + text + Environment.NewLine);
+            }
+            catch { }
+        }
+
         private static string Hr(int hr)
         {
             return "0x" + hr.ToString("X8");
@@ -153,7 +163,7 @@ namespace RetroTool
                 int hr0 = Direct3DCreate9Ex(32, out _d3d9);
                 if (hr0 != 0 || _d3d9 == IntPtr.Zero)
                 {
-                    Error = "Direct3DCreate9Ex 失败 " + Hr(hr0);
+                    Error = "Direct3DCreate9Ex 失败 " + Hr(hr0); Log(Error);
                     return;
                 }
             }
@@ -181,7 +191,7 @@ namespace RetroTool
             }
             if (hr != 0 || device == IntPtr.Zero)
             {
-                Error = "CreateDevice 失败 " + Hr(hr);
+                Error = "CreateDevice 失败 " + Hr(hr); Log(Error + " hwnd=" + hwnd + " client=" + clientW + "x" + clientH);
                 return;
             }
             _device = device;
@@ -217,13 +227,13 @@ namespace RetroTool
             _texSurface = IntPtr.Zero;
             _texture = IntPtr.Zero;
             int hr = _getBackBuffer(_device, 0, 0, 0, out _backBuffer);
-            if (hr != 0) { Error = "GetBackBuffer 失败 " + Hr(hr); return false; }
+            if (hr != 0) { Error = "GetBackBuffer 失败 " + Hr(hr); Log(Error); return false; }
             hr = _createTexture(_device, (uint)srcW, (uint)srcH, 1, D3DUSAGE_DYNAMIC, D3DFMT_X8R8G8B8,
                 D3DPOOL_DEFAULT, out _texture, IntPtr.Zero);
-            if (hr != 0 || _texture == IntPtr.Zero) { Error = "CreateTexture 失败 " + Hr(hr); return false; }
+            if (hr != 0 || _texture == IntPtr.Zero) { Error = "CreateTexture 失败 " + Hr(hr); Log(Error + " " + srcW + "x" + srcH); return false; }
             _getSurfaceLevel = Fn<GetSurfaceLevelFn>(_texture, 3 + 15);
             hr = _getSurfaceLevel(_texture, 0, out _texSurface);
-            if (hr != 0 || _texSurface == IntPtr.Zero) { Error = "GetSurfaceLevel 失败 " + Hr(hr); return false; }
+            if (hr != 0 || _texSurface == IntPtr.Zero) { Error = "GetSurfaceLevel 失败 " + Hr(hr); Log(Error); return false; }
             _lockRect = Fn<LockRectFn>(_texSurface, 3 + 6);
             _unlockRect = Fn<UnlockRectFn>(_texSurface, 3 + 7);
             _srcW = srcW; _srcH = srcH;
