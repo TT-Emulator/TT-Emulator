@@ -1767,8 +1767,10 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   （`UNASSIGNED-Threading-MultipleThreads-Write`），驱动报 `nvlddmkm` 153 / `ErrorDeviceLost`。
 - 同轮另修两条规范违规：`VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO` 43→42（前端常量写错）；
   无 surface 时不再要求 `VK_KHR_swapchain`（核心）。
-- 验证：校验层 0 违规；**15×12s + 2×30s 零崩溃零丢帧**（修前约 1/3 失败）；
-  默认 Vulkan 1×/2× **59.6fps**、4× **59.9fps**，OpenGL 回退 56.1fps；
+- 验证：校验层 0 违规（含 GPU-AV）；**15×12s + 2×30s + 3×60s + 6×12s（带间隔）全部 0 崩溃 0 丢帧**
+  （修前约 1/3 失败）；残余：背靠背连续拉起短局时约 3/33 次在启动 ~1s 丢一次设备（加间隔 0/6、单会话 60s 0/3），
+  丢后画面冻结可重开，不再崩进程。
+- 默认 Vulkan 1×/2× **59.6–59.8fps**、4× **59.9fps**，OpenGL 回退 56.1fps；
   真实主程序 28s 存活、画面在动、颜色正常。
 - **PSV 默认渲染器已改为 Vulkan**；`RETROTOOL_VULKAN=0` 强制 OpenGL。
 - 另：`robustBufferAccess` 默认开启（`VITA3K_NO_ROBUST=1` 关），越界访问不再直接丢上下文。
