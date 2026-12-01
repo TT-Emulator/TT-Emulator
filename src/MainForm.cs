@@ -8094,6 +8094,8 @@ private void PressButton(int id, bool down)
 	/* 前端每帧开销拆解：核心帧拷贝 vs 画面位块缩放（判断"卡在前端还是核心"用） */
 	private double _copyMs;
 	private double _blitMs;
+	/* 核心 retro_run 每帧耗时（判断瓶颈在核心还是前端） */
+	private double _coreMs;
 	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
 	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
 	private bool _probeDone;
@@ -8384,7 +8386,7 @@ private void PressButton(int id, bool down)
 			string.Format("窗口 {0}x{1}   画面 {2}x{3} @ ({4},{5})   缩放 {6}", ClientSize.Width, ClientSize.Height,
 				frame.Width, frame.Height, frame.X, frame.Y, _scaleMode),
 			"平台 " + Platforms.Name(_platform) + "   帧 " + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-"),
-			string.Format("拷贝 {0:0.0} ms   位块 {1:0.0} ms{2}", _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "（最近邻）"),
+			string.Format("核心 {0:0.0} ms   拷贝 {1:0.0} ms   位块 {2:0.0} ms{3}", _coreMs, _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "（最近邻）"),
 			AudioDebugLine(),
 		};
 		DebugOverlay.DrawHud(g, frame, lines, _debugFont);
@@ -8398,7 +8400,7 @@ private void PressButton(int id, bool down)
 			+ " 秒表=" + string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds)
 			+ " | fps=" + _fpsShown.ToString("0.0") + " frame=" + _frameMsShown.ToString("0.0") + "ms max=" + _frameMsMax.ToString("0.0")
 			+ "ms jank=" + _fpsLongTotal + " | " + frameText + " | " + AudioDebugLine()
-			+ " | copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms"
+			+ " | core=" + _coreMs.ToString("0.0") + "ms copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms"
 			+ (BlitSmooth ? "smooth" : "nearest")
 			+ " | 平台=" + Platforms.Name(_platform) + " 核心=" + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-")
 			+ " 缩放=" + _scaleMode + " 窗口=" + ClientSize.Width + "x" + ClientSize.Height;
@@ -8421,8 +8423,8 @@ private void PressButton(int id, bool down)
 	private void DrawFpsOsd(Graphics g, Rectangle area, int top)
 	{
 		if (_fpsFont == null) _fpsFont = new Font("Consolas", 10.5f, FontStyle.Bold);
-		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}   拷贝 {4:0.0}  位块 {5:0.0} ms{6}",
-			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal, _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "");
+		string text = string.Format("{0:0.0} fps   {1:0.0} ms   max {2:0.0} ms   卡顿(>20ms) {3}   核心 {4:0.0}  拷贝 {5:0.0}  位块 {6:0.0} ms{7}",
+			_fpsShown, _frameMsShown, _frameMsMax, _fpsLongTotal, _coreMs, _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "");
 		Size size = TextRenderer.MeasureText(text, _fpsFont);
 		Rectangle box = new Rectangle(area.X + 10, area.Y + top + 10, size.Width + 14, size.Height + 8);
 		using (SolidBrush back = new SolidBrush(Color.FromArgb(150, 0, 0, 0)))
@@ -8877,7 +8879,9 @@ private void PressButton(int id, bool down)
 		{
 			ApplyMask(num);
 		}
+		long coreStart = Stopwatch.GetTimestamp();
 		_core.Run();
+		_coreMs = (Stopwatch.GetTimestamp() - coreStart) * 1000.0 / Stopwatch.Frequency;
 		_frameIndex++;
 		// melonDS DS 把电池存档交给前端（retro_get_memory），这里每 5 秒落一次盘；
 		// 关窗时 SaveSram 也会再写一次。
