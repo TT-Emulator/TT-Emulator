@@ -15,26 +15,32 @@ namespace RetroTool
     {
         public static readonly Color Green = Color.FromArgb(0, 255, 0);
 
-        /// <summary>真实画面范围的绿框（2px）+ 四角加粗标记。</summary>
+        /// <summary>真实画面范围的绿框：四条 2px 实心条（四边等宽、不会被窗口边缘裁掉一条）。</summary>
         public static void DrawFrameBox(Graphics g, Rectangle frame)
         {
-            if (frame.Width < 4 || frame.Height < 4) return;
-            Rectangle r = new Rectangle(frame.X, frame.Y, frame.Width - 1, frame.Height - 1);
-            using (Pen pen = new Pen(Green, 2f))
+            if (frame.Width < 8 || frame.Height < 8) return;
+            const int t = 2;
+            int x0 = frame.X, y0 = frame.Y, x1 = frame.Right - t, y1 = frame.Bottom - t;
+            using (SolidBrush brush = new SolidBrush(Green))
             {
-                g.DrawRectangle(pen, r);
+                g.FillRectangle(brush, x0, y0, frame.Width, t);            // 上
+                g.FillRectangle(brush, x0, y1, frame.Width, t);            // 下
+                g.FillRectangle(brush, x0, y0, t, frame.Height);           // 左
+                g.FillRectangle(brush, x1, y0, t, frame.Height);           // 右
             }
-            int len = Math.Max(12, Math.Min(40, Math.Min(r.Width, r.Height) / 6));
-            using (Pen thick = new Pen(Green, 4f))
+            /* 四角加粗（同样用实心块，保证四边对称） */
+            int len = Math.Max(12, Math.Min(40, Math.Min(frame.Width, frame.Height) / 6));
+            int thick = 5;
+            using (SolidBrush brush = new SolidBrush(Green))
             {
-                g.DrawLine(thick, r.Left, r.Top, r.Left + len, r.Top);
-                g.DrawLine(thick, r.Left, r.Top, r.Left, r.Top + len);
-                g.DrawLine(thick, r.Right, r.Top, r.Right - len, r.Top);
-                g.DrawLine(thick, r.Right, r.Top, r.Right, r.Top + len);
-                g.DrawLine(thick, r.Left, r.Bottom, r.Left + len, r.Bottom);
-                g.DrawLine(thick, r.Left, r.Bottom, r.Left, r.Bottom - len);
-                g.DrawLine(thick, r.Right, r.Bottom, r.Right - len, r.Bottom);
-                g.DrawLine(thick, r.Right, r.Bottom, r.Right, r.Bottom - len);
+                g.FillRectangle(brush, x0, y0, len, thick);
+                g.FillRectangle(brush, x0, y0, thick, len);
+                g.FillRectangle(brush, frame.Right - len, y0, len, thick);
+                g.FillRectangle(brush, frame.Right - thick, y0, thick, len);
+                g.FillRectangle(brush, x0, frame.Bottom - thick, len, thick);
+                g.FillRectangle(brush, x0, frame.Bottom - len, thick, len);
+                g.FillRectangle(brush, frame.Right - len, frame.Bottom - thick, len, thick);
+                g.FillRectangle(brush, frame.Right - thick, frame.Bottom - len, thick, len);
             }
         }
 

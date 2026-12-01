@@ -1877,6 +1877,15 @@ internal sealed class MainForm : Form
 		int maxContentW = Math.Max(1, wa.Width - 2 * border);
 		int maxContentH = Math.Max(1, wa.Height - menuH - border);
 		int n = Math.Max(1, Math.Min(maxContentW / fs.Width, maxContentH / fs.Height));
+		if (fs.Width > maxContentW || fs.Height > maxContentH)
+		{
+			/* 整数倍但一帧比桌面还大（例如 PSV 4× = 2880×1632 在 1284 宽的桌面上）：
+			   以前会照样把窗口撑到 3026×1769（比屏幕大，画面只能看到一角，而且整帧位块
+			   缩放极慢）。这种情况不吸附，直接退回等比缩放。 */
+			_scaleMode = ScaleMode.Fit;
+			WindowSizeLog("snap-integer skipped (frame " + fs + " > work " + maxContentW + "x" + maxContentH + ") -> Fit");
+			return;
+		}
 		SetClientContentDevice(fs.Width * n, fs.Height * n);
 		WindowSizeLog("snap-integer n=" + n + " frame=" + fs + " client=" + ClientSize);
 	}
@@ -5288,7 +5297,9 @@ internal sealed class MainForm : Form
 		if (_core != null)
 		{
 			int fw, fh, fstride;
+			long copyStart = Stopwatch.GetTimestamp();
 			byte[] pixels = _core.CopyFramePixels(ref _framePixels, out fw, out fh, out fstride);
+			_copyMs = (Stopwatch.GetTimestamp() - copyStart) * 1000.0 / Stopwatch.Frequency;
 			if (pixels != null && fw > 0 && fh > 0)
 			{
 				/* 缩放模式决定滤镜：整数倍用最近邻（像素锐利），等比/拉伸用平滑（避免点阵化）。 */
@@ -5760,9 +5771,13 @@ internal sealed class MainForm : Form
 	private void BlitFramePixels(Graphics g, byte[] pixels, int w, int h, Rectangle dest, bool smooth)
 	{
 		if (dest.Width <= 0 || dest.Height <= 0) return;
-		/* HALFTONE（双线性）在 4K 窗口约 20-30ms/帧，会压到 60fps 以下；
-		   但等比/拉伸模式要平滑，所以上限放到 400 万像素，超过才退回最近邻。 */
-		bool fast = !smooth || (long)dest.Width * dest.Height > 4000000L;
+		/* HALFTONE（双线性）很贵：实测 PSV 4×（源 2880×1632）缩放一次 blit=9.4ms/帧，
+		   加核心渲染就掉到 53fps。判据改成"目标面积 > 1.2Mpx 或 源像素 > 2Mpx 就用最近邻"——
+		   目标大说明窗口大，源大说明内部分辨率开得高，这两种都不值得为了平滑丢掉 60fps。 */
+		long destPixels = (long)dest.Width * dest.Height;
+		long sourcePixels = (long)w * h;
+		bool fast = !smooth || destPixels > 600000L || sourcePixels > 2000000L;
+		long blitStart = Stopwatch.GetTimestamp();
 		IntPtr hdc = g.GetHdc();
 		try
 		{
@@ -5779,8 +5794,13 @@ internal sealed class MainForm : Form
 		finally
 		{
 			g.ReleaseHdc(hdc);
+			_blitMs = (Stopwatch.GetTimestamp() - blitStart) * 1000.0 / Stopwatch.Frequency;
+			BlitSmooth = !fast;
 		}
 	}
+
+	/// <summary>上一帧位块是否走了平滑（HALFTONE）路径，调试 HUD 用。</summary>
+	internal bool BlitSmooth { get; private set; }
 
 	private static class Gdi32
 	{
@@ -8057,6 +8077,9 @@ private void PressButton(int id, bool down)
 	private Font _debugFont;
 	private long _debugLogAt;
 	private Rectangle _debugFrameRect;
+	/* 前端每帧开销拆解：核心帧拷贝 vs 画面位块缩放（判断"卡在前端还是核心"用） */
+	private double _copyMs;
+	private double _blitMs;
 	/* RETROTOOL_PROBE_AFTER=<秒>：游戏运行若干秒后探测一次核心选项（复现"专业核心选项"崩溃） */
 	private readonly int _probeAfterSec = ParseIntEnv("RETROTOOL_PROBE_AFTER");
 	private bool _probeDone;
@@ -8341,6 +8364,7 @@ private void PressButton(int id, bool down)
 			string.Format("窗口 {0}x{1}   画面 {2}x{3} @ ({4},{5})   缩放 {6}", ClientSize.Width, ClientSize.Height,
 				frame.Width, frame.Height, frame.X, frame.Y, _scaleMode),
 			"平台 " + Platforms.Name(_platform) + "   帧 " + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-"),
+			string.Format("拷贝 {0:0.0} ms   位块 {1:0.0} ms{2}", _copyMs, _blitMs, BlitSmooth ? "（平滑）" : "（最近邻）"),
 			AudioDebugLine(),
 		};
 		DebugOverlay.DrawHud(g, frame, lines, _debugFont);
@@ -8354,6 +8378,8 @@ private void PressButton(int id, bool down)
 			+ " 秒表=" + string.Format("{0:00}:{1:00}:{2:00}.{3:000}", (int)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds, elapsed.Milliseconds)
 			+ " | fps=" + _fpsShown.ToString("0.0") + " frame=" + _frameMsShown.ToString("0.0") + "ms max=" + _frameMsMax.ToString("0.0")
 			+ "ms jank=" + _fpsLongTotal + " | " + frameText + " | " + AudioDebugLine()
+			+ " | copy=" + _copyMs.ToString("0.0") + "ms blit=" + _blitMs.ToString("0.0") + "ms"
+			+ (BlitSmooth ? "smooth" : "nearest")
 			+ " | 平台=" + Platforms.Name(_platform) + " 核心=" + (_core != null ? _core.FrameSize.Width + "x" + _core.FrameSize.Height : "-")
 			+ " 缩放=" + _scaleMode + " 窗口=" + ClientSize.Width + "x" + ClientSize.Height;
 		try

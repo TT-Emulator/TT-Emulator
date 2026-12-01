@@ -76,10 +76,24 @@ namespace RetroTool
             try
             {
                 Directory.CreateDirectory(_shotDir);
-                using (Bitmap bmp = new Bitmap(_form.ClientSize.Width, _form.ClientSize.Height))
+                /* DrawToBitmap 会把非客户区（边框+标题栏）也画进来，实测偏移 (8,31)：
+                   用客户区大小的位图去接整窗，会右下裁掉一条、左上多出边框，截图里绿框看着不对称。
+                   改成先画整窗，再按客户区原点裁剪。 */
+                Point clientOrigin = _form.PointToScreen(Point.Empty);
+                int dx = Math.Max(0, clientOrigin.X - _form.Left);
+                int dy = Math.Max(0, clientOrigin.Y - _form.Top);
+                using (Bitmap full = new Bitmap(_form.Width, _form.Height))
                 {
-                    _form.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
-                    bmp.Save(Path.Combine(_shotDir, "t" + second.ToString("000") + ".png"), ImageFormat.Png);
+                    _form.DrawToBitmap(full, new Rectangle(0, 0, full.Width, full.Height));
+                    int cw = Math.Max(1, Math.Min(_form.ClientSize.Width, full.Width - dx));
+                    int ch = Math.Max(1, Math.Min(_form.ClientSize.Height, full.Height - dy));
+                    Rectangle crop = (dx > 0 || dy > 0)
+                        ? new Rectangle(dx, dy, cw, ch)
+                        : new Rectangle(0, 0, cw, ch);
+                    using (Bitmap bmp = full.Clone(crop, full.PixelFormat))
+                    {
+                        bmp.Save(Path.Combine(_shotDir, "t" + second.ToString("000") + ".png"), ImageFormat.Png);
+                    }
                 }
             }
             catch (Exception ex)
