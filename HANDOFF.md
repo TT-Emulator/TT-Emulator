@@ -1804,11 +1804,21 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   前触 `front=1 f0` 横扫 373→611→850→1090；后触 `back=1 b0` 600→838→1077、`buttons=0x100`(L2)；58.5fps 不掉帧。
 - **待用户反馈**：六轴轴向未翻转，若某游戏倾斜/陀螺方向反了，改 `FeedPsvMotion()` 一处乘 -1。
 - 新诊断：`VITA3K_INPUT_TRACE=1`（核心打 `input:` 行）、`RETROTOOL_PSV_INPUT_LOG=1`（前端 `notes\psv-input.log`）、
-  `RETROTOOL_TOUCH_SIM=1/2`（合成触摸，验收用）。
+  `RETROTOOL_TOUCH_SIM=1/2/3`（合成触摸，验收用）。
 - 详见 [handover/3.19-PSV-DualSense全功能.md](handover/3.19-PSV-DualSense全功能.md)。
-- **2026-12-01（16:5x）补：触摸板交互改成"悬停/按下/后触框"**（用户定的方案）——
-  手指放上去只在画面上画圆形虚影、不发送触摸；**按下触摸板才算接触屏幕**，按住划动=拖动；
-  按住后触修饰键（默认 L2，`RETROTOOL_PSV_REAR_MOD=L2/R2/L1/R1/L3/R3` 可改）时，
-  画面显示后触面板半透明框（Vita 触摸坐标 y∈[108,889]，即画面高度 9.9%–81.7%），手指按比例落在框里。
-  三种状态实测（`RETROTOOL_TOUCH_SIM=1/2/3`）：接触 `front=1` 横扫、只悬停 `front=0 back=0`、
-  后触 `back=1 buttons=0x100`；截图 `screenshots\_scratch\psv-touch-1/2/3\t009.png`。
+
+### 同日（16:5x）：触摸板交互定案 —— 悬停虚影 / 按下接触 / 后触框
+
+用户定的方案，已实现并实测：
+
+- **只悬停不按下** → 画面画圆形虚影（中空圆环 + 中心点），**不向 Vita 发触摸**；
+- **按下触摸板** → 才算手指接触屏幕（圆环变实心），按住划动 = 拖动；
+- **按住后触修饰键**（默认 L2，`RETROTOOL_PSV_REAR_MOD=L2/R2/L1/R1/L3/R3` 可改）→ 触摸板改映射到
+  Vita 背面触摸板，画面显示**半透明框**（Vita 触摸坐标 y∈[108,889]，即画面高度 9.9%–81.7%），
+  手指按比例落在框里；非 L2 修饰键时前端替它按 L2（核心只认 L2）。
+- 实测（`RETROTOOL_TOUCH_SIM=1/2/3`）：接触 `front=1` 横扫、只悬停 `front=0 back=0`、后触 `back=1 buttons=0x100`；
+  证据图 `screenshots\psv-dualsense\touch-hover|contact|rear.png`。
+- 兜底：`RETROTOOL_PSV_TOUCH_CONTACT=finger`（手柄不上报触摸板 click 时，用"手指存在"当接触）。
+- **等用户回家实测**：①悬停圆环是否跟手 ②后触框位置/大小是否符合手感 ③六轴方向（反了就改 `FeedPsvMotion()` 一处乘 -1）。
+- 交接档 §0 就是给这次实测准备的逐项验收表（含"不对时改哪里"）。
+
