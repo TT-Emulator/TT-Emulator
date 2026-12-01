@@ -101,6 +101,7 @@ namespace RetroTool
         private int _clientW, _clientH, _srcW, _srcH;
         private IntPtr _hwnd;
         private double _lastPresentMs;
+        private bool _presentErrLogged;
 
         public bool Ready { get { return _device != IntPtr.Zero && _texSurface != IntPtr.Zero && _backBuffer != IntPtr.Zero; } }
         public string Error { get; private set; }
@@ -246,7 +247,7 @@ namespace RetroTool
         /// <summary>上传一帧并呈现。返回 false 表示这一帧没呈现（设备丢失等）。</summary>
         public bool Present(byte[] pixels, int srcW, int srcH, int stride)
         {
-            if (!Ready || pixels == null) return false;
+            if (!Ready || pixels == null) { Log("Present: not ready ready=" + Ready + " pixels=" + (pixels != null)); return false; }
             if (srcW != _srcW || srcH != _srcH)
             {
                 if (!Ensure(_hwnd, _clientW, _clientH, srcW, srcH)) return false;
@@ -254,7 +255,7 @@ namespace RetroTool
             if (_testCooperativeLevel != null)
             {
                 int state = _testCooperativeLevel(_device);
-                if (state == D3DERR_DEVICELOST) return false;
+                if (state == D3DERR_DEVICELOST) { Log("Present: device lost"); return false; }
                 if (state == D3DERR_DEVICENOTRESET)
                 {
                     CreateOrReset(_hwnd, _clientW, _clientH, srcW, srcH);
@@ -289,6 +290,7 @@ namespace RetroTool
                 return false;
             }
             hr = _present(_device, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hr != 0 && !_presentErrLogged) { _presentErrLogged = true; Log("Present 返回 " + Hr(hr)); }
             _lastPresentMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
             if (hr == D3DERR_DEVICELOST) { Error = "Present: 设备丢失"; return false; }
             return true;

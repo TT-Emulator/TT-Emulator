@@ -5385,14 +5385,37 @@ internal sealed class MainForm : Form
 				{
 					Rectangle rect = FrameDestRect(fw, fh, contentArea, num2);
 					_d3dPresenting = false;
+					if (!_presentFlagLogged)
+					{
+						_presentFlagLogged = true;
+						try
+						{
+							File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "present.log"),
+								DateTime.Now.ToString("HH:mm:ss.fff") + " flag enabled=" + _d3dPresentEnabled
+								+ " env=" + (Environment.GetEnvironmentVariable("RETROTOOL_PRESENT") ?? "(null)") + Environment.NewLine);
+						}
+						catch { }
+					}
 					if (_d3dPresentEnabled)
 					{
 						if (_d3dPresent == null) _d3dPresent = new D3dPresent();
-						if (_d3dPresent.Ensure(Handle, ClientSize.Width, ClientSize.Height, fw, fh)
-							&& _d3dPresent.Present(pixels, fw, fh, fstride))
+						bool ensured = _d3dPresent.Ensure(Handle, ClientSize.Width, ClientSize.Height, fw, fh);
+						bool presented = ensured && _d3dPresent.Present(pixels, fw, fh, fstride);
+						if (presented)
 						{
 							_blitMs = _d3dPresent.LastPresentMs;
 							_d3dPresenting = true;
+						}
+						else if (!_presentFlagLogged)
+						{
+							_presentFlagLogged = true;
+							try
+							{
+								File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "present.log"),
+									DateTime.Now.ToString("HH:mm:ss.fff") + " d3d9 not used: ensured=" + ensured
+									+ " error=" + (_d3dPresent.Error ?? "(null)") + Environment.NewLine);
+							}
+							catch { }
 						}
 					}
 					if (!_d3dPresenting)
@@ -8193,7 +8216,8 @@ private void PressButton(int id, bool down)
 	/* GPU present (plan A): RETROTOOL_PRESENT=d3d9. GDI path stays as fallback. */
 	private readonly bool _d3dPresentEnabled = string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_PRESENT"), "d3d9", StringComparison.OrdinalIgnoreCase);
 	private D3dPresent _d3dPresent;
-	private bool _d3dPresenting;
+	private volatile bool _d3dPresenting;
+	private bool _presentFlagLogged;
 	private bool _d3dPresentErrorLogged;
 	/* per-paint cost in ms (Clear + overlays + frame), to see where a maximized window loses time */
 	private double _paintMsSum;
@@ -9026,7 +9050,7 @@ private void PressButton(int id, bool down)
 				{
 					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rate.log"),
 						DateTime.Now.ToString("HH:mm:ss.fff") + " emu=" + _emuFrames + "/s paints_delta=" + (PaintCount - _ratePaints)
-						+ " window=" + ClientSize + " state=" + WindowState + Environment.NewLine);
+						+ " window=" + ClientSize + " state=" + WindowState + " present=" + (_d3dPresenting ? "d3d9" : "gdi") + Environment.NewLine);
 				}
 				catch { }
 				_rateAt = rateNow; _emuFrames = 0; _ratePaints = (int)PaintCount;
