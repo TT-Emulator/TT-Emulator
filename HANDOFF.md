@@ -1,8 +1,78 @@
 # RetroTool 交接文档（索引）
 
+> **⚠️ PSV 即时存档：2026-12-04 起暂停开发，入口已关闭。** 用户决定停止继续投入；
+> 工具菜单里的「PSV 即时存档（实验）」与「PSV 倒带可行性标定」已删除，
+> 旧 `settings.txt` 的 `psvstateexperiment=On` / `rewindcalib=On` 被忽略并写回 Off，
+> `SaveState` / `LoadState` 对 PSV 直接拒绝；核心 Release 的 `PAGE_NAME_TRACKING` 已回退 false。
+> 暂停前的计划、代码位置与全部证据仍在 `handover\3.27-PSV即时存档-宿主状态重构计划.md`
+> 与 `handover\3.26-PSV即时存档可行性.md`（恢复时按原顺序继续）。
+> **同轮（2026-12-04）**：**Xbox 360 商业游戏首次跑通**——《忍者龙剑传 II》日版 ISO
+> （7,835,492,352 B，XGD2）在 Xenia Edge + 前端 Vulkan 下出标题/菜单/第 1 章过场，
+> **60.0–61.2fps / 0 长帧**（`screenshots\x360-ninja{,2,3}\`）；此前 `.iso` 会落到 PSP，
+> 本轮新增 `Platform.LooksLikeXbox360Iso()`（`XGDnDVD` + XGD2/3 固定大小）。
+> 未到第一场战斗（开场过场 >2 分钟）、音频未单独验收。详见 3.12 §3.3。
+>
+> **同轮（2026-12-04）**：修《重力眩晕》运行时"部分墙面贴图黑一瞬间"——移除暂停前遗留的
+> 两个常驻实验扰动（倒带标定每 ~4 s 扫 518 MB guest 页 + 页名跟踪），新增
+> `TextureFlickerProbe` 与核心 `RETROTOOL_TEX_TRACE`；2× 城内行走 65 s 探针 0 次局部黑闪
+> （对照轮只报真实黑鸟/镜头转场）。证据与命令见
+> `handover\3.28-PSV即时存档暂停与贴图闪烁排查.md`。
+> 入口回归 `tools\bin\PsvPauseTest.exe`：`menu entries state=False calib=False`、两个字段 false、`RESULT: PASS`。
+> 边界如实记在 3.28 §4：65 s 目标场景本机没复现，旧版也没留下闪烁瞬间证据，**根因未精确到单行**；
+> 本轮按"移除常驻扰动 + 重编核心"收口，没有改 Vita3K 深度/阴影算法、没有降 1×。
+> 当前构建（2026-12-04 08:07）：`RetroTool.exe` **976,384 B**，SHA-256
+> `3CBB627BA9C022C15B0FDA2B26253A5244E55D799C7E07F823BBB9C37CCD8758`；
+> PSV 核心 **33,425,408 B @ 07:29:18**，SHA-256
+> `88E9EA009C7CBFBB800D685EC8B6A458A60924D26EBE3908555F778350BD6E7F`。
+
+> **2026-12-06 本轮（交接档 + 三件事）** ——
+> ① **根目录按总则整理**：隐藏 GUID `*_RetroTool.exe` 2 个、`RetroTool.exe.bak-*` 3 个归档到
+> `历史版本\v0.8-<时间>-<标签>\`（每个有 `版本信息.txt`）；根目录日志/报告 → `notes\reports\`、
+> 根截图 → `screenshots\legacy\`、raw 帧转储 → `notes\reports\raw-20261206\`；清单
+> `notes\organize-root-20261206.tsv`（28 项）。根目录现在只剩 1 个 `RetroTool.exe`、构建/文档/运行时 DLL/资产目录。
+> ② **真机手柄布局逐机种核对并改键位**：见 [3.29](handover/3.29-手柄布局与键位真机对照.md)。
+> 修掉 **PSV 多 L2/R2/L3/R3 且 L/R=None、NGP 多 Select、SMS/GG 多 Select、Saturn 多 Select/Mode、
+> MSX/X68000 多 Start/Select、NES A/B 错位、NeoGeo C/D 写反、N64 主摇杆缺失、X360 标签 White/Black、
+> WiiU 多 Select** 等；`ControllerLayoutTest` **105/105 PASS**，`KeySettingsTest` 30/30，
+> 设置页回归 `SettingsTabsTest` 150/150。旧配置迁移备份 `notes\backups\keys-before-20261206\`（93 文件），
+> 差异 `notes\reports\key-layout-migrate-report*.txt`。`TwoPlayerTest` FC/SMS 实测 PASS
+> （FC 2P 确认无 Start/Select；SMS 2P 1/2+PAUSE 到 port1）。
+> ③ **光盘镜像统一识别**：新增 `src\DiscImage.cs` / `src\DiscReaders.cs` / `src\DiscIdentifier.cs`，
+> 按容器 magic + 扇区几何 + PVD sysid/volid + SYSTEM.CNF + 根目录判断；`DiscIdentifyTest`
+> 用 TestRoms 真实样盘 **23/23 PASS**（PS/PS2/PS3/PSP/SS/DC/PCE-CD/GC/Xbox/X360/X68K/WiiU/GDI/m3u/CUE）；
+> PS1/PCE-CD 还用真实核心载入复核（59.9 / 59.7fps、0 长帧），CSO（未压缩+deflate）也实测能读到 PVD。
+> 删除 `.iso/.chd/.cso → PSP` 兜底；认不出时弹窗列出证据并返回 `None`。
+> 文档 [3.30-光盘镜像识别.md](handover/3.30-光盘镜像识别.md)；CHD（LZMA/CD 专用压缩）、CDI、
+> NeoGeo CD 的真实样盘回归仍缺，边界已写清。
+> 当前构建（2026-12-06 11:55）：`RetroTool.exe` **1,009,152 B**，SHA-256
+> `C2EF1E9C29D2987D5F4B45EFEEBB04D7D16FA4F0CB5531DEA837329F490BC584`。
+
+> **2026-12-06 第二轮（界面 / 按键设置 / 多语言）** ——
+> ① **界面简化**：系统设置各机种页的 `PlatformDef.Note`、GC 安装 Sys、WiiU/PS3/X360/PSV 固件指南
+> 全部收进右上角 **`?`** 按钮；页头只留“【机种】+ 核心：xxx”；总设置保留选项 + 原有 `?`。
+> ② **按键设置重做**：见 [3.31-界面与语言.md](handover/3.31-界面与语言.md)。每机种一页，页内 1P/2P
+> （NGC 额外 3P/4P），中间是程序绘制的手柄线稿，动作按钮用引线指向手柄按键；点按钮后按键盘/手柄
+> 分别写键盘键/手柄映射，两套共存；下方左右摇杆框含方向键、交换左右摇杆、L3/R3。
+> 旧版两个大 ListBox 和长提示已删除；隐藏 `keyList/padList` 仅用于旧探针兼容。
+> ③ **多语言**：`系统设置 → 总设置 → 语言`（简体中文 / 繁体中文 / English），保存
+> `language=zh-CN|zh-TW|en`，重启生效；`src\Localization.cs` 统一 `T()`/`Apply()`，繁中字符+词组转换，
+> 英文精确词条，未命中回退简中；`RETROTOOL_LANG` 可强制语言（截图/测试用）。
+> 回归：`ControllerLayoutTest 105/105`、`KeySettingsTest 30/30`、`LanguageTest 17/17`、
+> `SettingsTabsTest 150/150`；截图 `screenshots\key-settings\keys-*.png`、`screenshots\settings-dpi\{general,ps}.png`。
+> 当前构建（2026-12-06 13:36）：`RetroTool.exe` **1,074,176 B**，SHA-256
+> `A7D2F5217E3783B58B8D8AF49122998FC1A6D3F53E660B79888EE8BAE3F5A7CB`。
+
+> **2026-12-06 第三轮（README / GitHub 同步约定）** ——
+> 公共仓库 `C:\Users\wxj85\Desktop\TT-Emulator-Repo`（GitHub `TT-Emulator`）的 **`README.md` 是英文版，
+> 只存在于 Git**；本地 `RetroTool\README.md` 保持原来的中文手册，**同步源码时不要用本地 README
+> 覆盖仓库 README**。中文概览 `README.zh-CN.md`、详细手册 `MANUAL.zh-CN.md` 与 `docs\images\` 也只在仓库维护。
+> 本轮把 `src\`、`tools\`（.cs/.ps1）、`handover\`、`build.ps1`、`HANDOFF.md` 和 10 个缺失的机种图标同步到仓库；
+> `build.ps1` 与 `tools\build-tools.ps1` 均构建通过，`SettingsTabsTest 150/150`、`KeySettingsTest 30/30`、
+> `ControllerLayoutTest 105/105`、`LanguageTest 17/17`、`DiscIdentifyTest 23/23`。
+
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
 > 当前 `RetroTool.exe`：**822,272 B**，SHA-256 `155BC58E7158C536B7AF9442DC4756F04E2D07255DF9D52E15F8072054335305`；
-> 构建时间 2026-11-30 21:27:54（WiiU 音频守卫修复后重建）；本工作目录不是 git 仓库（仓库副本见下方 GitHub 约定），工作区无未归档 exe。
+> 构建时间 2026-11-30 21:27:54（WiiU 音频守卫修复后重建）；本工作目录是 git 仓库（有未提交改动；仓库副本见下方 GitHub 约定），工作区无未归档 exe。
 >
 > **这次（第九十轮，2026-11-30）：GG/SMS/NGPC 真实游戏验收 + 四个大机种的系统文件检测** ——
 > 从网上下载**免费 homebrew** 收进 `TestRoms\`（Black Castle SMS/GG、Jazz Jackrabbit GG、Tempest 2K、
@@ -1886,3 +1956,271 @@ GAME LINK “Please wait…”；但仍会在 ~1613 拍停（host 先退 MULTI�
   - 旧调试模式（UI 线程每 60ms 编码波形 PNG）：max 34–37ms、卡顿 22–31 → **调试模式自己造成卡顿**；
   - 修好后（O(1) 统计 + 线程池每 2 秒写 PNG）：90 秒内仅 2 次 35–39ms、卡顿 +2 → 开销可忽略。
 - 教训：**取证工具本身不能改变被测对象**。以后加任何 HUD/日志都要用 `RETROTOOL_FPS_LOG=1` 对照一次。
+---
+
+## 2026-12-01（22:05）：4K 最大化掉帧已修 —— 根因是 WinForms 双缓冲（不是 GPU/呈现）
+
+- **现象**：PSV/Vita3K（Gravity Rush）窗口最大化（4K/300%，客户区 3840×1949 = 7.48Mpx）后
+  fps 从 60 掉到 ~47–50；核心/拷贝/位块/绘制四块加起来只有 ~13ms，却 20ms 一帧。
+- **根因**：`MainForm` 构造里的 `DoubleBuffered = true`。WinForms 每帧把整窗后备位图
+  （≈30MB）BitBlt 一次到窗口，这步在 `OnPaint` **之外**，所以四块仪表永远看不到它 ——
+  正是前几轮找不到的那 **11–12ms**。**GDI 前端本身够 4K 60fps**。
+- **修法**：新增 `UpdateDoubleBufferingPolicy()`——**只对"单屏 GDI 位块 + 无整窗 GDI+ 叠加"的帧关双缓冲**
+  （客户区 > 1.5Mpx 才关；小窗口保留防闪烁），`RETROTOOL_DBUF=on|off` 可强制；
+  `rate.log` 每行加 `dbuf/bg/core/copy/blit/paint`。
+- **实测（`notes\rate.log` 的 `paints_delta`，同机同场景）**：
+  dbuf on **50.1/s** → dbuf off **60.6/s**；PSV 4K 最大化最终版 **60.72/s**（min 60）；
+  真实 `RetroTool.exe` + `SW_MAXIMIZE` **60.75/s**（min 60）；默认窗口 3026×1769 **60.55/s**；
+  小窗口 1004×621 仍开双缓冲 **60.0/s**。
+- **NDS 必须例外**：NDS 双屏/3DS 走 `g.DrawImage`（GDI+），4K 最大化直画要 **47.8ms/帧（21fps）**，
+  留双缓冲才 **6.9ms/帧（41–42fps，= 改前水平）** → 这些路径继续双缓冲，是本轮实测出来的边界。
+- **作废**：3.22 里"4K 满帧必须换 D3D11/DXGI flip 或 Vulkan 呈现"的结论撤销；D3D9 保留 opt-in 参考。
+
+- **顺带修**：`RETROTOOL_WIN` 钩子会把用户的 `scale` 写成 Integer（退出时写回钩子值）→ 现在记录钩子前值。
+- **测量手法修正**：`PspSoakTest` 以前没 DPI manifest（窗口只有 1280×649，测不到 4K）；
+  现带 PerMonitorV2 manifest + 墙钟看门狗（`--maximize-at` / `--screen-shot-at`）+ `CopyFromScreen` 取证 + 结束 `Environment.Exit`。
+- **遗留**：NDS/3DS 在 4K 最大化仍 41–42fps（GDI+ `DrawImage` 缩放），修法是把双屏绘制换成
+  帧缓冲子矩形的 GDI `StretchDIBits`（未做、未验证）。
+- 证据：`screenshots\psv-4k-dbuf\client-4k-fit.png` 等；原始数据 `notes\4k-dbuf\`；
+  备份 `RetroTool.exe.bak-dbuf4k` / `src\MainForm.cs.bak-dbuf4k`；回退 `set RETROTOOL_DBUF=on`。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（22:05）"。
+---
+
+## 2026-12-01（22:40）：闪白 / 调试 HUD 抢图层 / 加载提示条闪烁 —— 已修（自绘缓冲 PaintBuffer）
+
+- **现象**：①关双缓冲后画面不拖不碰也闪白；②调试模式信息栏/绿框像和画面"抢图层"；③加载 PSV ROM 时右上角提示条闪。
+- **根因**：都是"直画窗口"的中间态被 DWM 抓到：
+  ① `OnPaintBackground` 每帧用主题色（`SystemColors.Control`=**240**）刷整窗 → 闪白（实测 6.7% 采样打到 240）；
+  ② 画面是一次 `StretchDIBits`、叠加是一批 GDI+ 调用，两批操作谁先落地不保证 → 抢图层
+  （HUD 区域亮度 8.0~198.6 乱跳）。
+- **修法**：新增 `src\PaintBuffer.cs`（内存 DC + 32bpp DIB，整帧画完**一次 `BitBlt`** 提交，4K 约 2–3ms）；
+  `UsePaintBackBuffer()` 决定"直画（无叠加，最快）"还是"走缓冲（原子）"；跑游戏时不再让 WinForms 擦背景。
+  两个关键坑：提交前必须 `Graphics.Flush()`+`GdiFlush()`；GDI+ 背景填充会**在 BitBlt 之后**落地。
+- **实测**：PSV 4K 最大化 **60.56**（直画）/ **59.17**（+调试叠加，缓冲；改前 44.8）；
+  小窗口 1004×621 + 叠加 **60.50**；**NDS 4K 最大化 60.22**（改前 41–42，顺带解决）；
+  提示条注入测试 `rate.log`：`mode=direct → buf（提示条 12 秒）→ direct`。
+- **测量工具**：新增 `tools\FlickerProbe.cs`（从窗口 DC BitBlt，4000–8000 次/秒；`CopyFromScreen` 被锁在 60/s、
+  与闪烁同频会漏采）。**注意**：我第一次用了 `CAPTUREBLT`，那个标志本身就是"连光标一起闪"的来源，
+  用户报的"鼠标光标闪烁"是我的测量工具造成的，已去掉（现在只 `SRCCOPY`）。
+- 回退：`set RETROTOOL_PAINTBUF=0`；备份 `RetroTool.exe.bak-dbuf4k` 等。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（22:40）"。
+---
+
+## 2026-12-01（22:56）：快捷键撞车微软拼音 → 显示帧率改为 Ctrl+Shift+O
+
+- **现象**：用户输入法突然输出繁体字。
+- **根因**：`Ctrl+Shift+F` 同时是我们的"显示帧率"热键和微软拼音的"简/繁切换"全局热键；
+  在应用里按一次会把用户的 `Output charset` 从 0(简) 翻成 1(繁)（`HKCU\Software\Microsoft\InputMethod\Settings\CHS`）。
+- **处理**：注册表已改回 0（简体）；代码里热键改为 **Ctrl+Shift+O**，菜单项加 `Ctrl+Shift+O`/`Ctrl+Shift+D` 提示。
+- **教训**：自定义快捷键必须避开系统/输入法全局热键（Ctrl+Shift+F / Shift+Space / Ctrl+. / Ctrl+Space）。
+- 另：PSV"右摇杆无效"经用户确认是**游戏前期不支持转动视角**，非 bug；顺手加了摇杆诊断
+  （`rate.log` 的 `aqL/aqR/rx/ry`、`pad-trace.log` 的 `RX/RY`）。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（22:56）"。
+---
+
+## 2026-12-01（23:20）：手柄输入延迟实测 + 采样滞回 9.9ms → 0.1ms
+
+- **分段实测**（全部有工具/日志可复核）：手柄→PC **2.0ms**（DualSense 有线 250Hz、报告间隔 4.00ms，`tools\bin\HidRateProbe.exe`）；
+  前端采样滞回 `padAge` 改前 **avg 9.9 / max 26.2ms** → 改后 **0.1 / 0.1ms**；出帧→绘制 `f2p` 0.2ms；
+  4K 绘制 2–3ms；音频缓冲 16–20ms；显示合成 ≈16.7ms。**到屏幕合计 ≈22–39ms**。
+- **根因**：输入轮询用 WinForms Timer，`WM_TIMER` 是最低优先级消息，UI 线程一直画帧就把 tick 饿死
+  （Interval 改 4ms 实测仍只有 65 次/秒）；且轮询与 60Hz 帧相位不同步，平均等半帧、最坏 26ms。
+- **改法**：① 线程池定时器每 4ms 往 UI 线程 Post 轮询（57→181 次/秒，单次仅 0.11ms）；
+  ② 渲染线程跑帧前 `RequestFreshPad(2)` 同步要一次新鲜采样（强制绕过限流；1732 次仅 1 次超时）；
+  ③ `timeBeginPeriod(1)`。4K 帧率 60.5 无退化。
+- **新诊断**：`rate.log` 加 `padAge/f2p/freshTo/padPoll/pollMs/audioQ`；`PspSoakTest --latency-*` 端到端探针。
+- **回退**：`set RETROTOOL_LEGACY_POLL=1`。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（23:20）"。
+---
+
+## 2026-12-01（23:35）：PSV 即时存档=核心不支持（硬结论）；无线手柄第一步（传输方式检测）已完成
+
+- **PSV 即时存档/倒带**：核心里是空实现（`libretro_vita3k.cpp:4126` → `retro_serialize_size(){return 0;}`
+  注释 `Save states not supported`），官方文档同一结论（docs.libretro.com/library/vita3k/ States ✗）。
+  前端已有保护（PSV 不进 `SupportsRewind`、size=0 时 `Serialize()` 返回 null），现在不会崩只是灰着。
+  真要做需要核心级序列化：①内存映射 ②CPU/JIT 上下文 ③内核对象 ④GPU 状态（极高难度），按上游经验是月级工程。
+  已给出三条路线：A 核心里做序列化（先做只读快照可行性探针）／B 进程级挂起恢复（一周内、但不支持存档到磁盘/倒带）／C 等上游。
+- **无线手柄（本轮已做）**：新增 `src\GamepadTransport.cs` 检测 USB/蓝牙（HID 路径含 `00001124` 判为蓝牙）；
+  `PrepareControllerAudio()` 蓝牙下跳过 USB 专用 HID 音频报告（0x02）并写日志说明；
+  `notes\pad-trace.log` 每 5 秒记 `连接=`；`tools\bin\HidRateProbe.exe` 打印连接方式+报告率（有线实测 250 次/秒、4.00ms）。
+- 无线下还需用户实测：蓝牙配对后跑 `tools\bin\HidRateProbe.exe 3` 与一局游戏，看 `pad-trace.log` 的连接/
+  按键/摇杆/触摸，以及 `controller-audio.log` 的跳过说明；蓝牙音频端点延迟更大，建议声画要求高时改回系统输出。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（23:35）"。
+---
+
+## 2026-12-01（23:40）：蓝牙 DualSense 触摸板/六轴失效 → 根因是"兼容报告"，读 feature 0x05 解决
+
+- **现象**：切蓝牙后按键/摇杆正常，PSV 下**触摸板、六轴失效**。
+- **根因**：DualSense 蓝牙下默认只发 `0x01` **兼容报告**（触摸/六轴字段全 0），
+  主机读一次 **feature report `0x05`** 后才会切到 `0x31` **扩展报告**。
+  原始 HID 报告证据（`tools\bin\DualSenseRawDump.exe`）：切换前 `id=0x01 ... 00 00`，切换后 `id=0x31 ... 六轴数据`；
+  SDL 能力同步从 `touchpads=0 accel=0 gyro=0` 变成 `touchpads=1 fingers=2 accel=1 gyro=1`。
+- **修法**：`DualSenseHid.WakeExtendedMode()`（枚举 Sony HID → `HidD_GetFeature(0x05)`），首次轮询前调用一次，
+  日志 `notes\controller-wake.log`；`pad-trace.log` 每 5 秒带 `caps[...]`。
+- **蓝牙实测**：报告率 **600 次/秒、间隔中位 1.26ms**（有线 250 次/秒、4ms），偶发 26ms 长间隔；
+  **Windows 蓝牙下不暴露 DualSense 音频/麦克风端点** → 音频回退系统默认输出，"切内置扬声器"是 USB 专用（蓝牙已跳过并记日志）。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（23:40）"。
+---
+
+## 2026-12-01（23:45）：PSV 系统对话框点不到 → 核心 overlay 触摸通路没接（核心补丁已编好部署）
+
+- **现象**：游戏内鼠标触摸正常；Vita3K 自己的系统对话框（读档/存档确认 OK/取消）点不动。
+- **根因**：overlay 的按键通路 libretro 版接了（`poll_overlay_input` 有 `BUILD_LIBRETRO` 分支），
+  但**触摸通路**读的是 `emuenv.ctrl.overlay_mouse`，只有独立版 SDL 前端会写 → libretro 版永远是 (0,0,false)。
+- **补丁**：`libretro_input.cpp` 里把 `RETRO_DEVICE_POINTER` 换算成 960×544 虚拟视口写进 `overlay_mouse`
+  （含按下状态）；重编核心并部署到 `cores\SONY_PLAYSTATION_VITA\core\vita3k_libretro.dll`。
+- **回滚**：同目录 `vita3k_libretro.dll.bak-overlay-touch`；源码 `.bak-overlay-touch`。
+- **待验收**：在真实读档确认框上用鼠标/触摸板点 OK（用户执行）。冒烟 26 秒 PASS、画面正常。
+- 详见 [handover/3.22-调试模式.md](handover/3.22-调试模式.md) §"2026-12-01（23:45）"。
+
+---
+
+## 2026-12-02（00:40）：DualSense 蓝牙音频打通（手柄扬声器可当输出用）+ 当日收尾计划
+
+- **结论**：蓝牙下 PC 能直接推手柄扬声器。音频**不走蓝牙音频 profile**，而是塞在 HID 输出报告
+  `0x36`（398 字节）里：3kHz 触觉线圈 + 一帧 10ms Opus（CELT-only，CBR 160kbps）+ CRC-32（种子 `0xA2`）。
+- **两个坑**：① Opus 必须 CELT-only，否则只有一声功放 pop（实测）；② 状态块必须显式把通路切到
+  内置扬声器并给音量（手柄默认通路是"耳机"、音量可能 0）。
+- **音质**：编码前做 180Hz 高通 + tanh 软限幅、扬声器音量降到 75% → 用户实测"爆音好了很多很多"。
+- **集成**：`src\DualSenseAudio.cs` + `LibretroCore.OnAudioBatch` 挂钩 + 菜单「输出到手柄扬声器」+
+  设置项 `padspeaker`；独立工具 `PadSpeakerTest.exe`、`PadMusicPlay.exe`（FLAC/MP3/WAV 直接放）。
+- **验收**：PSV 35 秒 59.7fps、1869 个报告/0 失败；用户确认有声音且延迟低于电视→BOSE 音响。
+- 详见 [handover/3.24-DualSense蓝牙音频.md](handover/3.24-DualSense蓝牙音频.md)。
+
+---
+
+## 2026-12-02（07:05）：手柄电量显示 ✅ + 手柄麦克风（链路通，响度待验）
+
+- **电量**：蓝牙 `buf[54]` / 有线 `buf[53]`（`status[3]`，低 4 位电量档、高 4 位充电状态）；
+  右上角角标「手柄 95%」+ 菜单开关（`padbattery`）+ 低电量提醒（≤20%，`RETROTOOL_PAD_BATTERY_LOW` 可覆盖阈值）。
+- **麦克风**：`0x32` 开麦 + `0x31` 音频变体 Opus 解码 + 前端 `MicSource.DualSense` + 核心 `SceAudioIn` 桥接。
+  **实测扬声器与麦克风在蓝牙下互斥**（`0x36` 流一开，麦克风只剩 3–19 包/16 秒），
+  已实现"开麦自动关扬声器、关麦恢复"。
+- 详见 [handover/3.25-DualSense麦克风.md](handover/3.25-DualSense麦克风.md)。
+
+---
+
+## 2026-12-02（07:20）：PSV 即时存档可行性 —— 已量到快照体积
+
+- 核心无任何状态序列化机制（`retro_serialize_size()` 直接 return 0）。
+- 4 GiB 只是地址空间；**实测已提交页只有 534.8–535.0 MB**（位图 3677 MB 是预留，不是要写盘的量）。
+- 结论：单次快照 ≈ 550–600 MB（1–2 秒写盘）**可行**；倒带需要脏页增量（Vita3K 有页保护机制可做抓手）。
+- 探针：核心 `RETROTOOL_MEM_PROBE=1` → `notes\core.log` 里的 `memprobe:` 行。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)。
+
+---
+
+## 2026-12-02（12:15）：PSV 即时存档 —— 保存可用（57.9MB/119ms），恢复不可用（缺暂停）
+
+- 状态格式 v3：页清单 + 非零页位图 + 27 个 guest 线程 CPU 上下文；**保存 119 ms / 57.9 MB**。
+- **恢复在运行期必然死锁**（写页/恢复上下文与 guest 线程竞争），`VirtualProtect` 规避也无效；
+  根因是缺"所有 guest 线程静止"的暂停闸门。
+- 已默认对用户隐藏（前端仍显示"当前核心不支持即时存档"），开发者可用 `psvstateexperiment=On` 打开实验。
+- 倒带可行性标定已完成：重力眩晕 10 秒窗口 30–37 MB，判定"可用"。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)。
+
+---
+
+## 2026-12-02（17:20）：PSV 即时存档 —— 保存跑通（1.07s / 32–58MB），恢复会卡死或崩（缺内核对象）
+
+- `retro_serialize` 放进 `kernel.pause_threads()` 保护：保存不再卡住，实测 total **1.07 s**（等线程 1 s + 拷贝 70 ms）。
+- 恢复写页改成"按 VirtualAlloc 区域批量改保护 + 内容相同跳过"：**17,932 ms → ~40 ms**；`retro_unserialize` 不再因
+  "status 等不满"误判中止（`holds.pause` 不体现在 status 上）。
+- 但恢复后**画面冻结**（guest 内存变化从 500–800 页/2s 掉到 5 页/2s）；另一次直接 `UNKNOWN_THREAD_ID` /
+  `UNKNOWN_LW_MUTEX_ID` / `UNKNOWN_COND_ID` + `0xC0000005` **崩溃**。
+- 根因已验证：快照只有 guest RAM + CPU 上下文，**Vita3K 的内核对象（线程/信号量/互斥/条件变量/事件/句柄）在
+  host 内存，不在快照里** → 恢复后等待中的线程永不醒、从内核返回的 ID 已失效。下一步是内核对象快照。
+- 实验默认仍关闭（`psvstateexperiment=Off`）；保存路径本身可用，可作为将来"只存档/倒带"的基础。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)。
+
+---
+
+## 2026-12-02（19:40）：PSV 即时存档恢复第二轮 —— 不再崩进程，但只有约一半成功
+
+- **新增内核状态探针**（`RETROTOOL_KSTATE=1`）：dump 每个 guest 线程的
+  `id/name/status/waitType/waitId/pc/exitStatus`，并和存档时逐 id 对比。冻结从此有客观判据：
+  成功 `same=全部`，失败 `statusChanged=2`（随后画面冻结）。
+- **新增快测靶子 VitaPong**（6.7 MB 状态、3 线程、恢复 5 ms、持续动画），比重力眩晕快两个数量级；
+  进游戏 `--click "4:1473:803"`，球位用 `_scratch\ballpos.py` 精确提取判读。
+- **修掉两个缺陷**：① 不对"正在内核等待"的线程写寄存器（会从错误 host 栈帧返回）；
+  ② 恢复时跳过所有 guest 线程栈 / TLS 页（重力眩晕 1072 页）。→ 由"必然冻结/崩溃"变成"不崩、约一半可用"。
+- **成功时的正确性证据**：VitaPong 读档后连续 4 秒的球轨迹与存档点之后 4 秒逐秒吻合（像素级坐标一致）。
+- **重力眩晕仍不可用**：恢复 1037 ms 成功返回，但约 10 ms 后进程死亡。
+- **根因（本轮新查明）**：失败时 guest 内存 `changed=0`（主线程在空转）、显示队列线程 `dormant`；
+  `emuenv.gxm.display_queue` / `SceGxmSyncObject` 时间戳 / `notification_region` 都是 **host 结构**，
+  不在 guest 内存里，回滚 guest RAM 反而让它们和 guest 侧对不上。
+- 试过"`ThreadState::wait()` 醒来先过暂停闸门"：**3/6，与基线无差别 → 已回退**（负结果）。
+- 下一步建议：先给 **GXM 显示队列 + 同步对象**做快照（比"全内核对象"小得多、收益最直接）。
+- 实验默认仍关闭；核心源码不在 git（`notes/` 被 ignore），改动已导出为
+  `handover\patches\2026-12-02-psv-state-restore.diff` + `C:\dev\_backup-psv-state-20261202_1940\`。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)（§19:40 节）。
+
+---
+
+## 2026-12-02（20:25）：PSV 即时存档 —— **VitaPong 上真的可用了（6/6）**，根因是 GPU 页被回滚
+
+- **根因（已实测确认）**：读档时把 **GPU/渲染状态**也回滚了——GPU 内存 `gpu_mem`、着色器微码
+  `fragment_usse`、`sceGxmSyncObject`、显示队列 entry。实测 VitaPong 一次读档回滚 278 页，
+  其中 **约 196 页是 GPU/显示管线**，只有约 82 页是游戏自己的（`Newlib heap` + 代码段）。
+  宿主侧的渲染器/显示线程永远是"现在"的，回滚这些页 → guest 与渲染器对不上 → 主线程空转、冻结。
+- **修法：选择性恢复** —— 按分配名字排除设备/渲染页，默认 `gpu_mem, fragment_usse, sceGxm`。
+  `alloc()` 的名字映射需要 `PAGE_NAME_TRACKING`，已在 Release 打开；该表为空时**即时存档自动对外关闭**。
+- **实测（VitaPong，存档 t=12 / 读档 t=20）**：成功率 **6/6**；读档 5–8 ms；
+  读档后 1 秒 3 个线程全存活；标定 `changed=101–123 页/样本`（与读档前同量级）。
+- **画面对齐证据**：读档后连续 4 秒的球心坐标与存档点之后 4 秒**逐秒吻合**
+  （t=22≡t=14、t=23≡t=15 完全相同）。
+- **重力眩晕仍不可用**：从"10 ms 就死"变成"0.8 s 后 `0xC0000005`"；
+  `keptByName` 只有 31 页（它的 gpu_mem 在存档时大多未提交，不在页清单里），
+  剩下卡在 `avPlayer` 四线程 / `MovieAudioThread` / soloud 的宿主状态上。下一步做音视频宿主状态快照。
+- 实验默认仍关闭（`psvstateexperiment=Off`）；默认路径回归 20 秒 `59.4 fps PASS`。
+- 备份：`C:\dev\_backup-psv-state-20261202_2040\`（cpp + mem.cpp + dll + settings + 文档）；
+  补丁：`handover\patches\2026-12-02-psv-state-restore.diff`（598+/98−）。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)（§20:25 节）。
+
+---
+
+## 2026-12-02（20:40）：PSV 即时存档方案讨论 —— GPU 对齐三步走 + VM 路线查证（未开工）
+
+- **定稿路线：把"设备状态"改成"重建"而不是"恢复"**，三步：
+  1. 存档前 `vkDeviceWaitIdle` + 刷干显示队列（消灭 in-flight）；
+  2. 读档后**重建**渲染器缓存，取代现在"不回滚 GPU 页"的绕过；
+  3. 读档后**补齐 fence**（对每个 `SceGxmSyncObject` 触发一次完成信号）。
+  工程上有现成名字：**设备丢失恢复（TDR 恢复）**——销毁全部 GPU 对象、重建、继续，只是黑一两帧。
+- **VM 快照路线已查证，作为备选**：硬件直通必须开不了检查点；virgl/Venus「Snapshots: Not
+  possible」；能快照的只有纯软件 Vulkan（lavapipe）→ 3D 游戏个位数帧。
+  两者撞在同一定律：**设备状态不能恢复，只能重建**。
+- **待定问题清单（见 3.26 §D）**，其中最关键的一条：**存档是否要求"关掉 RetroTool 再开也能
+  读回来"**。现在能工作的前提是那些阻塞线程的宿主栈还在同一进程里；要跨启动就得像 RPCS3 那样
+  重放 syscall（`syscall_args[8]` + `loaded_from_savestate`），工作量差一个量级。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)（§20:40 节）。
+
+---
+
+## 2026-12-02（21:05）：PSV 即时存档 —— 定了三期交付顺序（用户决定）
+
+| 阶段 | 目标 |
+|---|---|
+| **1** | 不关游戏就能读档成功（同会话，目标是**真实游戏**而不只是 VitaPong）|
+| **2** | 关掉 RetroTool（不关机）也能读档成功 |
+| **3** | 关机重启后也能读档成功 |
+
+- 阶段 2 与 3 技术上几乎是同一件事（都是跨进程重建），台阶在 1→2，2→3 几乎免费。
+- quiesce 不做单独实验，但它必然是**阶段 2 的第一步**（那时宿主栈已不存在，只有 quiesce 或 syscall 重放两条路）。
+- 阶段 1 任务顺序：① 修掉重力眩晕读档后 0.8 秒的 access violation（`p1=0x4000F88A2`，
+  疑似 guest 地址 `0x000F88A2` 落在未提交页）；② 存档前 device idle；③ 读档后重建渲染器缓存；
+  ④ 超时兜底 + 自检判据（N+1 期望值）。
+- 估算口径改成"AI 实际耗时"（一个"今晚"=4–5 小时），见 3.26 §E。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)（§F 节）。
+
+---
+
+## 2026-12-03（10:05）：PSV 读档复测 —— 画面异常/BGM 修复**未生效**（3 轮存读 + 对照）
+
+- 当前 DLL（07:56:58）：`Sgx` keep 生效（`Sgx Buffer Allocator Memory kept=97`）、`files=2/2` 生效，
+  但读档后 **2–12 秒 guest 在 PC `0x81155bf6` 野指针崩溃**（`0xC0000005`，地址 `0x37B23146`/`0x3E880000`），
+  真实窗口先错位条纹后黑屏；`rms` 从 48 掉到 **0** 并保持 → BGM 仍消失。
+- 对照（不存不读 140 秒）：0 崩溃、0 invalid、`rms` 13–49、PASS → 崩溃由存/读引入。
+- 判读陷阱：`DrawToBitmap` 读档后会冻结/白屏（假象），验收必须用 `CopyFromScreen` 桌面截图。
+- 下一步：按 §08:00 重建 GXM patcher/program（或移出 guest 内存）；音频需快照/重建 sndx+avPlayer；
+  根因修复前 `psvstateexperiment` 应保持 Off（当前是 On）。
+- 详见 [handover/3.26-PSV即时存档可行性.md](handover/3.26-PSV即时存档可行性.md)（§2026-12-03 10:05 节）。

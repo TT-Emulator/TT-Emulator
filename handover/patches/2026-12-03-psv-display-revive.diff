@@ -1,0 +1,228 @@
+﻿diff --git "a/C:\\dev\\_backup-psv-state-20261203_2130\\SceGxm.cpp" "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\modules\\SceGxm\\SceGxm.cpp"
+index ca1dcb3..61d9109 100644
+--- "a/C:\\dev\\_backup-psv-state-20261203_2130\\SceGxm.cpp"
++++ "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\modules\\SceGxm\\SceGxm.cpp"
+@@ -928,6 +928,17 @@ static int64_t retrotoollive_steady_now_ms() {
+         .count();
+ }
+ 
++namespace retrotoollive {
++/* RETROTOOL 即时存档（2026-12-03 21:xx）：显示回调是否正在执行。
++   注意回调内部会阻塞在 vsync 的 HLE 等待里（sceDisplayWaitSetFrameBufMulti），
++   此时线程状态是 waiting 而不是 running —— 只看 get_status() 会把"回调没结束"
++   误判成空闲（20:24 实测：idle_wait=0ms，存档点其实还在回调里，读档后线程 41 退出）。 */
++std::atomic<bool> &display_callback_busy() {
++    static std::atomic<bool> busy{ false };
++    return busy;
++}
++} // namespace retrotoollive
++
+ static void display_entry_thread(EmuEnvState &emuenv) {    // RETROTOOL savestate diagnostic: liveness flag, see GxmState::display_host_thread_alive.
+     struct AliveFlag {
+         std::atomic<bool> &f;
+@@ -974,7 +985,9 @@ static void display_entry_thread(EmuEnvState &emuenv) {    // RETROTOOL savestat
+         emuenv.display.current_sync_object = display_callback->new_sync.address();
+ 
+         // Now run callback
++        retrotoollive::display_callback_busy().store(true, std::memory_order_relaxed);
+         display_thread->run_guest_function(callback_address, display_callback->data);
++        retrotoollive::display_callback_busy().store(false, std::memory_order_relaxed);
+ 
+         // Notifies the renderer of the completion of the callback for the display_entry.
+         // The last_display of the entry, when pushed into the queue, is guaranteed to be timestamp_ahead + 1 at the time of the call.
+@@ -985,6 +998,8 @@ static void display_entry_thread(EmuEnvState &emuenv) {    // RETROTOOL savestat
+         free(emuenv.mem, display_callback->data);
+         display_queue.pop();
+     }
++    LOG_INFO("RETROTOOL display_entry_thread exit: aborted={} queueLen={}",
++        emuenv.gxm.display_queue.is_aborted() ? 1 : 0, emuenv.gxm.display_queue.size());
+ }
+ 
+ /* RETROTOOL 即时存档：读档后让显示队列"重新开张"。
+@@ -1013,6 +1028,50 @@ int restart_display_queue(EmuEnvState &emuenv, int *pending) {
+     gxm.display_host_thread = std::thread(display_entry_thread, std::ref(emuenv));
+     return gxm.display_host_thread.joinable() ? 1 : 0;
+ }
++
++/* RETROTOOL 即时存档（2026-12-03 21:xx）：读档后"复活"显示队列。
++   现场：读档把显示回调截断在中间 → guest 线程 41 在恢复后返回垃圾、变成 dormant/deleted；
++   而 display_entry_thread 在启动时把 ThreadStatePtr 捕获到局部变量，宿主线程即使重启也还拿着
++   那个死线程 → run_guest_function 没有对象可跑 → 画面永久冻结（20:24 实测第二次读档 +250ms 即同帧）。
++   做法：唤醒并 join 旧宿主线程 → 清空队列（丢弃残留 entry，不 free，避免二次释放）→
++   重建同名 guest 线程 → 重开宿主线程。
++   返回：1=重建了 2=guest 线程本来就活着 0=没做成。 */
++int revive_display_queue(EmuEnvState &emuenv, int *recreated) {
++    auto &gxm = emuenv.gxm;
++    if (recreated)
++        *recreated = 0;
++    if (gxm.display_queue_thread <= 0)
++        return 0;
++    auto th = emuenv.kernel.get_thread(static_cast<SceUID>(gxm.display_queue_thread));
++    const bool dead = !th || th->get_status() == ThreadStatus::dormant || th->get_status() == ThreadStatus::deleted;
++    if (!dead)
++        return 2;
++
++    const size_t stale = gxm.display_queue.size();
++    gxm.display_queue.abort(); // 唤醒可能还阻塞在 top() 的旧宿主线程
++    if (gxm.display_host_thread.joinable())
++        gxm.display_host_thread.join();
++    gxm.display_host_thread_alive.store(false, std::memory_order_relaxed);
++    gxm.display_queue.reset(); // 清掉 aborted 与残留 entry
++    if (th)
++        th->remove();
++
++    const ThreadStatePtr nt = emuenv.kernel.create_thread(emuenv.mem, "SceGxmDisplayQueue", Ptr<void>(0),
++        SCE_KERNEL_HIGHEST_PRIORITY_USER, SCE_KERNEL_THREAD_CPU_AFFINITY_MASK_DEFAULT,
++        SCE_KERNEL_STACK_SIZE_USER_DEFAULT, 0, nullptr);
++    if (!nt) {
++        LOG_WARN("RETROTOOL display revive: create_thread failed");
++        return 0;
++    }
++    gxm.display_queue_thread = nt->id;
++    gxm.display_host_thread_alive.store(true, std::memory_order_relaxed);
++    gxm.display_host_thread = std::thread(display_entry_thread, std::ref(emuenv));
++    if (recreated)
++        *recreated = 1;
++    LOG_INFO("RETROTOOL display revive: old_queue={} new_thread={} spawned={}",
++        stale, static_cast<int>(nt->id), gxm.display_host_thread.joinable() ? 1 : 0);
++    return gxm.display_host_thread.joinable() ? 1 : 0;
++}
+ } // namespace retrotoollive
+ 
+ namespace retrotoollive {
+diff --git "a/C:\\dev\\_backup-psv-state-20261203_2130\\libretro_vita3k.cpp" "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\libretro\\libretro_vita3k.cpp"
+index ecd56e5..5424ea7 100644
+--- "a/C:\\dev\\_backup-psv-state-20261203_2130\\libretro_vita3k.cpp"
++++ "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\libretro\\libretro_vita3k.cpp"
+@@ -127,6 +127,9 @@ void sem_trace_pump();
+ int complete_notification_waits(EmuEnvState &emuenv);
+ uint64_t audioout_take_calls();
+ uint32_t audioout_last_rms_milli();
++/* 2026-12-03 21:xx：显示队列 guest 线程被读档截断后会在 1–3 秒内退出（dormant），
++   retro_run 里周期性检查并重建（实现在 SceGxm.cpp）。 */
++int revive_display_queue(EmuEnvState &emuenv, int *recreated = nullptr);
+ }
+ std::atomic<int32_t> &retrotoollive_last_display_add_thread();
+ std::atomic<int64_t> &retrotoollive_notif_catchup_deadline_ms();
+@@ -3789,6 +3792,22 @@ RETRO_API void retro_run(void) {
+     /* 存档可行性探针（RETROTOOL_MEM_PROBE=1）：每 5 秒统计"已提交页数"，估算快照体积。
+        4 GiB 只是地址空间；真正的存档只需已提交页。 */
+     lr_kstate_tick();
++    /* RETROTOOL 2026-12-03 21:xx：读档把显示回调截断在中间后，guest 侧 SceGxmDisplayQueue 线程
++       会在 1–3 秒内 dormant/退出；宿主显示线程虽然活着，但在等一个没人再消费的队列 →
++       画面永久冻结（20:24 实测；m1a 三轮同现象）。每 30 帧查一次，死了就重建 guest 线程。
++       只在队列没被 abort（游戏没在关 GXM）时做，避免和 sceGxmTerminate 抢。 */
++    static const bool revive_loop = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_REVIVE_DISPLAY");
++        return v && v[0] == '1';
++    }();
++    if (revive_loop && (run_index % 30) == 0) {
++        auto &gxm_rt = libretro.emuenv->gxm;
++        if (gxm_rt.display_queue_thread > 0 && !gxm_rt.display_queue.is_aborted()) {
++            if (retrotoollive::revive_display_queue(*libretro.emuenv, nullptr) == 1)
++                lr_log(RETRO_LOG_INFO, "RETROTOOL display revive: revived from retro_run at run=%llu\n",
++                    static_cast<unsigned long long>(run_index));
++        }
++    }
+     /* 音频诊断（读档后 BGM 消失排查）：每秒打一次"输出调用次数 + RMS"。
+        calls/s 掉到 0 = 游戏不再送音频；calls/s 正常但 rms≈0 = 送的是静音。 */
+     if (lr_kstate_enabled() && (run_index % 60) == 0) {
+@@ -4583,6 +4602,9 @@ namespace retrotoollive {
+ void reset_audio_decoders(EmuEnvState &emuenv);
+ int restart_display_queue(EmuEnvState &emuenv, int *pending = nullptr);
+ int complete_notification_waits(EmuEnvState &emuenv);int force_complete_sync_objects(EmuEnvState &emuenv);
++/* 2026-12-03 21:xx：显示回调运行标志 / 读档后复活显示队列（实现在 SceGxm.cpp）。 */
++std::atomic<bool> &display_callback_busy();
++int revive_display_queue(EmuEnvState &emuenv, int *recreated);
+ }
+ 
+ struct LrStateHeader {
+@@ -4846,8 +4868,19 @@ static const std::vector<std::string> &lr_keep_list() {
+              第二次读档后上半屏变蓝 + 0.3s 后崩溃（RVA 0x77F354 =
+              `export_sceGxmReserveVertexDefaultUniformBuffer`，读到 null 的 program）。
+            - 修法：keep 前缀 `Sgx::` 放宽成 `Sgx`，把 `Sgx Buffer Allocator Memory` 一起保住；
+-             VRAM/RenderTarget/命令环/上下文内存本来就已经被 `Sgx::` 覆盖。 */
+-        return lr_parse_name_list("gpu_mem,fragment_usse,sceGxm,Sgx");
++             VRAM/RenderTarget/命令环/上下文内存本来就已经被 `Sgx::` 覆盖。
++           2026-12-03 22:10：**`Sgx Buffer Allocator Memory` 必须回滚**（keep 前缀回到 `Sgx::`）。
++           今天用同一套自动化（同会话 save@100 / load@112、@124）做了三组对照：
++           - 默认（`Sgx`，保住 ABM）：r0 +11 s 宿主崩在 `gxmSetUniformBuffers+0x61`；
++             r1 +2.3 s 崩在同一函数；新局直接读旧档 11 ms 后就开始 Invalid read 并崩。
++           - `RETROTOOL_STATE_UNKEEP="Sgx Buffer Allocator Memory"`（回滚 ABM）：2/2 轮跑满 151 s、
++             exit=0、读档后画面在动、audiostat rms 14–42；没有任何 veh.fatal。
++           解释：ABM 是 GXM 缓冲分配器的账本（地址/大小/owner）。保住它 = 账本说"现在"、
++           缓冲内容却回到存档点 → guest 拿到的 buffer 描述与内容不一致 → 设置 uniform 时读越界。
++           回滚它 = guest 侧自洽，代价是渲染器缓存的 buffer 尺寸仍是"现在"的 → 贴图异常
++           （这正是用户 01:08 版看到"不冻不崩、只有贴图异常"的原因）。
++           下一步（贴图异常）：读档后失效渲染器 surface/texture 缓存，让它按恢复后的 guest 内存重建。 */
++        return lr_parse_name_list("gpu_mem,fragment_usse,sceGxm,Sgx::");
+     }();
+     return v;
+ }
+@@ -5274,6 +5307,35 @@ RETRO_API bool retro_serialize(void *data, size_t size) {
+                 static_cast<int>(gxm.display_queue_thread), waited_ms,
+                 gxm.display_queue.size(), gxm.display_host_thread_alive.load() ? 1 : 0);
+ 
++        /* ★ 2026-12-03 21:xx：上面那个判据不够——回调阻塞在 vsync 的 HLE 等待里时线程状态是
++           waiting，不是 running，于是 idle_wait=0ms 被当成"空闲"，存档点其实还在回调内部。
++           读档后回调返回垃圾、线程 41 退出、画面永久冻结（20:24 实测）。
++           这里用显式标志再等一次，最多 300ms；等不到就记录 busy=1 并照常存档。
++           RETROTOOL_STATE_CBWAIT=0 可关掉。 */
++        static const bool wait_cb = [] {
++            const char *v = std::getenv("RETROTOOL_STATE_CBWAIT");
++            return v && v[0] == '1';
++        }();
++        int cb_waited_ms = 0;
++        bool cb_busy = false;
++        if (wait_cb) {
++            auto &busy = retrotoollive::display_callback_busy();
++            const auto t_cb = std::chrono::steady_clock::now();
++            while (busy.load(std::memory_order_relaxed)) {
++                if (std::chrono::duration_cast<std::chrono::milliseconds>(
++                        std::chrono::steady_clock::now() - t_cb).count() > 300) {
++                    cb_busy = true;
++                    break;
++                }
++                std::this_thread::sleep_for(std::chrono::milliseconds(1));
++            }
++            cb_waited_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                std::chrono::steady_clock::now() - t_cb).count());
++        }
++        if (lr_kstate_enabled())
++            lr_log(RETRO_LOG_INFO, "serialize: display_callback idle_wait=%dms busy=%d\n",
++                cb_waited_ms, cb_busy ? 1 : 0);
++
+         /* ★ 再等"提交这一帧的线程"进入等待，让存档点落在帧与帧之间。
+            实测存档点常常正好落在渲染线程正在画那一帧的中间（DrawThread=running）：
+            读档后它从半帧处继续，guest 侧的环形缓冲/命令清单与宿主渲染器对不上，
+@@ -5756,6 +5818,14 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+        实测重力眩晕主线程读档后最后一条导入就是 sceGxmNotificationWait，随后永久阻塞。 */
+     const int notif_done = retrotoollive::complete_notification_waits(*libretro.emuenv);
+     int disp_pending = 0;
++    /* RETROTOOL 2026-12-03 21:xx：guest 侧 SceGxmDisplayQueue 线程被截断后 dormant/deleted，
++       宿主线程重启也没用（它捕获的是死线程）。REVIVE=1 时先重建 guest 线程再重启宿主线程。 */
++    static const bool revive_display = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_REVIVE_DISPLAY");
++        return v && v[0] == '1';
++    }();
++    int disp_recreated = 0;
++    const int disp_revive = revive_display ? retrotoollive::revive_display_queue(*libretro.emuenv, &disp_recreated) : 0;
+     const int queue_restart = retrotoollive::restart_display_queue(*libretro.emuenv, &disp_pending);
+     if (libretro.emuenv->renderer)
+         libretro.emuenv->renderer->paused.store(false, std::memory_order_relaxed);
+@@ -5790,13 +5860,14 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+         std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now() - t0).count());
+     lr_log(RETRO_LOG_INFO,
+-        "unserialize: restored=%zu cleared=%zu skipped=%zu guarded=%zu keptByName=%zu unchanged=%zu ctx=%zu/%zu(skipWait=%zu skipDormant=%zu) objs=%zu/%zu(sem=%zu ef=%zu missing=%zu) files=%zu/%zu syncs=%d notif=%d dispQueue=%d(pending=%d hostAlive=%d) parked=%d/%d total=%dms (paused restore)\n",
++        "unserialize: restored=%zu cleared=%zu skipped=%zu guarded=%zu keptByName=%zu unchanged=%zu ctx=%zu/%zu(skipWait=%zu skipDormant=%zu) objs=%zu/%zu(sem=%zu ef=%zu missing=%zu) files=%zu/%zu syncs=%d notif=%d dispQueue=%d(pending=%d hostAlive=%d) revive=%d(recreated=%d) parked=%d/%d total=%dms (paused restore)\n",
+         restored, cleared, skipped, guarded, kept, unchanged,
+         ctx_restored, ctx_count, ctx_skip_wait, ctx_skip_dormant,
+         sem_applied + ef_applied, obj_count, sem_applied, ef_applied, obj_missing,
+         files_restored, files_total,
+         syncs_done, notif_done, queue_restart, disp_pending,
+         libretro.emuenv->gxm.display_host_thread_alive.load() ? 1 : 0,
++        disp_revive, disp_recreated,
+         parked, total, total_ms);
+     /* 读档后的信号量握手追踪（3 秒窗口；只在 kstate 打开时记录）。 */
+     if (lr_kstate_enabled())

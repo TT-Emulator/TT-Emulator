@@ -1,0 +1,1148 @@
+﻿diff --git "a/C:\\dev\\_backup-psv-state-20261202_1654\\libretro_vita3k.cpp" "b/notes\\_dl\\vita3k-libretro\\vita3k\\libretro\\libretro_vita3k.cpp"
+index 3a48a77..15b88a4 100644
+--- "a/C:\\dev\\_backup-psv-state-20261202_1654\\libretro_vita3k.cpp"
++++ "b/notes\\_dl\\vita3k-libretro\\vita3k\\libretro\\libretro_vita3k.cpp"
+@@ -827,6 +827,11 @@ static void lr_trace(const char *tag, const char *fmt = nullptr, ...) {
+ }
+ 
+ #ifdef _WIN32
++/* ★ 在 VEH 里绝对不能调加载器 API（GetModuleHandleEx 要拿加载器锁，异常上下文里会死锁/崩溃）。
++   所以模块基址在安装处理函数时就解析好，处理函数里只做纯算术。 */
++static uintptr_t g_lr_dll_base = 0;
++static constexpr uintptr_t LR_DLL_WINDOW = 96ull << 20; /* 诊断用的粗窗口：~96 MB */
++
+ static LONG CALLBACK lr_vectored_exception_handler(EXCEPTION_POINTERS *ep) {
+     if (!ep || !ep->ExceptionRecord)
+         return EXCEPTION_CONTINUE_SEARCH;
+@@ -859,6 +864,64 @@ static LONG CALLBACK lr_vectored_exception_handler(EXCEPTION_POINTERS *ep) {
+         p0,
+         p1);
+ 
++    /* 只对真正致命的异常补充诊断（0x40010006 是调试输出，量很大，跳过）。
++       回答三个问题：① 故障地址是否落在 guest 4 GiB 块内；② 出错模块内的偏移；
++       ③ 一个"穷人版调用栈"（扫描栈上落在本 DLL 窗口内的返回地址）。
++       只打前 3 次，避免异常风暴刷日志。 */
++    if (code == 0xC0000005 || code == 0xC00000FD || code == 0xC0000409) {
++        static int s_fatal_logged = 0;
++        if (s_fatal_logged >= 3)
++            return EXCEPTION_CONTINUE_SEARCH;
++        s_fatal_logged++;
++
++        const unsigned long tid = static_cast<unsigned long>(GetCurrentThreadId());
++
++        const char *fault_kind = "outside";
++        unsigned long long fault_guest = 0;
++        unsigned long long page_state = 0, page_protect = 0;
++        uint8_t *gbase = (libretro.emuenv && libretro.emuenv->mem.memory)
++            ? libretro.emuenv->mem.memory.get()
++            : nullptr;
++        if (gbase && p1 >= reinterpret_cast<unsigned long long>(gbase)
++            && p1 < reinterpret_cast<unsigned long long>(gbase) + (4ull << 30)) {
++            fault_kind = "guest";
++            fault_guest = p1 - reinterpret_cast<unsigned long long>(gbase);
++            MEMORY_BASIC_INFORMATION mbi{};
++            if (VirtualQuery(reinterpret_cast<const void *>(p1), &mbi, sizeof(mbi)))
++                page_state = mbi.State, page_protect = mbi.Protect;
++        }
++
++        const unsigned long long mod_rva = (g_lr_dll_base && rip >= g_lr_dll_base) ? rip - g_lr_dll_base : 0;
++        lr_log(RETRO_LOG_WARN,
++            "veh.fatal: tid=%lu code=0x%08lX addr=%s+0x%llX state=0x%llX protect=0x%llX dll_rva=0x%llX p0=%llu\n",
++            tid, code, fault_kind, fault_guest, page_state, page_protect, mod_rva, p0);
++
++        /* 穷人版调用栈：栈上落在本 DLL 窗口内的值，当候选返回地址 */
++        if (rsp && g_lr_dll_base) {
++            char frames[640] = {};
++            size_t used = 0;
++            int shown = 0;
++            for (int i = 0; i < 200 && shown < 10; i++) {
++                const unsigned long long slot = rsp + static_cast<unsigned long long>(i) * 8;
++                MEMORY_BASIC_INFORMATION mbi{};
++                if (!VirtualQuery(reinterpret_cast<const void *>(slot), &mbi, sizeof(mbi))
++                    || mbi.State != MEM_COMMIT)
++                    continue;
++                unsigned long long val = 0;
++                memcpy(&val, reinterpret_cast<const void *>(slot), sizeof(val));
++                if (val < g_lr_dll_base || val >= g_lr_dll_base + LR_DLL_WINDOW)
++                    continue;
++                const int n = snprintf(frames + used, sizeof(frames) - used, "%s0x%llx",
++                    shown ? " " : "", val - g_lr_dll_base);
++                if (n <= 0 || used + static_cast<size_t>(n) + 1 >= sizeof(frames))
++                    break;
++                used += static_cast<size_t>(n);
++                shown++;
++            }
++            lr_log(RETRO_LOG_WARN, "veh.fatal: stack_candidates=%s\n", frames[0] ? frames : "(none)");
++        }
++    }
++
+     return EXCEPTION_CONTINUE_SEARCH;
+ }
+ 
+@@ -866,10 +929,93 @@ static void lr_install_vectored_exception_handler() {
+     if (g_lr_vectored_exception_handler_handle)
+         return;
+ 
++    /* 在自己的代码地址上解析自身模块基址（此时不在异常上下文里，安全） */
++    HMODULE self = nullptr;
++    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
++                               | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++            reinterpret_cast<LPCWSTR>(&lr_vectored_exception_handler), &self)
++        && self) {
++        g_lr_dll_base = reinterpret_cast<uintptr_t>(self);
++    }
++
+     g_lr_vectored_exception_handler_handle = AddVectoredExceptionHandler(1, lr_vectored_exception_handler);
+-    lr_trace("veh.install", "handle=%p", g_lr_vectored_exception_handler_handle);
++    lr_trace("veh.install", "handle=%p dll_base=%p", g_lr_vectored_exception_handler_handle,
++        reinterpret_cast<void *>(g_lr_dll_base));
+ }
+ 
++/* RETROTOOL 诊断：0xC0000409（ucrtbase abort）不经过 VEH，只能靠 terminate 处理器
++   拿到"是什么异常导致 abort"。装了之后 `veh.fatal` 抓不到的崩溃也能定位。 */
++namespace {
++void lr_dump_stack_candidates(const char *tag) {
++    unsigned long long rsp = 0;
++#if defined(_M_X64) || defined(__x86_64__)
++    rsp = reinterpret_cast<unsigned long long>(_AddressOfReturnAddress());
++#endif
++    if (!rsp || !g_lr_dll_base) {
++        lr_log(RETRO_LOG_WARN, "%s: no stack to scan\n", tag);
++        return;
++    }
++    char frames[640] = {};
++    size_t used = 0;
++    int shown = 0;
++    for (int i = 0; i < 200 && shown < 12; i++) {
++        const unsigned long long slot = rsp + static_cast<unsigned long long>(i) * 8;
++        MEMORY_BASIC_INFORMATION mbi{};
++        if (!VirtualQuery(reinterpret_cast<const void *>(slot), &mbi, sizeof(mbi))
++            || mbi.State != MEM_COMMIT)
++            continue;
++        unsigned long long val = 0;
++        memcpy(&val, reinterpret_cast<const void *>(slot), sizeof(val));
++        if (val < g_lr_dll_base || val >= g_lr_dll_base + LR_DLL_WINDOW)
++            continue;
++        const int n = snprintf(frames + used, sizeof(frames) - used, "%s0x%llx",
++            shown ? " " : "", val - g_lr_dll_base);
++        if (n <= 0 || used + static_cast<size_t>(n) + 1 >= sizeof(frames))
++            break;
++        used += static_cast<size_t>(n);
++        shown++;
++    }
++    lr_log(RETRO_LOG_WARN, "%s: stack_candidates=%s\n", tag, frames[0] ? frames : "(none)");
++}
++
++void lr_terminate_handler() {
++    lr_log(RETRO_LOG_WARN, "terminate: tid=%lu\n", static_cast<unsigned long>(GetCurrentThreadId()));
++    if (auto e = std::current_exception()) {
++        try {
++            std::rethrow_exception(e);
++        } catch (const std::exception &ex) {
++            lr_log(RETRO_LOG_WARN, "terminate: what=%s\n", ex.what());
++        } catch (...) {
++            lr_log(RETRO_LOG_WARN, "terminate: non-std exception\n");
++        }
++    } else {
++        lr_log(RETRO_LOG_WARN, "terminate: no active exception (noexcept violation or joinable thread destroyed)\n");
++    }
++    lr_dump_stack_candidates("terminate");
++    std::abort();
++}
++
++void lr_invalid_parameter_handler(const wchar_t *expr, const wchar_t *func, const wchar_t *file,
++    unsigned int line, uintptr_t) {
++    char eb[256] = {}, fb[256] = {};
++    if (expr) WideCharToMultiByte(CP_UTF8, 0, expr, -1, eb, sizeof(eb), nullptr, nullptr);
++    if (func) WideCharToMultiByte(CP_UTF8, 0, func, -1, fb, sizeof(fb), nullptr, nullptr);
++    lr_log(RETRO_LOG_WARN, "invalid_parameter: func=%s expr=%s line=%u\n", fb, eb, line);
++    lr_dump_stack_candidates("invalid_parameter");
++    std::abort();
++}
++} // namespace
++
++static void lr_install_crash_diagnostics() {
++    std::set_terminate(lr_terminate_handler);
++#ifndef NDEBUG
++#else
++    _set_invalid_parameter_handler(lr_invalid_parameter_handler);
++#endif
++    lr_trace("crashdiag.install", "terminate handler installed");
++}
++
++
+ static void lr_remove_vectored_exception_handler() {
+     if (!g_lr_vectored_exception_handler_handle)
+         return;
+@@ -878,6 +1024,8 @@ static void lr_remove_vectored_exception_handler() {
+     lr_trace("veh.remove", "handle=%p", g_lr_vectored_exception_handler_handle);
+     g_lr_vectored_exception_handler_handle = nullptr;
+ }
++#else
++static void lr_install_crash_diagnostics() {}
+ #endif
+ 
+ static void libretro_init_paths() {
+@@ -2687,6 +2835,8 @@ RETRO_API void retro_init(void) {
+     libretro_init_paths();
+ #ifdef _WIN32
+     lr_install_vectored_exception_handler();
++    /* 0xC0000409（abort）不经过 VEH，靠 terminate 处理器定位 */
++    lr_install_crash_diagnostics();
+ #endif
+     libretro_init_input_descriptors();
+     libretro_setup_controller_info();
+@@ -3591,6 +3741,9 @@ static std::string lr_get_var(const char *key) {
+         return std::string(var.value);
+     return {};
+ }
++// 内核状态探针的帧级钩子（恢复后延时对比），定义见下方「内核状态探针」一节
++static void lr_kstate_tick();
++
+ RETRO_API void retro_run(void) {
+     if (s_job.active) {
+         run_load_job();
+@@ -3614,6 +3767,7 @@ RETRO_API void retro_run(void) {
+ 
+     /* 存档可行性探针（RETROTOOL_MEM_PROBE=1）：每 5 秒统计"已提交页数"，估算快照体积。
+        4 GiB 只是地址空间；真正的存档只需已提交页。 */
++    lr_kstate_tick();
+     if (run_index % 300 == 0 && getenv("RETROTOOL_MEM_PROBE")) {
+         auto &mem_state = libretro.emuenv->mem;
+         size_t set_bits = 0;
+@@ -4389,6 +4543,15 @@ static void read_core_options() {
+      · 位图标记哪些页有数据（非零页），其余页恢复时**清 0**——v1 漏了这一步，会残留"未来"内容。
+    格式：Header + N×uint32(addr) + bitmap[(N+7)/8] + M×4096(非零页数据)
+ */
++/* RETROTOOL 即时存档：读档后重置"设备侧"的宿主状态。
++   定义在 modules/SceAudiodec/SceAudiodecUser.cpp 里（那边能拿到 AudiodecState；
++   libretro 层没有 modules 的头文件搜索路径，所以这里只做声明）。 */
++namespace retrotoollive {
++void reset_audio_decoders(EmuEnvState &emuenv);
++int restart_display_queue(EmuEnvState &emuenv);
++int force_complete_sync_objects(EmuEnvState &emuenv);
++}
++
+ struct LrStateHeader {
+     uint32_t magic;
+     uint32_t version;
+@@ -4407,6 +4570,54 @@ struct LrContextEntry {
+ static constexpr uint32_t LR_STATE_MAGIC = 0x52544C33; // 'RT' 'L' '3'
+ static constexpr uint32_t LR_STATE_VERSION = 3;
+ 
++/* 内核对象数值段（v3 的追加段，对象数存在 header->reserved 里，老存档读出来是 0 → 不恢复）。
++   为什么需要：读档把线程送回"存档时"的位置，但信号量计数还是"现在"的值，双方会永久互锁
++   （实测重力眩晕 DrawThread 卡在信号量 105、主线程卡在 106，画面就此冻结）。
++   第一版只恢复"快照里存在、现场也存在"的对象数值，不做增删——增删会让等待队列里的线程悬空。 */
++struct LrObjectEntry {
++    int32_t uid;
++    uint32_t kind;  /* 1=信号量 2=事件标志 */
++    uint32_t value; /* 信号量：计数；事件标志：标志位 */
++    uint32_t pad;
++};
++static constexpr uint32_t LR_OBJ_SEMAPHORE = 1;
++static constexpr uint32_t LR_OBJ_EVENT_FLAG = 2;
++
++static void lr_state_collect_objects(std::vector<LrObjectEntry> &out) {
++    auto &objects = libretro.emuenv->kernel.objects;
++    objects.for_each<Semaphore>([&out](Semaphore &sem) {
++        out.push_back({ static_cast<int32_t>(sem.uid), LR_OBJ_SEMAPHORE,
++            static_cast<uint32_t>(sem.savestate_get_val()), 0 });
++    });
++    objects.for_each<EventFlag>([&out](EventFlag &ef) {
++        out.push_back({ static_cast<int32_t>(ef.uid), LR_OBJ_EVENT_FLAG, ef.savestate_get_flags(), 0 });
++    });
++}
++
++static size_t lr_state_apply_objects(const LrObjectEntry *entries, size_t count,
++    size_t &sem_count, size_t &ef_count, size_t &missing) {
++    auto &objects = libretro.emuenv->kernel.objects;
++    sem_count = ef_count = missing = 0;
++    for (size_t i = 0; i < count; i++) {
++        if (entries[i].kind == LR_OBJ_SEMAPHORE) {
++            if (auto sem = objects.find<Semaphore>(static_cast<SceUID>(entries[i].uid))) {
++                sem->savestate_set_val(static_cast<SceInt32>(entries[i].value));
++                sem_count++;
++            } else {
++                missing++;
++            }
++        } else if (entries[i].kind == LR_OBJ_EVENT_FLAG) {
++            if (auto ef = objects.find<EventFlag>(static_cast<SceUID>(entries[i].uid))) {
++                ef->savestate_set_flags(entries[i].value);
++                ef_count++;
++            } else {
++                missing++;
++            }
++        }
++    }
++    return sem_count + ef_count;
++}
++
+ static bool lr_state_pages_available() {
+     if (!libretro.emuenv)
+         return false;
+@@ -4415,6 +4626,16 @@ static bool lr_state_pages_available() {
+        开发者可用核心选项 retrotoollive_state_experiment=1 打开实验。 */
+     if (lr_get_var("retrotoollive_state_experiment").empty())
+         return false;
++    /* 恢复要靠"分配名字"把设备/渲染相关的页排除掉（见 lr_keep_list）。名字表为空说明
++       PAGE_NAME_TRACKING 没开，此时恢复会把 GPU 内存一起回滚 → 读档必然冻结。
++       宁可对外不支持，也不要交付一个必然冻结的即时存档。 */
++    if (libretro.emuenv->mem.page_name_map.empty()) {
++        static std::atomic<bool> warned{ false };
++        if (!warned.exchange(true))
++            lr_log(RETRO_LOG_WARN,
++                "state: page_name_map is empty (PAGE_NAME_TRACKING off) -> save states disabled\n");
++        return false;
++    }
+     return !libretro.emuenv->mem.use_page_table;
+ }
+ 
+@@ -4452,6 +4673,342 @@ static bool lr_page_is_zero(const uint8_t *p) {
+     return true;
+ }
+ 
++/* ===== 内核状态探针（诊断用：设环境变量 RETROTOOL_KSTATE=1 打开） =====
++   3.26 的结论是「恢复只写回 guest RAM + CPU 上下文不够，内核对象状态没进快照」。
++   在动手做内核对象序列化之前，先把「到底要对齐什么」量出来：dump 每个 guest 线程的
++   id / status / waitType / waitId / pc，保存时留一份，恢复时和现场逐线程对比。
++   对比结果里的 waitChanged 就是「同一个线程等待的内核对象变了」的数量——这正是恢复
++   必须对账（而不是简单写寄存器）的部分。 */
++struct LrThreadSnap {
++    SceUID id;
++    uint32_t status;
++    uint32_t wait_type;
++    SceUID wait_id;
++    uint32_t pc;
++    int priority;
++    uint32_t exit_status;
++    char name[32];
++};
++
++/* 诊断开关：环境变量 RETROTOOL_KSTATE=1 或核心选项 retrotoollive_kstate
++   （前端菜单"PSV 即时存档（实验）"会下发）。每秒最多查一次，避免热路径里反复分配字符串。 */
++static bool lr_kstate_enabled() {
++    static std::atomic<bool> cached{ false };
++    static std::atomic<uint64_t> checked_at{ 0 };
++    const uint64_t now = GetTickCount64();
++    if (now - checked_at.load(std::memory_order_relaxed) > 1000) {
++        checked_at.store(now, std::memory_order_relaxed);
++        const bool on = std::getenv("RETROTOOL_KSTATE") != nullptr
++            || !lr_get_var("retrotoollive_kstate").empty();
++        cached.store(on, std::memory_order_relaxed);
++    }
++    return cached.load(std::memory_order_relaxed);
++}
++
++/* 控制实验开关：恢复时只统计、不真正写 guest 内存 */
++static bool lr_state_nowrite() {
++    static const bool on = std::getenv("RETROTOOL_STATE_NOWRITE") != nullptr;
++    return on;
++}
++
++/* 实验开关：恢复时不把"存档时为全零"的页清 0（只写回有数据的页） */
++static bool lr_state_noclear() {
++    static const bool on = std::getenv("RETROTOOL_STATE_NOCLEAR") != nullptr;
++    return on;
++}
++
++/* 取某个页的分配名字（诊断用）。
++   注意：alloc() 只在**分配的首页**记名字，所以对没有名字的页向上找最近的有名页，
++   近似表示"它属于哪块分配"。mem_name() 内部不判空，这里自己查表。 */
++static const char *lr_page_name(uint32_t addr) {
++    if (!libretro.emuenv)
++        return "?";
++    auto &m = libretro.emuenv->mem.page_name_map;
++    if (m.empty())
++        return "?";
++    auto it = m.upper_bound(static_cast<int>(addr / 0x1000));
++    if (it == m.begin())
++        return "?";
++    --it;
++    return it->second.c_str();
++}
++
++/* 实验开关：按分配名字过滤"哪些页参与恢复"。
++   RETROTOOL_STATE_KEEP=a,b,c  → 名字命中任一项的页**不恢复**（保持"现在"的内容）
++   RETROTOOL_STATE_ONLY=a,b,c  → **只有**名字命中任一项的页才恢复
++   例：KEEP=gpu_mem,fragment_usse,sceGxm —— 不把渲染管线状态回滚到存档时刻。 */
++static std::vector<std::string> lr_parse_name_list(const char *v) {
++    std::vector<std::string> out;
++    if (!v)
++        return out;
++    const std::string s(v);
++    size_t pos = 0;
++    while (pos <= s.size()) {
++        const size_t comma = s.find(',', pos);
++        const std::string item = s.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
++        if (!item.empty())
++            out.push_back(item);
++        if (comma == std::string::npos)
++            break;
++        pos = comma + 1;
++    }
++    return out;
++}
++
++/* 设备/渲染相关的分配名：这些页**默认不参与回滚**。
++   理由：GPU 内存（gpu_mem）、着色器微码（fragment_usse）、Gxm 同步对象与显示队列 entry
++   都属于"设备状态"；宿主侧的渲染器/显示线程永远是"现在"的，把这些页回滚到存档时刻会让
++   guest 与渲染器对不上账——实测 VitaPong 读档后画面冻结（6 次里 4 次），
++   保留它们之后 6/6 正常，且球轨迹逐秒吻合存档点。
++
++   `SceLibcMalloc` 同理但原因不同：guest 的 libc 堆里放着**解码器的输出缓冲**，
++   宿主侧的 FFmpeg 上下文持有指向这些缓冲的指针。把堆回滚掉，解码器就拿着
++   "已经不存在"的缓冲去解码——实测重力眩晕读档后 abort（崩溃点 aac_decode_frame_int）。
++   加进来之后不再崩（进程能跑完整轮）。
++   代价：游戏自己 malloc 出来的数据不会被回滚（实测这部分只占差异页的少数）。
++
++   RETROTOOL_STATE_KEEP 可覆盖这份默认值，RETROTOOL_STATE_ONLY 可反过来说"只恢复这些"。 */
++static const std::vector<std::string> &lr_keep_list() {
++    static const std::vector<std::string> v = [] {
++        if (const char *env = std::getenv("RETROTOOL_STATE_KEEP"))
++            return lr_parse_name_list(env);
++        return lr_parse_name_list("gpu_mem,fragment_usse,sceGxm,SceLibcMalloc");
++    }();
++    return v;
++}
++
++static const std::vector<std::string> &lr_only_list() {
++    static const std::vector<std::string> v = lr_parse_name_list(std::getenv("RETROTOOL_STATE_ONLY"));
++    return v;
++}
++
++static bool lr_name_hits(uint32_t addr, const std::vector<std::string> &list) {
++    if (list.empty())
++        return false;
++    const char *name = lr_page_name(addr);
++    if (!name || !*name)
++        return false;
++    for (auto &item : list) {
++        if (std::strstr(name, item.c_str()))
++            return true;
++    }
++    return false;
++}
++
++/* 实验开关：只跳过 [LO,HI) 地址段里的页（十六进制），用来二分定位冻结来源。
++   两个都未设置时为 0，不影响正常恢复。 */
++static bool lr_state_skip_range(uint32_t addr) {
++    static const uint32_t lo = [] {
++        const char *s = std::getenv("RETROTOOL_STATE_SKIP_LO");
++        return s ? static_cast<uint32_t>(std::strtoul(s, nullptr, 16)) : 0u;
++    }();
++    static const uint32_t hi = [] {
++        const char *s = std::getenv("RETROTOOL_STATE_SKIP_HI");
++        return s ? static_cast<uint32_t>(std::strtoul(s, nullptr, 16)) : 0u;
++    }();
++    return hi > lo && addr >= lo && addr < hi;
++}
++
++static const char *lr_status_name(uint32_t status) {
++    switch (status) {
++    case SCE_KERNEL_THREAD_STATUS_RUNNING: return "running";
++    case SCE_KERNEL_THREAD_STATUS_READY: return "ready";
++    case SCE_KERNEL_THREAD_STATUS_WAITING: return "waiting";
++    case SCE_KERNEL_THREAD_STATUS_DORMANT: return "dormant";
++    case SCE_KERNEL_THREAD_STATUS_SUSPENDED: return "suspended";
++    case SCE_KERNEL_THREAD_STATUS_DELETED: return "deleted";
++    default: return "?";
++    }
++}
++
++static std::vector<LrThreadSnap> lr_capture_thread_snaps() {
++    std::vector<LrThreadSnap> out;
++    if (!libretro.emuenv)
++        return out;
++    /* 先只拷贝 shared_ptr，出了 kernel.mutex 再逐个问 info()——info() 要拿线程自己的锁，
++       在线程被暂停时不会互相等；但避免 kernel.mutex → thread.mutex 的顺序争议。 */
++    std::vector<ThreadStatePtr> list;
++    {
++        auto &kernel = libretro.emuenv->kernel;
++        const std::lock_guard<std::mutex> lock(kernel.mutex);
++        list.reserve(kernel.threads.size());
++        for (auto &kv : kernel.threads)
++            if (kv.second)
++                list.push_back(kv.second);
++    }
++    out.reserve(list.size());
++    for (auto &th : list) {
++        if (!th->cpu || !th->cpu->cpu)
++            continue;
++        const SceKernelThreadInfo info = th->info();
++        LrThreadSnap s{};
++        s.id = th->id;
++        s.status = info.status;
++        s.wait_type = info.waitType;
++        s.wait_id = info.waitId;
++        s.pc = th->cpu->cpu->get_pc();
++        s.priority = info.currentPriority;
++        s.exit_status = static_cast<uint32_t>(info.exitStatus);
++        strncpy(s.name, info.name, sizeof(s.name) - 1);
++        out.push_back(s);
++    }
++    return out;
++}
++
++static void lr_dump_thread_snaps(const char *tag, const std::vector<LrThreadSnap> &snaps) {
++    if (!lr_kstate_enabled())
++        return;
++    int running = 0, waiting = 0, dormant = 0, other = 0;
++    for (auto &s : snaps) {
++        switch (s.status) {
++        case SCE_KERNEL_THREAD_STATUS_RUNNING: running++; break;
++        case SCE_KERNEL_THREAD_STATUS_READY: running++; break;
++        case SCE_KERNEL_THREAD_STATUS_WAITING: waiting++; break;
++        case SCE_KERNEL_THREAD_STATUS_DORMANT: dormant++; break;
++        default: other++; break;
++        }
++    }
++    lr_log(RETRO_LOG_INFO,
++        "kstate[%s]: threads=%zu running=%d waiting=%d dormant=%d other=%d\n",
++        tag, snaps.size(), running, waiting, dormant, other);
++    for (auto &s : snaps) {
++        lr_log(RETRO_LOG_INFO,
++            "kstate[%s]:   id=%d name=%s status=%s(0x%x) wait=0x%x/id=%d pc=0x%08x prio=%d exit=0x%08x\n",
++            tag, static_cast<int>(s.id), s.name, lr_status_name(s.status), s.status,
++            s.wait_type, static_cast<int>(s.wait_id), s.pc, s.priority, s.exit_status);
++    }
++}
++
++/* 把「保存时」和「现在」两份线程状态逐 id 对比，只打差异。 */
++static void lr_diff_thread_snaps(const char *tag, const std::vector<LrThreadSnap> &saved) {
++    if (!lr_kstate_enabled())
++        return;
++    const auto now = lr_capture_thread_snaps();
++    int same = 0, status_changed = 0, wait_changed = 0, added = 0, gone = 0;
++    for (auto &n : now) {
++        const LrThreadSnap *match = nullptr;
++        for (auto &s : saved) {
++            if (s.id == n.id) {
++                match = &s;
++                break;
++            }
++        }
++        if (!match) {
++            added++;
++            lr_log(RETRO_LOG_WARN,
++                "kstate[%s]: + id=%d status=%s wait=0x%x/id=%d pc=0x%08x (not in snapshot)\n",
++                tag, static_cast<int>(n.id), lr_status_name(n.status), n.wait_type,
++                static_cast<int>(n.wait_id), n.pc);
++            continue;
++        }
++        const bool status_same = match->status == n.status;
++        const bool wait_same = (match->wait_type == n.wait_type) && (match->wait_id == n.wait_id);
++        if (status_same && wait_same) {
++            same++;
++            continue;
++        }
++        if (!status_same)
++            status_changed++;
++        if (!wait_same)
++            wait_changed++;
++        lr_log(RETRO_LOG_WARN,
++            "kstate[%s]: * id=%d name=%s saved{%s wait=0x%x/id=%d pc=0x%08x} now{%s wait=0x%x/id=%d pc=0x%08x exit=0x%08x}\n",
++            tag, static_cast<int>(n.id), n.name,
++            lr_status_name(match->status), match->wait_type, static_cast<int>(match->wait_id), match->pc,
++            lr_status_name(n.status), n.wait_type, static_cast<int>(n.wait_id), n.pc, n.exit_status);
++    }
++    for (auto &s : saved) {
++        bool found = false;
++        for (auto &n : now) {
++            if (n.id == s.id) {
++                found = true;
++                break;
++            }
++        }
++        if (!found) {
++            gone++;
++            lr_log(RETRO_LOG_WARN, "kstate[%s]: - id=%d status=%s (gone since snapshot)\n",
++                tag, static_cast<int>(s.id), lr_status_name(s.status));
++        }
++    }
++    lr_log(RETRO_LOG_INFO,
++        "kstate[%s]: same=%d statusChanged=%d waitChanged=%d added=%d gone=%d total=%zu\n",
++        tag, same, status_changed, wait_changed, added, gone, now.size());
++}
++
++/* 保存时刻的线程状态快照，供恢复时对比 */
++static std::vector<LrThreadSnap> g_kstate_saved;
++/* 恢复完成后延迟若干帧再对比一次（看看线程有没有真的继续跑） */
++static std::atomic<int> g_kstate_diff_countdown{ 0 };
++
++static void lr_kstate_tick() {
++    if (!lr_kstate_enabled())
++        return;
++    const int left = g_kstate_diff_countdown.load(std::memory_order_relaxed);
++    if (left <= 0)
++        return;
++    g_kstate_diff_countdown.store(left - 1, std::memory_order_relaxed);
++    if (left == 1)
++        lr_diff_thread_snaps("after-1s", g_kstate_saved);
++}
++
++/* ===== 暂停所有 guest 线程 =====
++   Vita3K 里每个 guest 线程都是独立 host 线程，跑在 ThreadState::run_loop 的 JIT 循环里。
++   kernel.pause_threads() 给每个线程置 holds.pause 并 stop(cpu)，线程在下一个块边界自己
++   走进 wait_while_held() 停住（status 从 running 变成 suspended），此时寄存器和 PC 才稳定。
++   不暂停就直接 save_context()，等于和运行中的线程抢同一个 CPUState：实测保存会卡死
++   （见 handover/3.26 §12:32）。
++   返回 parked 的线程数；超时返回 false（调用方负责 resume）。 */
++static bool lr_wait_guests_parked(int timeout_ms, int &total, int &parked, int &waited_ms) {
++    auto &kernel = libretro.emuenv->kernel;
++    const auto start = std::chrono::steady_clock::now();
++    const auto deadline = start + std::chrono::milliseconds(timeout_ms);
++    for (;;) {
++        total = 0;
++        parked = 0;
++        {
++            const std::lock_guard<std::mutex> lock(kernel.mutex);
++            for (auto &kv : kernel.threads) {
++                auto &th = kv.second;
++                if (!th)
++                    continue;
++                total++;
++                if (th->get_status() != ThreadStatus::running)
++                    parked++;
++            }
++        }
++        const auto now = std::chrono::steady_clock::now();
++        if (parked == total) {
++            waited_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
++            return true;
++        }
++        if (now >= deadline) {
++            waited_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++}
++
++/* 暂停 guest 线程；already 为 true 表示此前就是暂停状态（不是我们暂停的，不要替别人恢复）。
++   注意：Vita3K 的 holds.pause 故意不让 status 变成 suspended（Holds::shown() 只看 debugger/vm），
++   所以"status != running"只能等到本来就在 wait/dormant 的线程。等不满不再中止——继续快照，
++   把停住比例写进日志；真正卡死的线程（在 host 侧内核调用里阻塞）寄存器本来就是静止的。 */
++static bool lr_pause_guests(bool &already, int &total, int &parked, int &waited_ms) {
++    auto &kernel = libretro.emuenv->kernel;
++    already = kernel.is_threads_paused();
++    if (!already)
++        kernel.pause_threads();
++    return lr_wait_guests_parked(1000, total, parked, waited_ms);
++}
++
++static void lr_resume_guests(bool already) {
++    if (!already && libretro.emuenv)
++        libretro.emuenv->kernel.resume_threads();
++}
++
+ RETRO_API size_t retro_serialize_size(void) {
+     if (!lr_state_pages_available())
+         return 0;
+@@ -4467,70 +5024,154 @@ RETRO_API size_t retro_serialize_size(void) {
+         if (kv.second && kv.second->cpu && kv.second->cpu->cpu)
+             ctx++;
+     }
+-    return sizeof(LrStateHeader) + ctx * sizeof(LrContextEntry) + pages * sizeof(uint32_t) +
+-           (pages + 7) / 8 + data_pages * 0x1000;
++    std::vector<LrObjectEntry> objects;
++    lr_state_collect_objects(objects);
++    return sizeof(LrStateHeader) + ctx * sizeof(LrContextEntry)
++        + objects.size() * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++        + (pages + 7) / 8 + data_pages * 0x1000;
+ }
+ 
+ RETRO_API bool retro_serialize(void *data, size_t size) {
+     if (!lr_state_pages_available() || !data || size < sizeof(LrStateHeader))
+         return false;
+-    auto *out = static_cast<uint8_t *>(data);
+-    auto *header = reinterpret_cast<LrStateHeader *>(out);
+-    size_t pages = 0, data_pages = 0;
+-    lr_state_for_each_page([&](uint32_t, uint8_t *host) {
+-        pages++;
+-        if (!lr_page_is_zero(host))
+-            data_pages++;
+-        return true;
+-    });
+-    size_t ctx_count = 0;
+-    for (auto &kv : libretro.emuenv->kernel.threads) {
+-        if (kv.second && kv.second->cpu && kv.second->cpu->cpu)
+-            ctx_count++;
++
++    /* ★ 挑一个"显示队列空闲"的时刻再存档。
++       Vita3K 的显示回调是通过 display_thread->run_guest_function() 从**宿主线程**进入 guest
++       runloop 的（PPSSPP 作者把这条列为 savestate 的头号雷区）。如果存档正好落在这段嵌套
++       runloop 里，回滚内存后回调返回垃圾，SceGxmDisplayQueue 线程会异常退出（实测
++       now{dormant exit=0x04da9739}）→ 显示管线断掉 → DrawThread 永远等信号 → 画面永久冻结。
++       这个线程只在跑回调时才是 running，所以"等到它不是 running"就等价于"回调已结束"。 */
++    {
++        auto &kernel = libretro.emuenv->kernel;
++        auto &gxm = libretro.emuenv->gxm;
++        const auto wait_start = std::chrono::steady_clock::now();
++        int waited_ms = 0;
++        if (gxm.display_queue_thread > 0) {
++            auto dq = kernel.get_thread(gxm.display_queue_thread);
++            if (dq) {
++                while (dq->get_status() == ThreadStatus::running) {
++                    if (std::chrono::duration_cast<std::chrono::milliseconds>(
++                            std::chrono::steady_clock::now() - wait_start).count() > 300)
++                        break;
++                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++                }
++                waited_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                    std::chrono::steady_clock::now() - wait_start).count());
++            }
++        }
++        /* 一律记录（含 0ms）：用来确认 display_queue_thread 到底有没有取到，
++           以及这次存档是不是恰好落在显示回调里。 */
++        if (lr_kstate_enabled())
++            lr_log(RETRO_LOG_INFO, "serialize: display_queue_thread=%d idle_wait=%dms\n",
++                static_cast<int>(gxm.display_queue_thread), waited_ms);
++    }
++
++    /* 保存也必须在 guest 线程静止时做：save_context() 读的是运行中的 JIT 寄存器组，
++       与正在跑的线程并发会卡死（不暂停时实测无 SAVE 日志、进程还在出画面）。 */
++    const auto t0 = std::chrono::steady_clock::now();
++    bool already = false;
++    int total = 0, parked = 0, wait_ms = 0;
++    const bool all_parked = lr_pause_guests(already, total, parked, wait_ms);
++    if (!all_parked)
++        lr_log(RETRO_LOG_WARN, "serialize: only %d/%d guest threads stopped in %dms, saving anyway\n",
++            parked, total, wait_ms);
++    const auto t_parked = std::chrono::steady_clock::now();
++    if (lr_kstate_enabled()) {
++        g_kstate_saved = lr_capture_thread_snaps();
++        lr_dump_thread_snaps("save", g_kstate_saved);
+     }
+-    const size_t bitmap_bytes = (pages + 7) / 8;
+-    const size_t need = sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry) +
+-                        pages * sizeof(uint32_t) + bitmap_bytes + data_pages * 0x1000;
+-    if (size < need)
+-        return false;
+ 
+-    header->magic = LR_STATE_MAGIC;
+-    header->version = LR_STATE_VERSION;
+-    header->page_count = static_cast<uint32_t>(pages);
+-    header->data_count = static_cast<uint32_t>(data_pages);
+-    header->context_count = static_cast<uint32_t>(ctx_count);
+-    header->reserved = 0;
++    auto *out = static_cast<uint8_t *>(data);
++    bool ok = false;
++    size_t pages = 0, data_pages = 0, ctx_count = 0, need = 0;
++    do {
++        lr_state_for_each_page([&](uint32_t, uint8_t *host) {
++            pages++;
++            if (!lr_page_is_zero(host))
++                data_pages++;
++            return true;
++        });
++        for (auto &kv : libretro.emuenv->kernel.threads) {
++            if (kv.second && kv.second->cpu && kv.second->cpu->cpu)
++                ctx_count++;
++        }
++        const size_t bitmap_bytes = (pages + 7) / 8;
++        /* 内核对象数值段：先用完整长度算；缓冲不够就把这一段丢掉（宁可少恢复对象，
++           也不要在存档过程中失败——前端是按 retro_serialize_size() 一次分配的）。 */
++        std::vector<LrObjectEntry> objects;
++        lr_state_collect_objects(objects);
++        auto compute_need = [&](size_t obj_count) {
++            return sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++                + obj_count * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++                + bitmap_bytes + data_pages * 0x1000;
++        };
++        need = compute_need(objects.size());
++        if (size < need) {
++            objects.clear();
++            need = compute_need(0);
++        }
++        if (size < need)
++            break;
+ 
+-    /* 先写各 guest 线程的 CPU 上下文 */
+-    auto *ctx_base = reinterpret_cast<LrContextEntry *>(out + sizeof(LrStateHeader));
+-    size_t ci = 0;
+-    for (auto &kv : libretro.emuenv->kernel.threads) {
+-        auto &th = kv.second;
+-        if (!th || !th->cpu || !th->cpu->cpu)
+-            continue;
+-        ctx_base[ci].thread_id = static_cast<uint32_t>(th->id);
+-        ctx_base[ci].status = static_cast<uint32_t>(th->get_status());
+-        ctx_base[ci].ctx = th->cpu->cpu->save_context();
+-        ci++;
+-    }
+-
+-    uint8_t *addr_base = out + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry);
+-    uint8_t *bitmap = addr_base + pages * sizeof(uint32_t);
+-    memset(bitmap, 0, bitmap_bytes);
+-    uint8_t *data_base = bitmap + bitmap_bytes;
+-    size_t i = 0, di = 0;
+-    lr_state_for_each_page([&](uint32_t addr, uint8_t *host) {
+-        reinterpret_cast<uint32_t *>(addr_base)[i] = addr;
+-        if (!lr_page_is_zero(host)) {
+-            bitmap[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
+-            memcpy(data_base + di * 0x1000, host, 0x1000);
+-            di++;
++        auto *header = reinterpret_cast<LrStateHeader *>(out);
++        header->magic = LR_STATE_MAGIC;
++        header->version = LR_STATE_VERSION;
++        header->page_count = static_cast<uint32_t>(pages);
++        header->data_count = static_cast<uint32_t>(data_pages);
++        header->context_count = static_cast<uint32_t>(ctx_count);
++        header->reserved = static_cast<uint32_t>(objects.size());
++
++        /* 先写各 guest 线程的 CPU 上下文 */
++        auto *ctx_base = reinterpret_cast<LrContextEntry *>(out + sizeof(LrStateHeader));
++        size_t ci = 0;
++        for (auto &kv : libretro.emuenv->kernel.threads) {
++            auto &th = kv.second;
++            if (!th || !th->cpu || !th->cpu->cpu)
++                continue;
++            ctx_base[ci].thread_id = static_cast<uint32_t>(th->id);
++            ctx_base[ci].status = static_cast<uint32_t>(th->get_status());
++            ctx_base[ci].ctx = th->cpu->cpu->save_context();
++            ci++;
+         }
+-        i++;
+-        return true;
+-    });
+-    lr_log(RETRO_LOG_INFO, "serialize: pages=%zu data=%zu ctx=%zu bytes=%zu\n", pages, data_pages, ctx_count, need);
+-    return i == pages && di == data_pages;
++
++        /* 紧跟上下文之后写内核对象数值段 */
++        auto *obj_base = reinterpret_cast<LrObjectEntry *>(
++            out + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry));
++        for (size_t i = 0; i < objects.size(); i++)
++            obj_base[i] = objects[i];
++
++        uint8_t *addr_base = out + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++            + objects.size() * sizeof(LrObjectEntry);
++        uint8_t *bitmap = addr_base + pages * sizeof(uint32_t);
++        memset(bitmap, 0, bitmap_bytes);
++        uint8_t *data_base = bitmap + bitmap_bytes;
++        size_t i = 0, di = 0;
++        lr_state_for_each_page([&](uint32_t addr, uint8_t *host) {
++            reinterpret_cast<uint32_t *>(addr_base)[i] = addr;
++            if (!lr_page_is_zero(host)) {
++                bitmap[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
++                memcpy(data_base + di * 0x1000, host, 0x1000);
++                di++;
++            }
++            i++;
++            return true;
++        });
++        ok = (i == pages && di == data_pages);
++    } while (false);
++
++    const auto t_copied = std::chrono::steady_clock::now();
++    lr_resume_guests(already);
++    const int pause_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(t_parked - t0).count());
++    const int save_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(t_copied - t_parked).count());
++    const int total_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::steady_clock::now() - t0).count());
++    lr_log(RETRO_LOG_INFO,
++        "serialize: ok=%d parked=%d/%d park=%dms save=%dms total=%dms pages=%zu data=%zu ctx=%zu bytes=%zu\n",
++        ok ? 1 : 0, parked, total, pause_ms, save_ms, total_ms, pages, data_pages, ctx_count, need);
++    return ok;
+ }
+ 
+ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+@@ -4543,68 +5184,190 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+     const size_t pages = header->page_count;
+     const size_t data_pages = header->data_count;
+     const size_t ctx_count = header->context_count;
++    const size_t obj_count = header->reserved; /* 老存档为 0 */
+     const size_t bitmap_bytes = (pages + 7) / 8;
+-    const size_t need = sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry) +
+-                        pages * sizeof(uint32_t) + bitmap_bytes + data_pages * 0x1000;
++    const size_t need = sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++        + obj_count * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++        + bitmap_bytes + data_pages * 0x1000;
+     if (size < need)
+         return false;
+ 
+-    /* ★ 恢复必须在 guest 线程静止时进行：Vita3K 自带"回系统桌面暂停"的机制，
+-       用 kernel.pause_threads() + 等所有线程不在 running 状态即可。 */
+-    auto &kernel = libretro.emuenv->kernel;
+-    kernel.pause_threads();
+-    bool all_parked = false;
+-    for (int spin = 0; spin < 500 && !all_parked; spin++) {
+-        all_parked = true;
+-        for (auto &kv : kernel.threads) {
+-            auto &th = kv.second;
+-            if (th && th->get_status() == ThreadStatus::running) { all_parked = false; break; }
+-        }
+-        if (!all_parked)
+-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+-    }
++    /* ★ 恢复必须在 guest 线程静止时进行。Vita3K 的 pause_threads() 会把线程停在安全点，
++       但 holds.pause 不体现在 status 上（Holds::shown() 只看 debugger/vm），所以拿
++       "status != running" 当停住判据永远等不满；等不到也继续——仍显示 running 的线程
++       如果卡在 host 侧内核调用里，它本来就不执行 guest 代码。 */
++    bool already = false;
++    int total = 0, parked = 0, wait_ms = 0;
++    const auto t0 = std::chrono::steady_clock::now();
++    const bool all_parked = lr_pause_guests(already, total, parked, wait_ms);
+     if (!all_parked) {
+-        kernel.resume_threads();
+-        lr_log(RETRO_LOG_WARN, "unserialize: guest threads did not park in 500ms, aborted\n");
+-        return false;
++        lr_log(RETRO_LOG_WARN, "unserialize: only %d/%d guest threads stopped in %dms, restoring anyway\n",
++            parked, total, wait_ms);
++        {
++            const std::lock_guard<std::mutex> lock(libretro.emuenv->kernel.mutex);
++            for (auto &kv : libretro.emuenv->kernel.threads) {
++                auto &th = kv.second;
++                if (!th || th->get_status() != ThreadStatus::running)
++                    continue;
++                const uint32_t pc = (th->cpu && th->cpu->cpu) ? th->cpu->cpu->get_pc() : 0;
++                lr_log(RETRO_LOG_WARN, "unserialize: thread still running id=%d pc=0x%08x\n",
++                    static_cast<int>(th->id), pc);
++            }
++        }
+     }
+     if (libretro.emuenv->renderer)
+         libretro.emuenv->renderer->paused.store(true, std::memory_order_relaxed);
++    lr_diff_thread_snaps("load-before", g_kstate_saved);
+ 
+-    const uint8_t *addr_base = in + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry);
++    const uint8_t *obj_base = in + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry);
++    const uint8_t *addr_base = obj_base + obj_count * sizeof(LrObjectEntry);
+     const uint8_t *bitmap = addr_base + pages * sizeof(uint32_t);
+     const uint8_t *data_base = bitmap + bitmap_bytes;
+     uint8_t *base = libretro.emuenv->mem.memory.get();
+-    size_t restored = 0, cleared = 0, skipped = 0, di = 0;
++    size_t restored = 0, cleared = 0, skipped = 0, unchanged = 0, guarded = 0, kept = 0, di = 0;
++    std::vector<uint32_t> changed_pages; /* 诊断：被回滚的页地址，用来定位冻结来源 */
++    const bool kstate = lr_kstate_enabled();
++    if (kstate)
++        changed_pages.reserve(8192);
++
++    /* ★ 保护区：活着的 guest 线程的栈 / TLS 属于"现在"的状态。
++       把它们的页回滚到存档时刻，等于把正在使用中的栈帧清掉——实测后果是该线程当场退出
++       （VitaPong：id=41 从 waiting 变 dormant，且 skipWait=3 说明一个寄存器都没写过，
++       所以根因在"写内存"而不是"写寄存器"）。这些页一律不恢复。 */
++    std::vector<std::pair<uint32_t, uint32_t>> guards;
++    {
++        const std::lock_guard<std::mutex> lock(libretro.emuenv->kernel.mutex);
++        for (auto &kv : libretro.emuenv->kernel.threads) {
++            auto &th = kv.second;
++            if (!th)
++                continue;
++            const Address s = th->stack.get();
++            if (s && th->stack_size > 0)
++                guards.emplace_back(s, s + static_cast<uint32_t>(th->stack_size));
++            const Address t = th->tls.get();
++            if (t && libretro.emuenv->kernel.tls_msize)
++                guards.emplace_back(t, t + libretro.emuenv->kernel.tls_msize);
++        }
++    }
++    auto in_guard = [&guards](uint32_t addr) {
++        for (auto &g : guards) {
++            if (addr >= g.first && addr < g.second)
++                return true;
++        }
++        return false;
++    };
++
++    /* 按 VirtualAlloc 区域批量改保护：逐页 VirtualProtect 会对 20+ 个线程做一次
++       TLB shootdown，实测 13.6 万页要 18 秒。这里做成"每区域两次"，并且内容相同的
++       页直接跳过（存档到现在没动过的页占绝大多数）。 */
++    static const uint8_t zero_page[0x1000] = {};
++    auto is_readable_prot = [](DWORD prot) {
++        return prot == PAGE_READONLY || prot == PAGE_READWRITE ||
++               prot == PAGE_EXECUTE_READ || prot == PAGE_EXECUTE_READWRITE ||
++               prot == PAGE_WRITECOPY || prot == PAGE_EXECUTE_WRITECOPY;
++    };
++    uint8_t *region_begin = nullptr;
++    uint8_t *region_end = nullptr;
++    DWORD region_prot = 0;
++    bool region_ok = false;
++    uint8_t *run_begin = nullptr;
++    uint8_t *run_end = nullptr;
++    std::vector<std::pair<uint8_t *, const uint8_t *>> pending;
++    pending.reserve(8192);
++    auto flush_region = [&]() {
++        if (!pending.empty() && VirtualProtect(run_begin, static_cast<SIZE_T>(run_end - run_begin),
++                                               PAGE_READWRITE, &region_prot)) {
++            for (auto &p : pending)
++                memcpy(p.first, p.second, 0x1000);
++            DWORD ignored = 0;
++            VirtualProtect(run_begin, static_cast<SIZE_T>(run_end - run_begin), region_prot, &ignored);
++        } else {
++            skipped += pending.size();
++        }
++        pending.clear();
++        run_begin = nullptr;
++        run_end = nullptr;
++    };
++    /* ★ 写两遍。实测失败模式是"写内存期间某个 guest 线程从内核等待里醒来、跑了宿主代码并把
++       '现在'的数据又写回来"，导致内存半新半旧、游戏冻结（4 次重复里 2 次）。第二遍只重写
++       那些在第一遍之后又被改掉的页（memcmp 直接跳过其余页），成本很低，但把竞态窗口压小。 */
+     for (size_t i = 0; i < pages; i++) {
+         const uint32_t addr = reinterpret_cast<const uint32_t *>(addr_base)[i];
+-        if (addr > (4u << 30) - 0x1000) { skipped++; continue; }
+-        uint8_t *host = base + addr;
+-        MEMORY_BASIC_INFORMATION mbi;
+-        if (VirtualQuery(host, &mbi, sizeof(mbi)) == 0 || mbi.State != MEM_COMMIT) { skipped++; continue; }
+-        const DWORD prot = mbi.Protect & 0xFF;
+-        const bool readable = (prot == PAGE_READONLY) || (prot == PAGE_READWRITE) ||
+-                              (prot == PAGE_EXECUTE_READ) || (prot == PAGE_EXECUTE_READWRITE) ||
+-                              (prot == PAGE_WRITECOPY) || (prot == PAGE_EXECUTE_WRITECOPY);
+-        if (!readable) { skipped++; continue; }
+-        /* 关键：写入前显式改成可写。Vita3K 用页保护 + VEH 处理写保护，
+-           直接 memcpy 到受保护页会触发异常风暴，和模拟器线程抢锁 → 死锁。 */
+-        DWORD old_prot = 0;
+-        if (!VirtualProtect(host, 0x1000, PAGE_READWRITE, &old_prot)) { skipped++; continue; }
+         const bool has_data = (bitmap[i / 8] >> (i % 8)) & 1u;
+-        if (has_data) {
+-            memcpy(host, data_base + di * 0x1000, 0x1000);
++        const uint8_t *src = has_data ? (data_base + di * 0x1000) : zero_page;
++        if (has_data)
+             di++;
+-            restored++;
+-        } else {
+-            memset(host, 0, 0x1000);   /* 存档时是零页 → 恢复时必须清 0，否则残留"未来"内容 */
+-            cleared++;
++        if (addr > (4u << 30) - 0x1000) { skipped++; continue; }
++        if (in_guard(addr)) { guarded++; continue; }
++        uint8_t *host = base + addr;
++        if (host < region_begin || host >= region_end) {
++            flush_region();
++            MEMORY_BASIC_INFORMATION mbi;
++            if (VirtualQuery(host, &mbi, sizeof(mbi)) == 0) {
++                region_begin = region_end = nullptr;
++                region_ok = false;
++                skipped++;
++                continue;
++            }
++            region_begin = static_cast<uint8_t *>(mbi.BaseAddress);
++            region_end = region_begin + mbi.RegionSize;
++            region_prot = mbi.Protect & 0xFF;
++            region_ok = (mbi.State == MEM_COMMIT) && is_readable_prot(region_prot);
+         }
+-        DWORD ignored = 0;
+-        VirtualProtect(host, 0x1000, old_prot, &ignored);
+-    }
+-    /* 恢复 CPU 上下文（在内存写回之后，保证代码/栈和寄存器一致） */
+-    size_t ctx_restored = 0;
++        if (!region_ok) { skipped++; continue; }
++        if (!has_data && lr_state_noclear()) { skipped++; continue; }
++        if (lr_state_skip_range(addr)) { skipped++; continue; }
++        if (lr_name_hits(addr, lr_keep_list())) { kept++; continue; }
++        if (!lr_only_list().empty() && !lr_name_hits(addr, lr_only_list())) { kept++; continue; }
++        if (memcmp(host, src, 0x1000) == 0) { unchanged++; continue; }
++        if (has_data) restored++; else cleared++;
++        if (kstate)
++            changed_pages.push_back(addr);
++        /* 控制实验：RETROTOOL_STATE_NOWRITE=1 只统计不写页，用来区分
++           "写内存导致线程死" 与 "暂停/渲染器开关导致线程死"。 */
++        if (lr_state_nowrite())
++            continue;
++        if (!run_begin)
++            run_begin = host;
++        run_end = host + 0x1000;
++        pending.emplace_back(host, src);
++    }
++    flush_region();
++    /* 诊断：把被回滚的页按连续地址合并成区间打出来（带分配名字）。
++       VitaPong 只有几百页，一眼能看出改动落在哪一块，是定位"哪一块导致冻结"的入口。 */
++    if (lr_kstate_enabled() && !changed_pages.empty()) {
++        std::sort(changed_pages.begin(), changed_pages.end());
++        std::vector<std::pair<uint32_t, uint32_t>> ranges;
++        uint32_t lo = changed_pages[0], hi = lo + 0x1000;
++        for (size_t i = 1; i < changed_pages.size(); i++) {
++            const uint32_t a = changed_pages[i];
++            if (a == hi) {
++                hi = a + 0x1000;
++            } else {
++                ranges.emplace_back(lo, hi);
++                lo = a;
++                hi = a + 0x1000;
++            }
++        }
++        ranges.emplace_back(lo, hi);
++        lr_log(RETRO_LOG_INFO, "kstate[restore-pages]: %zu pages in %zu ranges\n",
++            changed_pages.size(), ranges.size());
++        for (size_t i = 0; i < ranges.size() && i < 40; i++) {
++            lr_log(RETRO_LOG_INFO, "kstate[restore-pages]:   %08x..%08x  (%zu pages)  name=%s\n",
++                ranges[i].first, ranges[i].second,
++                static_cast<size_t>((ranges[i].second - ranges[i].first) / 0x1000),
++                lr_page_name(ranges[i].first));
++        }
++        if (ranges.size() > 40)
++            lr_log(RETRO_LOG_INFO, "kstate[restore-pages]:   ... %zu more ranges\n", ranges.size() - 40);
++    }
++    /* 恢复 CPU 上下文（在内存写回之后，保证代码/栈和寄存器一致）。
++       ★ 只恢复"停在 guest 代码安全点"的线程（status=running，实际是 pause 闸门停住的）。
++       对**正在内核里阻塞**的线程（status=waiting：信号量/事件/延时/回调…）绝对不能写寄存器：
++       它此刻的 host 栈帧不是快照那一刻的那个帧，硬塞进去的寄存器会让它从错误的栈位置返回，
++       实测后果是该 guest 线程直接退出（VitaPong 的 id=41 从 waiting 变 dormant）并连带冻结。
++       这类线程的正确恢复方式是"它等的对象状态被恢复"——见下一步的内核对象快照。 */
++    size_t ctx_restored = 0, ctx_skip_wait = 0, ctx_skip_dormant = 0;
+     const auto *ctx_in = reinterpret_cast<const LrContextEntry *>(in + sizeof(LrStateHeader));
+     for (size_t i = 0; i < ctx_count; i++) {
+         auto it = libretro.emuenv->kernel.threads.find(static_cast<SceUID>(ctx_in[i].thread_id));
+@@ -4613,14 +5376,55 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+         auto &th = it->second;
+         if (!th || !th->cpu || !th->cpu->cpu)
+             continue;
++        const ThreadStatus st = th->get_status();
++        if (st == ThreadStatus::waiting) {
++            ctx_skip_wait++;
++            continue;
++        }
++        if (st == ThreadStatus::dormant || st == ThreadStatus::deleted) {
++            ctx_skip_dormant++;
++            continue;
++        }
+         th->cpu->cpu->load_context(ctx_in[i].ctx);
+         ctx_restored++;
+     }
++    /* 内核对象数值：在内存与上下文之后、解除暂停之前应用。
++       只改"快照里存在且现场也存在"的对象数值，不做增删（增删会让等待队列里的线程悬空）。 */
++    size_t sem_applied = 0, ef_applied = 0, obj_missing = 0;
++    if (obj_count > 0)
++        lr_state_apply_objects(reinterpret_cast<const LrObjectEntry *>(obj_base), obj_count,
++            sem_applied, ef_applied, obj_missing);
++    /* 显示队列重新开张：读档后它的宿主线程可能已经因为队列排空而永久退出了
++       （display_entry_thread 遇空队列直接 break，全仓没有重启点）。 */
++    /* ★ 先做平 GPU 同步记账：显示线程阻塞在 wishlist(obj, ts) 上，而我们回滚内存把
++       timestamp_current 退回去了，那个 ts 永远达不到 → 线程活着但不动 → 画面冻结。
++       必须在"重启队列"之前做，否则重启出来的线程照样立刻卡在同一个 wishlist 上。 */
++    const int syncs_done = retrotoollive::force_complete_sync_objects(*libretro.emuenv);
++    const int queue_restart = retrotoollive::restart_display_queue(*libretro.emuenv);
+     if (libretro.emuenv->renderer)
+         libretro.emuenv->renderer->paused.store(false, std::memory_order_relaxed);
+-    kernel.resume_threads();
+-    lr_log(RETRO_LOG_INFO, "unserialize: restored=%zu cleared=%zu skipped=%zu ctx=%zu/%zu (paused restore)\n",
+-        restored, cleared, skipped, ctx_restored, ctx_count);
++    /* 设备侧宿主状态重置：解码器不回滚，让 guest 用恢复后的码流重新喂它。
++       必须在解除暂停之前做（此时 guest 线程都还停着，不会有并发解码）。
++       ★ 默认**不做**：实测它在"连续读档 / 首次读档"两种情况下都可能把正在播的 BGM 清掉，
++       而它想预防的崩溃（aac_decode_frame_int abort）实际是靠 keep 列表里的 SceLibcMalloc
++       解决的，跟冲刷无关。需要时用 RETROTOOL_STATE_FLUSH=1 打开做对照实验。 */
++    static const bool flush_decoders = std::getenv("RETROTOOL_STATE_FLUSH") != nullptr;
++    if (flush_decoders && restored + cleared > 100)
++        retrotoollive::reset_audio_decoders(*libretro.emuenv);
++    lr_resume_guests(already);
++    /* 恢复后延迟 60 帧（约 1 秒）再对比一次线程状态：线程如果都还活着并在跑，
++       状态应该和「保存时」趋于一致；如果全卡在 waiting 就是 3.26 记的「画面冻结」。 */
++    if (lr_kstate_enabled() && !g_kstate_saved.empty())
++        g_kstate_diff_countdown.store(60);
++    const int total_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::steady_clock::now() - t0).count());
++    lr_log(RETRO_LOG_INFO,
++        "unserialize: restored=%zu cleared=%zu skipped=%zu guarded=%zu keptByName=%zu unchanged=%zu ctx=%zu/%zu(skipWait=%zu skipDormant=%zu) objs=%zu/%zu(sem=%zu ef=%zu missing=%zu) syncs=%d dispQueue=%d parked=%d/%d total=%dms (paused restore)\n",
++        restored, cleared, skipped, guarded, kept, unchanged,
++        ctx_restored, ctx_count, ctx_skip_wait, ctx_skip_dormant,
++        sem_applied + ef_applied, obj_count, sem_applied, ef_applied, obj_missing,
++        syncs_done, queue_restart, parked, total, total_ms);
+     return restored + cleared > 0;
+ }
+ RETRO_API void retro_reset(void) {

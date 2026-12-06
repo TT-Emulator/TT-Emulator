@@ -1,0 +1,337 @@
+﻿git : warning: in the working copy of 'C:\dev\_backup-psv-state-20261203_1354\SceGxm.cpp', LF will be replaced by CRLF 
+the next time Git touches it
+所在位置 行:1 字符: 280
++ ... ro\vita3k"; git diff --no-index -- "$bak\SceGxm.cpp" "$src\modules\Sc ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: in the working copy of 'C:\Users\wxj85\Desktop\RetroTool\notes\_dl\vita3k-libretro\vita3k\modules\SceGxm\SceGx
+m.cpp', LF will be replaced by CRLF the next time Git touches it
+diff --git "a/C:\\dev\\_backup-psv-state-20261203_1354\\SceGxm.cpp" "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\modules\\SceGxm\\SceGxm.cpp"
+index daa1888..ca1dcb3 100644
+--- "a/C:\\dev\\_backup-psv-state-20261203_1354\\SceGxm.cpp"
++++ "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\modules\\SceGxm\\SceGxm.cpp"
+@@ -24,6 +24,9 @@
+ #include <chrono>
+ #include <cstdlib>
+ #include <cstdint>
++#include <mutex>
++#include <type_traits>
++#include <unordered_map>
+ #if defined(__x86_64__) && !defined(__APPLE__)
+ #include <xxh_x86dispatch.h>
+ #else
+@@ -54,6 +57,11 @@ TRACY_MODULE_NAME(SceGxm);
+ /* RETROTOOL 即时存档诊断：guest 地址 → 分配名（实现在 libretro_vita3k.cpp）。 */
+ const char *page_name_for_addr(uint32_t addr);
+ 
++/* RETROTOOL M1a：patcher 槽位类型（定义与实现见本文件 alloc_callbacked 之前的登记表）。 */
++enum class RtSlotType : uint8_t { other = 0, vertex, fragment, patcher, registered };
++static bool rt_slot_classify(uint32_t addr, bool &pinned, RtSlotType &type);
++static bool rt_pin_enabled();
++
+ template <>
+ std::string to_debug_str<SceGxmColorFormat>(const MemState &mem, SceGxmColorFormat type) {
+     switch (type) {
+@@ -3868,12 +3876,19 @@ EXPORT(int, sceGxmReserveVertexDefaultUniformBuffer, SceGxmContext *context, Ptr
+         const uint32_t ctx_guest = static_cast<uint32_t>(reinterpret_cast<const uint8_t *>(context) - mem_base);
+         const uint32_t vp_addr = static_cast<uint32_t>(context->state.vertex_program.address());
+         const uint32_t prog_addr = vertex_program ? static_cast<uint32_t>(vertex_program->program.address()) : 0u;
++        /* M1a：这个 vp_addr 到底是不是我们分配的 patcher 槽位？
++           是"槽位被复用"还是"指针根本不是槽位"，决定 1a 是否值得继续。 */
++        bool vp_is_slot = false, vp_pinned = false;
++        RtSlotType vp_slot_type = RtSlotType::other;
++        vp_is_slot = rt_slot_classify(vp_addr, vp_pinned, vp_slot_type);
+         static std::atomic<int> s_bad_logged{ 0 };
+         if (s_bad_logged.fetch_add(1, std::memory_order_relaxed) < 50)
+-            LOG_WARN("RETROTOOL ReserveVertexDefaultUniformBuffer: bad program ctx_guest=0x{:x} ctx_page={} has_vp={} vp_addr=0x{:x} vp_page={} prog_addr=0x{:x}",
++            LOG_WARN("RETROTOOL ReserveVertexDefaultUniformBuffer: bad program ctx_guest=0x{:x} ctx_page={} has_vp={} vp_addr=0x{:x} vp_page={} prog_addr=0x{:x} vp_is_slot={} pinned={} slot_type={} pin_on={}",
+                 ctx_guest, page_name_for_addr(ctx_guest),
+                 vertex_program != nullptr ? 1 : 0, vp_addr,
+-                vertex_program ? page_name_for_addr(vp_addr) : "?", prog_addr);
++                vertex_program ? page_name_for_addr(vp_addr) : "?", prog_addr,
++                vp_is_slot ? 1 : 0, vp_pinned ? 1 : 0, static_cast<int>(vp_slot_type),
++                rt_pin_enabled() ? 1 : 0);
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
+     }
+     const auto program = vertex_program->program.get(emuenv.mem);
+@@ -4658,12 +4673,200 @@ EXPORT(int, sceGxmSetYuvProfile) {
+     return UNIMPLEMENTED();
+ }
+ 
++/* ===== RETROTOOL M1a：patcher 槽位登记与 pin（2026-12-03） =====
++   假设：读档后 `ReserveVertexDefaultUniformBuffer` 读到的空 program，是"存档时还活着的
++   patcher 槽位在存档之后被释放、又被新 program 复用"造成的悬空指针。
++   做法（不改 header，只重编本文件）：
++   - alloc_callbacked 记录 地址→类型，并 ++live；
++   - retro_serialize 成功后 rt_pin_mark_epoch()：把当前 live 的槽位加入 pinned，
++     记下 reference_count（这些对象在 patcher buffer 里，属 keep 页，不会被页回滚改动）；
++   - 此后 free_callbacked 对 pinned 地址：**不回调游戏的 hostFreeCallback**（槽位不复用、
++     对象不析构），只记 freed_pinned；
++   - retro_unserialize 写完页、解除暂停之前 rt_pin_restore_refcounts()：把 pinned 槽位的
++     reference_count 恢复到存档值（≥1），避免游戏再次 Release 时下溢。
++   开关：`RETROTOOL_STATE_PINFREE=1` 只 pin 存档时 live 的槽位；
++   `=2` 从进程启动起所有 free 都不真释放（用户原话的 1a，最激进）；不设 = 关闭（默认）。
++   2026-12-03 14:20 实测：`=1` 对空 program 无收益（守卫命中的槽位 pinned=0），默认关闭。 */
++struct RtSlotInfo {
++    RtSlotType type = RtSlotType::other;
++    uint32_t ref_at_save = 1;
++    bool pinned = false;
++};
++
++static std::mutex g_rt_slot_mutex;
++static std::unordered_map<uint32_t, RtSlotInfo> g_rt_slots;
++static size_t g_rt_live = 0;
++static size_t g_rt_pinned = 0;
++static size_t g_rt_alloc = 0;
++static size_t g_rt_alloc_fail = 0;
++static size_t g_rt_freed = 0;
++static size_t g_rt_pinned_free = 0;
++
++static int rt_pin_mode() {
++    /* 0=关闭（默认，2026-12-03 14:20 M1a 无收益）；1=只 pin 存档时 live 的槽位；
++       2=从进程启动起所有 free 都不真释放（用户原话的 1a，最激进，先量池子）。 */
++    static const int mode = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_PINFREE");
++        if (!v)
++            return 0;
++        if (v[0] == '2')
++            return 2;
++        if (v[0] == '1')
++            return 1;
++        return 0;
++    }();
++    return mode;
++}
++
++static bool rt_pin_enabled() {
++    return rt_pin_mode() != 0;
++}
++
++/* 登记一个回调分配。raw 版先登记成 other，模板版随后补上真实类型（不重复计数）。 */
++static void rt_slot_register(uint32_t addr, RtSlotType type) {
++    if (addr == 0 || !rt_pin_enabled())
++        return;
++    std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++    auto it = g_rt_slots.find(addr);
++    if (it == g_rt_slots.end()) {
++        RtSlotInfo info;
++        info.type = type;
++        g_rt_slots.emplace(addr, info);
++        ++g_rt_live;
++        ++g_rt_alloc;
++    } else {
++        it->second.type = type;
++    }
++}
++
++/* 返回 true = 这个槽位被 pin 住，不要回调游戏的 free。 */
++static bool rt_slot_try_pin(uint32_t addr) {
++    const int mode = rt_pin_mode();
++    if (mode == 0)
++        return false;
++    std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++    auto it = g_rt_slots.find(addr);
++    if (it == g_rt_slots.end())
++        return false;
++    if (mode == 2 || it->second.pinned) {
++        ++g_rt_pinned_free;
++        return true;
++    }
++    /* 还没有存档点（或 pin 关闭）：正常释放。 */
++    g_rt_slots.erase(it);
++    --g_rt_live;
++    ++g_rt_freed;
++    return false;
++}
++
++static bool rt_slot_classify(uint32_t addr, bool &pinned, RtSlotType &type) {
++    if (!rt_pin_enabled())
++        return false;
++    std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++    auto it = g_rt_slots.find(addr);
++    if (it == g_rt_slots.end())
++        return false;
++    pinned = it->second.pinned;
++    type = it->second.type;
++    return true;
++}
++
++static uint32_t rt_refcount_read(EmuEnvState &emuenv, uint32_t addr, RtSlotType type) {
++    switch (type) {
++    case RtSlotType::vertex: {
++        auto *p = Ptr<SceGxmVertexProgram>(addr).get(emuenv.mem);
++        return p ? p->reference_count.load(std::memory_order_relaxed) : 1;
++    }
++    case RtSlotType::fragment: {
++        auto *p = Ptr<SceGxmFragmentProgram>(addr).get(emuenv.mem);
++        return p ? p->reference_count.load(std::memory_order_relaxed) : 1;
++    }
++    default:
++        return 1;
++    }
++}
++
++static void rt_refcount_write(EmuEnvState &emuenv, uint32_t addr, RtSlotType type, uint32_t value) {
++    if (value < 1)
++        value = 1;
++    switch (type) {
++    case RtSlotType::vertex: {
++        auto *p = Ptr<SceGxmVertexProgram>(addr).get(emuenv.mem);
++        if (p)
++            p->reference_count.store(value, std::memory_order_relaxed);
++        break;
++    }
++    case RtSlotType::fragment: {
++        auto *p = Ptr<SceGxmFragmentProgram>(addr).get(emuenv.mem);
++        if (p)
++            p->reference_count.store(value, std::memory_order_relaxed);
++        break;
++    }
++    default:
++        break;
++    }
++}
++
++/* 由 libretro_vita3k.cpp 在 retro_serialize 成功后调用（此时 guest 线程都在暂停闸门）。 */
++void retrotoollive_pin_mark_epoch(EmuEnvState &emuenv) {
++    if (!rt_pin_enabled())
++        return;
++    size_t newly = 0;
++    {
++        std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++        for (auto &kv : g_rt_slots) {
++            if (kv.second.pinned)
++                continue;
++            kv.second.ref_at_save = rt_refcount_read(emuenv, kv.first, kv.second.type);
++            kv.second.pinned = true;
++            ++newly;
++            ++g_rt_pinned;
++            --g_rt_live;
++        }
++    }
++    LOG_INFO("RETROTOOL pin: epoch new={} pinned={} live={} alloc={} alloc_fail={} freed={} pinned_free={}",
++        newly, g_rt_pinned, g_rt_live, g_rt_alloc, g_rt_alloc_fail, g_rt_freed, g_rt_pinned_free);
++}
++
++/* 由 libretro_vita3k.cpp 在 retro_unserialize 写完页、解除暂停之前调用。 */
++void retrotoollive_pin_restore_refcounts(EmuEnvState &emuenv) {
++    size_t n = 0;
++    {
++        std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++        for (auto &kv : g_rt_slots) {
++            if (!kv.second.pinned)
++                continue;
++            rt_refcount_write(emuenv, kv.first, kv.second.type, kv.second.ref_at_save);
++            ++n;
++        }
++    }
++    if (n > 0)
++        LOG_INFO("RETROTOOL pin: restore refcounts={} pinned={} live={} alloc={} alloc_fail={} freed={} pinned_free={}",
++            n, g_rt_pinned, g_rt_live, g_rt_alloc, g_rt_alloc_fail, g_rt_freed, g_rt_pinned_free);
++}
++
+ static Address alloc_callbacked(EmuEnvState &emuenv, SceUID thread_id, const SceGxmShaderPatcherParams &shaderPatcherParams, unsigned int size) {
+     if (!shaderPatcherParams.hostAllocCallback) {
+         LOG_ERROR("Empty hostAllocCallback");
+     }
+     const auto thread = emuenv.kernel.get_thread(thread_id);
+     auto result = thread->run_callback(shaderPatcherParams.hostAllocCallback.address(), { shaderPatcherParams.userData.address(), size });
++    if (result == 0) {
++        size_t fails = 0, live = 0, pinned = 0;
++        {
++            std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++            fails = ++g_rt_alloc_fail;
++            live = g_rt_live;
++            pinned = g_rt_pinned;
++        }
++        /* 池子耗尽的关键证据：pin 住的槽位越多，这里越容易命中。最多打 20 行。 */
++        if (fails <= 20)
++            LOG_WARN("RETROTOOL alloc_callbacked FAILED size={} live={} pinned={} fails={}",
++                size, live, pinned, fails);
++    } else {
++        /* 先按 other 登记；模板版会把真实类型补上。 */
++        rt_slot_register(result, RtSlotType::other);
++    }
+     return result;
+ }
+ 
+@@ -4674,6 +4877,16 @@ static Ptr<T> alloc_callbacked(EmuEnvState &emuenv, SceUID thread_id, const SceG
+     if (!ptr) {
+         return ptr;
+     }
++    RtSlotType type = RtSlotType::other;
++    if constexpr (std::is_same_v<T, SceGxmVertexProgram>)
++        type = RtSlotType::vertex;
++    else if constexpr (std::is_same_v<T, SceGxmFragmentProgram>)
++        type = RtSlotType::fragment;
++    else if constexpr (std::is_same_v<T, SceGxmShaderPatcher>)
++        type = RtSlotType::patcher;
++    else if constexpr (std::is_same_v<T, SceGxmRegisteredProgram>)
++        type = RtSlotType::registered;
++    rt_slot_register(address, type);
+     T *const memory = ptr.get(emuenv.mem);
+     new (memory) T;
+     return ptr;
+@@ -4685,6 +4898,11 @@ static Ptr<T> alloc_callbacked(EmuEnvState &emuenv, SceUID thread_id, SceGxmShad
+ }
+ 
+ static void free_callbacked(EmuEnvState &emuenv, SceUID thread_id, SceGxmShaderPatcher *shaderPatcher, Address data) {
++    /* M1a：存档时刻还活着的槽位不真正释放——不调游戏的 hostFreeCallback，
++       槽位就不会被复用，存档里的旧 Ptr 仍指向原对象（对象内部宿主容器也还在）。 */
++    if (rt_slot_try_pin(data)) {
++        return;
++    }
+     if (!shaderPatcher->params.hostFreeCallback) {
+         LOG_ERROR("Empty hostFreeCallback");
+     }
+git : warning: in the working copy of 'C:\dev\_backup-psv-state-20261203_1354\libretro_vita3k.cpp', LF will be replaced
+ by CRLF the next time Git touches it
+所在位置 行:1 字符: 439
++ ... -pin.diff"; git diff --no-index -- "$bak\libretro_vita3k.cpp" "$src\l ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: in the working copy of 'C:\Users\wxj85\Desktop\RetroTool\notes\_dl\vita3k-libretro\vita3k\libretro\libretro_vi
+ta3k.cpp', LF will be replaced by CRLF the next time Git touches it
+diff --git "a/C:\\dev\\_backup-psv-state-20261203_1354\\libretro_vita3k.cpp" "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\libretro\\libretro_vita3k.cpp"
+index 87541a8..ecd56e5 100644
+--- "a/C:\\dev\\_backup-psv-state-20261203_1354\\libretro_vita3k.cpp"
++++ "b/C:\\Users\\wxj85\\Desktop\\RetroTool\\notes\\_dl\\vita3k-libretro\\vita3k\\libretro\\libretro_vita3k.cpp"
+@@ -131,6 +131,11 @@ uint32_t audioout_last_rms_milli();
+ std::atomic<int32_t> &retrotoollive_last_display_add_thread();
+ std::atomic<int64_t> &retrotoollive_notif_catchup_deadline_ms();
+ 
++/* RETROTOOL M1a：patcher 槽位 pin（实现在 SceGxm.cpp；见那里的登记表注释）。
++   mark_epoch 在存档成功后把"当前 live 的槽位"钉住；restore 在读档写完页后恢复其 refcount。 */
++void retrotoollive_pin_mark_epoch(EmuEnvState &emuenv);
++void retrotoollive_pin_restore_refcounts(EmuEnvState &emuenv);
++
+ // The renderer made while the content is prepared (Vulkan), to draw the load
+ // progress with Vita3K's overlays before there is an emulator: it becomes the
+ // emulator's renderer in finish_load, its overlays the emulator's (sco8487)
+@@ -5465,6 +5470,10 @@ RETRO_API bool retro_serialize(void *data, size_t size) {
+         trailer->count = static_cast<uint32_t>(file_count);
+     } while (false);
+ 
++    /* M1a：存档成功才钉槽位（失败时不要把池子越钉越多）。此时 guest 线程仍在暂停闸门里。 */
++    if (ok && libretro.emuenv)
++        retrotoollive_pin_mark_epoch(*libretro.emuenv);
++
+     const auto t_copied = std::chrono::steady_clock::now();
+     lr_resume_guests(already);
+     const int pause_ms = static_cast<int>(
+@@ -5701,6 +5710,11 @@ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+     if (obj_count > 0)
+         lr_state_apply_objects(reinterpret_cast<const LrObjectEntry *>(obj_base), obj_count,
+             sem_applied, ef_applied, obj_missing);
++    /* M1a：把被 pin 的 patcher 槽位的 reference_count 恢复到存档值（≥1）。
++       这些对象在 keep 住的 patcher buffer 里，页回滚不会动它们；不恢复的话，
++       存档后游戏 Release 过的对象 refcount 已是 0，恢复后再次 Release 会下溢。 */
++    if (libretro.emuenv)
++        retrotoollive_pin_restore_refcounts(*libretro.emuenv);
+     /* 文件位置段（尾部，可选）：把每个打开文件 seek 回存档时的位置。
+        这是 BGM/视频流能续上的关键——文件的读位置在宿主 FILE* 里，不在 guest 内存里。
+        2026-12-03 10:20：加 RETROTOOL_STATE_FILEPOS=0 可关掉，做"它到底帮了还是害了"的 A/B
