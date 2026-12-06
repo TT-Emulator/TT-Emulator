@@ -111,7 +111,7 @@ TT 模拟器（产品名 **TT 模拟器 / TT Emulator**，程序与配置里沿�
 
 ## 快速开始
 
-1. **获取构建**：从 [Releases](https://github.com/TT-Emulator/TT-Emulator/releases) 下载最新包，或按下文从源码构建。发布包不含 libretro 核心、BIOS、固件，需按下面的说明自行放置。
+1. **获取构建**：从 [Releases](https://github.com/TT-Emulator/TT-Emulator/releases) 下载最新包，或按下文从源码构建。测试包可能附带少量入门核心（当前测试包带 GBA/GB/GBC、NDS、3DS）；Git 仓库不含核心。BIOS/固件不随包分发，需按下面的说明自行放置。
 2. **解压到可写目录**：文件夹就是"安装"，不写注册表，不依赖 `%APPDATA%`。
 3. **放核心与 BIOS**：核心放 `cores\<机种全称>\core\<name>.dll`，BIOS/固件放 `cores\<机种全称>\bios\`；旧的 `cores\<name>.dll` 仍可读。每个机种页会显示准确路径；版本与 SHA-256 见 `cores.manifest.json`。
 4. **运行 `RetroTool.exe`**：`Ctrl+O` 打开 ROM、把 ROM 拖进窗口，或命令行直接载入：
