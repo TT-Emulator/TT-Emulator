@@ -258,7 +258,7 @@ namespace RetroTool
                 || ext == ".n64" || ext == ".z64" || ext == ".v64" || ext == ".ndd"
                 || ext == ".gcm" || ext == ".rvz" || ext == ".wbfs" || ext == ".ciso"
                 || ext == ".gcz" || ext == ".wad" || ext == ".dol"
-                || ext == ".zso" || ext == ".xiso"
+                || ext == ".zso" || ext == ".xiso" || ext == ".gz"
                 || ext == ".mx1" || ext == ".mx2" || ext == ".dsk" || ext == ".cas" || ext == ".rom"
                 || ext == ".xdf" || ext == ".hdm" || ext == ".hdf" || ext == ".d88" || ext == ".2hd" || ext == ".dup" || ext == ".dim" || ext == ".88d"
                 || ext == ".zip" || ext == ".gg" || ext == ".sms" || ext == ".ngp" || ext == ".ngc"
@@ -278,6 +278,25 @@ namespace RetroTool
                 return RetroPlatform.PSV;
             }
             string ext = Extension(path);
+            /* 光盘镜像先走统一的盘面识别（DiscIdentifier）：按容器 magic / 固定盘头 /
+               PVD sysid / SYSTEM.CNF / 根目录判断，不再“载入核心试”。 */
+            bool discLike = DiscImage.IsDiscExtension(ext) && ext != ".bin";
+            if (ext == ".bin" && File.Exists(Path.ChangeExtension(path, ".cue"))) discLike = true;
+            if (discLike)
+            {
+                DiscEvidence evidence;
+                RetroPlatform discPlatform = DiscIdentifier.Identify(path, out evidence);
+                if (discPlatform != RetroPlatform.None) return discPlatform;
+                if (ext != ".bin")
+                {
+                    /* 认不出来的光盘镜像不要再兜底成 PSP：返回 None，由上层提示/让用户选。 */
+                    if (ext == ".iso" || ext == ".chd" || ext == ".cso" || ext == ".zso" ||
+                        ext == ".gz" || ext == ".m3u" || ext == ".gdi" || ext == ".cdi")
+                    {
+                        return RetroPlatform.None;
+                    }
+                }
+            }
             if (ext == ".gbc")
             {
                 return RetroPlatform.GBC;
@@ -414,6 +433,10 @@ namespace RetroTool
             {
                 return RetroPlatform.SS;
             }
+            if (ext == ".iso" && LooksLikeXbox360Iso(path))
+            {
+                return RetroPlatform.Xbox360;
+            }
             if (ext == ".iso" && LooksLikeXboxIso(path))
             {
                 return RetroPlatform.Xbox;
@@ -440,9 +463,14 @@ namespace RetroTool
                 if (LooksLikeSh4Elf(path)) return RetroPlatform.Dreamcast;
                 return LooksLikePs2Elf(path) ? RetroPlatform.PS2 : RetroPlatform.PSP;
             }
-            if (ext == ".iso" || ext == ".cso" || ext == ".pbp" || ext == ".prx" || ext == ".chd")
+            if (ext == ".pbp" || ext == ".prx")
             {
                 return RetroPlatform.PSP;
+            }
+            if (ext == ".iso" || ext == ".cso" || ext == ".chd" || ext == ".img")
+            {
+                /* 走到这里说明盘面特征全都没匹配上：宁可报“认不出”，也不要硬塞给 PSP。 */
+                return RetroPlatform.None;
             }
             if (ext == ".gba" || ext == ".agb")
             {
@@ -651,6 +679,40 @@ namespace RetroTool
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Xbox 360 的 XGD 光盘：XGD1/2/3 在视频分区里都有 "XGDnDVD" 标识
+        /// （实测 Ninja Gaiden II 日版在 0x8028 是 "XGD2DVD_NTSC"）。
+        /// XGD2/XGD3 的整盘大小也是固定值，作为第二判据。
+        /// </summary>
+        private static bool LooksLikeXbox360Iso(string path)
+        {
+            try
+            {
+                long len = new FileInfo(path).Length;
+                if (len == 7835492352L || len == 8738897920L) return true;
+                using (FileStream fs = File.OpenRead(path))
+                {
+                    byte[] b = new byte[1024 * 1024];
+                    int n = fs.Read(b, 0, b.Length);
+                    string s = Encoding.ASCII.GetString(b, 0, n);
+                    int i = s.IndexOf("XGD", StringComparison.Ordinal);
+                    while (i >= 0)
+                    {
+                        if (i + 7 <= s.Length && s[i + 3] >= '1' && s[i + 3] <= '3' &&
+                            string.CompareOrdinal(s, i + 4, "DVD", 0, 3) == 0)
+                        {
+                            return true;
+                        }
+                        i = s.IndexOf("XGD", i + 4, StringComparison.Ordinal);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
 
         /// <summary>

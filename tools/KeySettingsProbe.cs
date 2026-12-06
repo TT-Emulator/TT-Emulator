@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -35,6 +35,21 @@ namespace RetroTool
             List<SettingsNavButton> navs = (List<SettingsNavButton>)typeof(KeySettingsForm).GetField("_navButtons", flags).GetValue(f);
             Console.WriteLine("tabs=" + f.TabCount + " nav=" + (navs == null ? 0 : navs.Count) + " client=" + f.ClientSize);
             if (navs != null) foreach (SettingsNavButton nb in navs) Console.WriteLine("nav: " + nb.Line1 + " | " + nb.Line2);
+            foreach (Control pc in f.Tabs.TabPages[1].Controls)
+            {
+                if (pc is ControllerDiagram)
+                {
+                    foreach (Control bc in pc.Controls)
+                    {
+                        Button b = bc as Button;
+                        if (b != null)
+                        {
+                            KeyCapButton cap = b as KeyCapButton;
+                            Console.WriteLine("btn: [" + (cap == null ? b.Text : cap.Line1 + " / " + cap.Line2) + "] h=" + b.Height);
+                        }
+                    }
+                }
+            }
             Save(f, "_scratch\\keys-system.png");
             for (int i = 0; i < f.TabCount; i++)
             {
@@ -43,6 +58,48 @@ namespace RetroTool
                     f.Tabs.SelectedIndex = i;
                     Application.DoEvents();
                     Save(f, "_scratch\\keys-gba.png");
+                }
+                if (string.Equals((string)f.Tabs.TabPages[i].Tag, "ps", StringComparison.Ordinal))
+                {
+                    f.Tabs.SelectedIndex = i;
+                    Application.DoEvents();
+                    Save(f, "_scratch\\keys-ps.png");
+                }
+                if (string.Equals((string)f.Tabs.TabPages[i].Tag, "gc", StringComparison.Ordinal))
+                {
+                    f.Tabs.SelectedIndex = i;
+                    Application.DoEvents();
+                    Save(f, "_scratch\\keys-gc.png");
+                }
+                if (string.Equals((string)f.Tabs.TabPages[i].Tag, "n64", StringComparison.Ordinal))
+                {
+                    f.Tabs.SelectedIndex = i;
+                    Application.DoEvents();
+                    Save(f, "_scratch\\keys-n64.png");
+                }
+                if (string.Equals((string)f.Tabs.TabPages[i].Tag, "psv", StringComparison.Ordinal))
+                {
+                    f.Tabs.SelectedIndex = i;
+                    Application.DoEvents();
+                    Save(f, "_scratch\\keys-psv.png");
+                }
+                if (string.Equals((string)f.Tabs.TabPages[i].Tag, "md", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "ss", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "dc", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "xbox", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "x360", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "nes", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "pce", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "sms", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "wiiu", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "neogeo", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "psp", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "gb", StringComparison.Ordinal) ||
+                    string.Equals((string)f.Tabs.TabPages[i].Tag, "gbc", StringComparison.Ordinal))
+                {
+                    f.Tabs.SelectedIndex = i;
+                    Application.DoEvents();
+                    Save(f, "_scratch\\keys-" + (string)f.Tabs.TabPages[i].Tag + ".png");
                 }
                 if (string.Equals((string)f.Tabs.TabPages[i].Tag, PlatformRegistry.GbcId, StringComparison.Ordinal))
                 {
@@ -80,10 +137,13 @@ namespace RetroTool
 
         private static void Save(Form f, string path)
         {
+            string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "screenshots", "key-settings");
+            Directory.CreateDirectory(dir);
             using (Bitmap b = new Bitmap(f.ClientSize.Width, f.ClientSize.Height))
             {
                 f.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
-                b.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path), ImageFormat.Png);
+                string name = Path.GetFileNameWithoutExtension(path) + "-" + Localization.Code + ".png";
+                b.Save(Path.Combine(dir, name), ImageFormat.Png);
             }
         }
     }

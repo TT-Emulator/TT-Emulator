@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -29,12 +29,14 @@ namespace RetroTool
         /// <summary>摇杆灵敏度倍率（0.5~2.0，1.0=原始）。左右分别设置。</summary>
         public float SensitivityLeft = 1f;
         public float SensitivityRight = 1f;
+        public bool SwapSticks;
 
         public void Reset()
         {
             _map.Clear();
             SensitivityLeft = 1f;
             SensitivityRight = 1f;
+            SwapSticks = false;
             _map[Actions.A] = GamepadInput.A;
             _map[Actions.B] = GamepadInput.B;
             _map[Actions.X] = GamepadInput.X;
@@ -85,7 +87,7 @@ namespace RetroTool
         {
             GamepadMapping m = CreateDefault();
             string id = (platformId ?? "").ToLowerInvariant();
-            if (id == "ps" || id == "psp")
+            if (id == "ps" || id == "ps2" || id == "ps3" || id == "psp" || id == "psv")
             {
                 m.Set(Actions.A, GamepadInput.B);   // ○ = 东
                 m.Set(Actions.B, GamepadInput.A);   // × = 南
@@ -119,7 +121,7 @@ namespace RetroTool
             {
                 if (Get(kv.Key) != kv.Value) return false;
             }
-            return Math.Abs(SensitivityLeft - 1f) < 0.001f && Math.Abs(SensitivityRight - 1f) < 0.001f;
+            return Math.Abs(SensitivityLeft - 1f) < 0.001f && Math.Abs(SensitivityRight - 1f) < 0.001f && !SwapSticks;
         }
         public GamepadMapping Clone()
         {
@@ -127,6 +129,7 @@ namespace RetroTool
             foreach (KeyValuePair<string, GamepadInput> kv in _map) m._map[kv.Key] = kv.Value;
             m.SensitivityLeft = SensitivityLeft;
             m.SensitivityRight = SensitivityRight;
+            m.SwapSticks = SwapSticks;
             return m;
         }
 
@@ -151,6 +154,12 @@ namespace RetroTool
                 if (string.Equals(key, "sensright", StringComparison.OrdinalIgnoreCase) && float.TryParse(val, out f))
                 {
                     m.SensitivityRight = ClampSensitivity(f);
+                    continue;
+                }
+                if (string.Equals(key, "swapsticks", StringComparison.OrdinalIgnoreCase))
+                {
+                    m.SwapSticks = val == "1" || string.Equals(val, "true", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(val, "on", StringComparison.OrdinalIgnoreCase);
                     continue;
                 }
                 try
@@ -187,7 +196,33 @@ namespace RetroTool
             sb.Append(Actions.MdMode).Append('=').Append(Get(Actions.MdMode).ToString()).Append('\n');
             sb.Append("sensleft=").Append(SensitivityLeft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("sensright=").Append(SensitivityRight.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("swapsticks=").Append(SwapSticks ? "1" : "0").Append('\n');
             File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        }
+
+        /// <summary>把旧手柄配置对齐到当前真机布局：不存在的动作清 None，缺的补默认。</summary>
+        public void NormalizeFor(string platformId)
+        {
+            GamepadMapping def = CreateDefaultFor(platformId);
+            string[] allowed = Actions.GameActionsFor(platformId);
+            string[] all = new string[]
+            {
+                Actions.Up, Actions.Down, Actions.Left, Actions.Right,
+                Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
+                Actions.L2, Actions.R2, Actions.L3, Actions.R3,
+                Actions.Start, Actions.Select, Actions.C,
+                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode
+            };
+            foreach (string id in all)
+            {
+                if (Array.IndexOf(allowed, id) < 0 || Actions.LibretroIdFor(platformId, id) < 0)
+                {
+                    _map[id] = GamepadInput.None;
+                    continue;
+                }
+                if (Get(id) == GamepadInput.None && def.Get(id) != GamepadInput.None)
+                    _map[id] = def.Get(id);
+            }
         }
 
         public static string Label(GamepadInput input)
@@ -211,6 +246,30 @@ namespace RetroTool
                 case GamepadInput.LeftStick: return "左摇杆按下";
                 case GamepadInput.RightStick: return "右摇杆按下";
                 default: return "（未设置）";
+            }
+        }
+
+        public static string LabelShort(GamepadInput input)
+        {
+            switch (input)
+            {
+                case GamepadInput.A: return "A";
+                case GamepadInput.B: return "B";
+                case GamepadInput.X: return "X";
+                case GamepadInput.Y: return "Y";
+                case GamepadInput.LeftShoulder: return "LB";
+                case GamepadInput.RightShoulder: return "RB";
+                case GamepadInput.LeftTrigger: return "LT";
+                case GamepadInput.RightTrigger: return "RT";
+                case GamepadInput.Back: return "Back";
+                case GamepadInput.Start: return "Start";
+                case GamepadInput.DPadUp: return "↑";
+                case GamepadInput.DPadDown: return "↓";
+                case GamepadInput.DPadLeft: return "←";
+                case GamepadInput.DPadRight: return "→";
+                case GamepadInput.LeftStick: return "L3";
+                case GamepadInput.RightStick: return "R3";
+                default: return "—";
             }
         }
 

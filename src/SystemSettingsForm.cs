@@ -71,6 +71,8 @@ namespace RetroTool
         private ComboBox _scanCombo;
         private ToolTip _placeholderTip;
         private string _theme = "light";
+        private string _language = "zh-CN";
+        private ComboBox _languageBox;
         private ComboBox _themeBox;
         private CheckBox _ndsChromelessBox;
         private CheckBox _ndsFullscreenBox;
@@ -162,6 +164,7 @@ namespace RetroTool
         public bool ResultSimpleSettings { get { return _simpleSettings; } }
         public int ResultScanlines { get { return _scanlines; } }
         public string ResultTheme { get { return _theme; } }
+        public string ResultLanguage { get { return _language; } }
 
         private ComboBox _scale;
         private ComboBox _inactive;
@@ -465,7 +468,7 @@ namespace RetroTool
             int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true, string ndsPortrait = "Off",
             string threeDsPortrait = "Off", string ssRegion = "auto", string ssCart = "auto",
             Dictionary<string, bool> rewindOn = null, Dictionary<string, int> rewindSec = null,
-            bool simpleSettings = false, int scanlines = 0, string theme = "light")
+            bool simpleSettings = false, int scanlines = 0, string theme = "light", string language = "zh-CN")
         {
             _traceWatch.Restart();
             _scaleMode = mode;
@@ -522,6 +525,7 @@ namespace RetroTool
             _ssRegion = IsOneOf(ssRegion, SsRegionValues) ? ssRegion : "auto";
             _ssCart = IsOneOf(ssCart, SsCartValues) ? ssCart : "auto";
             _theme = string.IsNullOrEmpty(theme) ? "light" : theme;
+            _language = string.IsNullOrEmpty(language) ? "zh-CN" : language;
             _simpleSettings = simpleSettings;
             _scanlines = Math.Max(0, Math.Min(100, scanlines));
             if (rewindOn != null) foreach (var kv in rewindOn) _rewindOn[kv.Key] = kv.Value;
@@ -641,6 +645,7 @@ namespace RetroTool
             _tabs.ItemSize = new Size(0, 1);
             _tabs.SizeMode = TabSizeMode.Fixed;
             _tabs.Multiline = false;
+            Localization.Apply(this);
         }
 
         // ---------------------------------------------------------------- 左侧导航
@@ -809,8 +814,8 @@ namespace RetroTool
                 SettingsNavButton b = new SettingsNavButton();
                 string id = (string)page.Tag;
                 b.Icon = PlatformIcons.Create(id, Dpi.S(52));
-                b.Line1 = id == PlatformRegistry.GeneralId ? "系统设置" : CoreRegistry.FullName(id);
-                b.Line2 = id == PlatformRegistry.GeneralId ? "所有机种通用" : CoreRegistry.CoreSummaryCached(id);
+                b.Line1 = id == PlatformRegistry.GeneralId ? Localization.T("系统设置") : Localization.T(CoreRegistry.FullName(id));
+                b.Line2 = id == PlatformRegistry.GeneralId ? Localization.T("所有机种通用") : Localization.T(CoreRegistry.CoreSummaryCached(id));
                 b.Font = new Font("Microsoft YaHei", 9.5f);
                 b.Size = new Size(368, 100);
                 b.Location = new Point(8, y);
@@ -1473,7 +1478,7 @@ namespace RetroTool
 
             Label lblInactive = new Label();
             lblInactive.Text = "窗口失焦时";
-            lblInactive.SetBounds(12, 54, 96, 22);
+            lblInactive.SetBounds(12, 54, 104, 22);
             page.Controls.Add(lblInactive);
 
             _inactive = new ComboBox();
@@ -1600,7 +1605,7 @@ namespace RetroTool
 
             Label lblScan = new Label();
             lblScan.Text = "扫描线";
-            lblScan.SetBounds(12, 286, 60, 22);
+            lblScan.SetBounds(12, 286, 68, 22);
             page.Controls.Add(lblScan);
             _scanCombo = new ComboBox();
             _scanCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -1637,6 +1642,26 @@ namespace RetroTool
                 ApplyThemeToForm();
             };
             page.Controls.Add(_themeBox);
+
+            Label lblLanguage = new Label();
+            lblLanguage.Text = "语言";
+            lblLanguage.SetBounds(480, 54, 72, 22);
+            page.Controls.Add(lblLanguage);
+            _languageBox = new ComboBox();
+            _languageBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _languageBox.Items.Add("简体中文");
+            _languageBox.Items.Add("繁体中文");
+            _languageBox.Items.Add("English");
+            _languageBox.SelectedIndex = string.Equals(_language, "en", StringComparison.OrdinalIgnoreCase) ? 2 :
+                (string.Equals(_language, "zh-TW", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+            _languageBox.SetBounds(570, 52, 140, 24);
+            _languageBox.SelectedIndexChanged += delegate
+            {
+                _language = _languageBox.SelectedIndex == 2 ? "en" : (_languageBox.SelectedIndex == 1 ? "zh-TW" : "zh-CN");
+                Localization.SetFromCode(_language);
+                Localization.Apply(this);
+            };
+            page.Controls.Add(_languageBox);
             _simpleBox = new CheckBox();
             _simpleBox.Text = "简易设置（隐藏专业核心选项入口）";
             _simpleBox.Checked = _simpleSettings;
@@ -1792,7 +1817,7 @@ namespace RetroTool
             bool supported = true;
             GroupBox box = new GroupBox();
             box.Text = "倒带（仅运行游戏时占用内存，关闭游戏/程序自动释放）";
-            box.SetBounds(12, 548, 680, 86);
+            box.SetBounds(12, 496, 680, 86);
             page.Controls.Add(box);
 
             CheckBox on = new CheckBox();
@@ -1942,7 +1967,7 @@ namespace RetroTool
             for (int i = 0; i < 4; i++)
             {
                 Gamepad.State st = Gamepad.Poll(i);
-                string label = "手柄" + (i + 1) + (st.Connected ? "（已连接）" : "（未连接）");
+                string label = Localization.T("手柄") + (i + 1) + Localization.T(st.Connected ? "（已连接）" : "（未连接）");
                 _pad1Box.Items.Add(label);
                 _pad2Box.Items.Add(label);
             }
@@ -2384,9 +2409,11 @@ namespace RetroTool
             _tdsMicBox.Items.Add("关");
             _tdsMicBox.Items.Add("底噪（Static）");
             _tdsMicBox.Items.Add("噪声 / 吹气（Noise）");
+            _tdsMicBox.Items.Add("手柄麦克风（DualSense 蓝牙）");
             _tdsMicBox.SelectedIndex = 0;
             if (_micSource == "static") _tdsMicBox.SelectedIndex = 1;
             else if (_micSource == "noise") _tdsMicBox.SelectedIndex = 2;
+            else if (_micSource == "dualsense") _tdsMicBox.SelectedIndex = 3;
             _tdsMicBox.SetBounds(104, 164, 300, 24);
             page.Controls.Add(_tdsMicBox);
 
@@ -2417,7 +2444,7 @@ namespace RetroTool
             AddHelp(page, 590, 53, "下屏窗口：无边框（防误触，Ctrl+拖动移动）、全屏（仅副屏）、置顶。\r\n双窗口时下屏窗口按真机比例比上屏窄。");
             AddHelp(page, 636, 91, "3D 显示：\r\n红蓝眼镜 = 给红/青眼镜用；频闪（快门）眼镜不支持（核心没有帧序列输出）。\r\n改完请重载 ROM（文件 → 重载 ROM）。");
             AddHelp(page, 636, 127, "动作感应：6 轴模拟；在“按键设置 → 3DS”里给俯仰/左右转动/左右滚动设键。\r\n加载 ROM 时生效，改完请重载 ROM。");
-            AddHelp(page, 420, 165, "麦克风：关 / 底噪（Static）/ 噪声（Noise，吹气）。\r\n加载 ROM 时生效。");
+            AddHelp(page, 420, 165, "麦克风：关 / 底噪（Static）/ 噪声（Noise，吹气）/ 手柄麦克风（DualSense，蓝牙下走 HID 音频）。\r\n加载 ROM 时生效。");
             AddHelp(page, 636, 201, "摄像头：支持普通图片，也支持 3DS 真机导出的 3D 照片（.mpo，会自动取左图）。\r\n加载 ROM 时生效。");
 
             Label lblMs = new Label();
@@ -2528,15 +2555,12 @@ namespace RetroTool
             _pspFrameDupBox.SetBounds(12, 156, 650, 24);
             page.Controls.Add(_pspFrameDupBox);
 
-            Label lblNote = new Label();
-            lblNote.Text =
+            AddHelp(page, 676, 200,
                 "PSP 用 PPSSPP 核心（cores\\ppsspp_libretro.dll，需要显卡 OpenGL）。\r\n" +
                 "画面：真机 480×272；2x/3x 只提高内部渲染分辨率（窗口会跟着变大）。\r\n" +
                 "改完请重载 ROM（文件 → 重载 ROM）生效。\r\n" +
                 "存档由核心写进 saves\\Native\\PSP\\<游戏>\\（memstick 结构），不是前端 .sav；\r\n" +
-                "即时存档每次约 40~80 MB，倒带已按机种能力禁用。";
-            lblNote.SetBounds(12, 200, 650, 110);
-            page.Controls.Add(lblNote);
+                "即时存档每次约 40~80 MB，倒带已按机种能力禁用。");
 
             AddHelp(page, 420, 17,
                 "渲染分辨率：1x = 真机 480×272；2x/3x 是 PPSSPP 的超采样，画质更细但更吃显卡，\r\n" +
@@ -2560,14 +2584,21 @@ namespace RetroTool
             Label title = new Label();
             title.Text = "【" + def.Label + "】";
             title.Font = new Font("Microsoft YaHei", 11f, FontStyle.Bold);
-            title.SetBounds(12, 16, 690, 26);
+            title.SetBounds(12, 16, 650, 26);
             page.Controls.Add(title);
 
             Label info = new Label();
-            info.Text = "核心：" + CoreRegistry.CoreSummaryCached(def.Id) + "\r\n\r\n" + def.Note;
-            info.SetBounds(12, 50, 690, 150);
+            info.Text = "核心：" + CoreRegistry.CoreSummaryCached(def.Id);
+            info.SetBounds(12, 50, 640, 26);
             info.AutoEllipsis = true;
             page.Controls.Add(info);
+            string helpText = def.Note;
+            if (def.Id == PlatformRegistry.WiiuId || def.Id == PlatformRegistry.Ps3Id ||
+                def.Id == PlatformRegistry.X360Id || def.Id == PlatformRegistry.PsvId)
+            {
+                helpText += "\r\n\r\n" + FirmwareCheck.Guideline(def.Id);
+            }
+            AddHelp(page, 676, 14, helpText);
 
             if (def.Id == PlatformRegistry.FcId)
             {
@@ -2602,16 +2633,8 @@ namespace RetroTool
                 Label sys = new Label();
                 sys.Name = "sysStatus";
                 sys.Text = DolphinSysStatusText();
-                sys.SetBounds(12, 206, 660, 60);
+                sys.SetBounds(12, 84, 660, 60);
                 page.Controls.Add(sys);
-
-                Label note = new Label();
-                note.Text = "怎么装：把 Dolphin 官方包里的 Data\\Sys 整个目录复制到\r\n" +
-                    "cores\\NINTENDO_GAMECUBE\\bios\\dolphin-emu\\Sys\\（本项目已随附一份，可直接用）。\r\n" +
-                    "缺 Sys 时核心会提示 “Core file codehandler.bin missing” 并可能直接失败。";
-                note.SetBounds(12, 272, 660, 66);
-                note.ForeColor = Color.FromArgb(70, 76, 86);
-                page.Controls.Add(note);
             }
             else if (def.Id == PlatformRegistry.WiiuId || def.Id == PlatformRegistry.Ps3Id ||
                      def.Id == PlatformRegistry.X360Id || def.Id == PlatformRegistry.PsvId)
@@ -2621,18 +2644,18 @@ namespace RetroTool
                 Label fw = new Label();
                 fw.Name = "fwStatus";
                 fw.Text = FirmwareCheck.StatusText(def.Id);
-                fw.SetBounds(12, 206, 660, 76);
+                fw.SetBounds(12, 84, 660, 76);
                 page.Controls.Add(fw);
 
                 Button openFw = new Button();
                 openFw.Text = "打开系统文件夹…";
-                openFw.SetBounds(12, 286, 140, 26);
+                openFw.SetBounds(12, 168, 140, 26);
                 openFw.Click += delegate { OpenFirmwareFolder(def.Id); };
                 page.Controls.Add(openFw);
 
                 Button recheck = new Button();
                 recheck.Text = "重新检查";
-                recheck.SetBounds(160, 286, 100, 26);
+                recheck.SetBounds(160, 168, 100, 26);
                 recheck.Click += delegate
                 {
                     Control status = page.Controls["fwStatus"];
@@ -2644,7 +2667,7 @@ namespace RetroTool
                 {
                     Button importKeys = new Button();
                     importKeys.Text = "导入密钥…";
-                    importKeys.SetBounds(268, 286, 120, 26);
+                    importKeys.SetBounds(268, 168, 120, 26);
                     importKeys.Click += delegate
                     {
                         using (WiiUKeyImportForm form = new WiiUKeyImportForm())
@@ -2656,12 +2679,6 @@ namespace RetroTool
                     };
                     page.Controls.Add(importKeys);
                 }
-
-                Label guide = new Label();
-                guide.Text = FirmwareCheck.Guideline(def.Id);
-                guide.SetBounds(12, 318, 660, 78);
-                guide.ForeColor = Color.FromArgb(70, 76, 86);
-                page.Controls.Add(guide);
             }
             else if (def.Id == PlatformRegistry.GgId || def.Id == PlatformRegistry.SmsId ||
                      def.Id == PlatformRegistry.NgpId)
@@ -2889,14 +2906,15 @@ namespace RetroTool
             Label title = new Label();
             title.Text = "【SS】Sega Saturn";
             title.Font = new Font("Microsoft YaHei", 11f, FontStyle.Bold);
-            title.SetBounds(12, 16, 690, 26);
+            title.SetBounds(12, 16, 650, 26);
             page.Controls.Add(title);
 
             Label info = new Label();
-            info.Text = "核心：" + CoreRegistry.CoreSummaryCached(def.Id) + "\r\n\r\n" + def.Note;
-            info.SetBounds(12, 50, 690, 150);
+            info.Text = "核心：" + CoreRegistry.CoreSummaryCached(def.Id);
+            info.SetBounds(12, 50, 640, 26);
             info.AutoEllipsis = true;
             page.Controls.Add(info);
+            AddHelp(page, 676, 14, def.Note);
 
             Label bios = new Label();
             bios.Name = "biosStatus";
@@ -3479,7 +3497,8 @@ namespace RetroTool
             if (_tdsMicBox != null)
             {
                 _micSource = _tdsMicBox.SelectedIndex == 1 ? "static"
-                    : (_tdsMicBox.SelectedIndex == 2 ? "noise" : "none");
+                    : (_tdsMicBox.SelectedIndex == 2 ? "noise"
+                    : (_tdsMicBox.SelectedIndex == 3 ? "dualsense" : "none"));
             }
             if (_tdsCamBox != null) _camImage = _tdsCamBox.Text;
             if (_tds3dMode != null)
@@ -3510,7 +3529,7 @@ namespace RetroTool
 
             _device.BeginUpdate();
             _device.Items.Clear();
-            _device.Items.Add("系统默认设备");
+            _device.Items.Add(Localization.T("系统默认设备"));
             for (int i = 0; i < _deviceList.Length; i++)
             {
                 _device.Items.Add(_deviceList[i].Name);

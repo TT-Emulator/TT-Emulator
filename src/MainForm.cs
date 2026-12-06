@@ -229,6 +229,7 @@ internal sealed class MainForm : Form
 	private int _scanlines;
 	private bool _simpleSettings;
 	private string _theme = "light";
+	private string _language = "zh-CN";
 	private int _rewindSeconds = 10;
 	private readonly Dictionary<string, bool> _rewindOn = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, int> _rewindSec = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -332,6 +333,170 @@ internal sealed class MainForm : Form
 	private int _pad1Index;
 	private int _pad2Index = 1;
 	private bool _rumbleEnabled = true;
+	/* 蓝牙 DualSense：把游戏音频塞进 HID 0x36 报告送到手柄扬声器（有线走系统声卡，不启用） */
+	private bool _padSpeakerEnabled = Environment.GetEnvironmentVariable("RETROTOOL_PAD_SPEAKER") == "1";
+	private ToolStripMenuItem _miPadSpeaker;
+	/* 手柄电量：HID 只读线程 + 角标显示 + 低电量提醒（DualSense；其他手柄读不到就自动不显示） */
+	private bool _showPadBattery = true;
+	private ToolStripMenuItem _miPadBattery;
+	private System.Windows.Forms.Timer _padBatteryTimer;
+	private bool _padBatteryWarned;
+	/* PSV 倒带可行性标定：核心分帧扫描内存，产出 notes\rewind-calib\<游戏>.txt；
+	   这里负责按游戏落盘路径、读取判定、告知用户。 */
+	/* PSV 倒带标定：2026-12-04 起随即时存档一起暂停；默认关闭，入口不再显示。 */
+	private bool _rewindCalibEnabled = false;
+	/* PSV 即时存档：2026-12-04 起暂停开发，入口已关闭（不再暴露实验开关）。
+	   字段保留只为读旧 settings.txt 时忽略旧值；永远为 false。 */
+	private bool _psvStateExperiment;
+	private string _rewindCalibFile;
+	private string _rewindCalibLast;
+	private DateTime _rewindCalibLoadAt = DateTime.MinValue;
+	private bool _rewindCalibNotified;
+	/* PSV 即时存档手动验收：存/读那一刻的画面留底，用于客观判断"画面是否回到存档点" */
+	private string _stateTestSaveImage;
+
+
+	private void SetShowPadBattery(bool on)
+	{
+		_showPadBattery = on;
+		if (_miPadBattery != null) _miPadBattery.Checked = on;
+		if (on) DualSenseBattery.Instance.Start(); else DualSenseBattery.Instance.Stop();
+		_padBatteryWarned = false;
+		SaveSettings(SettingsPath);
+		Invalidate();
+		ShowTitleInfo(on ? "手柄电量显示：开" : "手柄电量显示：关");
+	}
+
+	/* 读取核心写的倒带标定结果：rewind=enable/disable、est10s_mb=… */
+	private void CheckRewindCalib()
+	{
+		/* 用"真正在跑的核心实例"下发选项——载入钩子里的局部变量不一定就是 _core */
+		if (_rewindCalibEnabled && _core != null && _core.HasGame && !string.IsNullOrEmpty(_rewindCalibFile))
+		{
+			try
+			{
+				_core.SetCoreOption("retrotoollive_rewind_calib", "1");
+				_core.SetCoreOption("retrotoollive_calib_out", _rewindCalibFile);
+				/* 暂停期间这两个选项一律不打开，核心的序列化/标定路径不参与运行。 */
+				_core.SetCoreOption("retrotoollive_state_experiment", null);
+				_core.SetCoreOption("retrotoollive_kstate", null);
+			}
+			catch { }
+		}
+		if (!_rewindCalibEnabled || string.IsNullOrEmpty(_rewindCalibFile)) return;
+		try
+		{
+			if (!File.Exists(_rewindCalibFile)) return;
+			/* 只认本次载入之后写入的文件，避免读到上一次运行留下的旧结果 */
+			if (_rewindCalibLoadAt != DateTime.MinValue && File.GetLastWriteTimeUtc(_rewindCalibFile) < _rewindCalibLoadAt.AddSeconds(-2)) return;
+			string text = File.ReadAllText(_rewindCalibFile);
+			if (text == _rewindCalibLast) return;
+			_rewindCalibLast = text;
+			string verdict = "?";
+			double est = -1;
+			int samples = 0;
+			foreach (string line in text.Split('\n'))
+			{
+				string s = line.Trim();
+				if (s.StartsWith("rewind=", StringComparison.Ordinal)) verdict = s.Substring(7).Trim();
+				else if (s.StartsWith("samples=", StringComparison.Ordinal))
+				{
+					int sv;
+					if (int.TryParse(s.Substring(8), out sv)) samples = sv;
+				}
+				else if (s.StartsWith("est10s_mb=", StringComparison.Ordinal))
+				{
+					double v;
+					if (double.TryParse(s.Substring(10), System.Globalization.NumberStyles.Float,
+						System.Globalization.CultureInfo.InvariantCulture, out v)) est = v;
+				}
+			}
+			string msg = string.Equals(verdict, "enable", StringComparison.OrdinalIgnoreCase)
+				? "倒带标定：可用（10 秒窗口约 " + Math.Round(est) + " MB）"
+				: "倒带标定：已禁用（预估 " + Math.Round(est) + " MB，超过上限）";
+			/* 每个游戏只弹一次提示，后续样本只记日志（否则会反复打扰） */
+			if (!_rewindCalibNotified && samples >= 2) { _rewindCalibNotified = true; ShowTitleInfo(msg); }
+			try
+			{
+				File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rewind-calib.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + " 文件=" + _rewindCalibFile + Environment.NewLine);
+			}
+			catch { }
+		}
+		catch { }
+	}
+	/* 低电量提醒：放电且 ≤20% 时提示一次，充电或回到 25% 以上后重新武装 */
+	private void CheckPadBatteryLow()
+	{
+		if (!_showPadBattery) return;
+		DualSenseBattery bat = DualSenseBattery.Instance;
+		if (!bat.HasValue) return;
+		int threshold = 20;
+		string env = Environment.GetEnvironmentVariable("RETROTOOL_PAD_BATTERY_LOW");
+		int parsedThreshold;
+		if (!string.IsNullOrEmpty(env) && int.TryParse(env, out parsedThreshold))
+			threshold = Math.Max(1, Math.Min(100, parsedThreshold));
+		/* 重新武装条件跟着阈值走（充电中，或电量已明显高于阈值） */
+		if (bat.ChargeState == 1 || bat.ChargeState == 2 || bat.Percent > threshold + 5) { _padBatteryWarned = false; return; }
+		if (bat.IsLowBattery(threshold) && !_padBatteryWarned)
+		{
+			_padBatteryWarned = true;
+			ShowTitleInfo("手柄电量低：" + bat.Percent + "%，请充电");
+			try
+			{
+				/* 留痕，便于验证/排查（每个放电周期只提醒一次） */
+				File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "pad-battery.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " LOW 电量=" + bat.Percent + " 阈值=" + threshold + Environment.NewLine);
+			}
+			catch { }
+		}
+	}
+
+	/* 画面右上角的电量角标（走 PaintBuffer 同一个绘制路径，避免闪烁/抢图层） */
+	private void DrawPadBatteryBadge(Graphics g, Rectangle area, int top)
+	{
+		DualSenseBattery bat = DualSenseBattery.Instance;
+		if (!bat.HasValue) return;
+		if (_overlayFont == null) _overlayFont = new Font("Microsoft YaHei", 12f);
+		string text = "手柄 " + bat.Percent + "%"
+			+ (bat.ChargeState == 1 ? " 充电中" : bat.ChargeState == 2 ? " 已充满" : "");
+		Size size = TextRenderer.MeasureText(g, text, _overlayFont);
+		int w = size.Width + 16, h = size.Height + 8;
+		Rectangle box = new Rectangle(area.Right - w - 12, area.Y + top + 10, w, h);
+		if (box.Y < area.Y + 2) box.Y = area.Y + 2;
+		Color back = (bat.ChargeState == 1 || bat.ChargeState == 2) ? Color.FromArgb(165, 20, 70, 130)
+			: bat.Percent <= 20 ? Color.FromArgb(175, 150, 25, 25)
+			: bat.Percent <= 50 ? Color.FromArgb(160, 120, 90, 10)
+			: Color.FromArgb(150, 0, 0, 0);
+		using (SolidBrush b = new SolidBrush(back)) g.FillRectangle(b, box);
+		TextRenderer.DrawText(g, text, _overlayFont,
+			new Rectangle(box.X + 8, box.Y + 4, size.Width, size.Height),
+			Color.FromArgb(240, 240, 250, 255));
+	}
+
+	private void SetPadSpeaker(bool on)
+	{
+		_padSpeakerEnabled = on;
+		if (_miPadSpeaker != null) _miPadSpeaker.Checked = on;
+		if (on)
+		{
+			bool ok = DualSenseAudio.Instance.Enable();
+			double rate = _core != null ? _core.AvInfo.timing.sample_rate : 0;
+			try
+			{
+				string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+				Directory.CreateDirectory(dir);
+				File.AppendAllText(Path.Combine(dir, "pad-speaker.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " enable ok=" + ok + " rate=" + rate.ToString("0")
+					+ (Math.Abs(rate - 48000) > 1.0 && rate > 0 ? " ⚠ 非48kHz，音调/速度会不对" : "")
+					+ " " + DualSenseAudio.Instance.Status + Environment.NewLine);
+			}
+			catch { }
+			ShowTitleInfo(ok ? "音频已输出到手柄扬声器" : "手柄扬声器不可用：" + DualSenseAudio.Instance.Status);
+		}
+		else DualSenseAudio.Instance.Disable();
+		SaveSettings(SettingsPath);
+	}
 	private readonly ushort[] _rumbleStrong = new ushort[2];
 	private readonly ushort[] _rumbleWeak = new ushort[2];
 
@@ -641,6 +806,26 @@ internal sealed class MainForm : Form
 	public MainForm(string romPath, string corePath, bool smoke, string linkMode = null, string linkAddress = null, int linkPort = 0, bool skipSlot2Prompt = false, int ndsLinkRole = 0, int ndsLinkPort = 0, uint ndsLinkToken = 0, string ndsLinkPeer = null)
 	{
 		_slot = 1;
+		/* PSV 倒带标定：必须在核心 DLL 被加载前设好环境变量——
+		   MSVC 运行时首次 getenv 后会缓存环境，核心载入后再设就看不到了。 */
+		try
+		{
+			if (_rewindCalibEnabled && Platforms.Detect(romPath) == RetroPlatform.PSV)
+			{
+				string calibDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rewind-calib");
+				Directory.CreateDirectory(calibDir);
+				string baseName = Path.GetFileNameWithoutExtension(romPath ?? "game");
+				foreach (char c in Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '_');
+				if (baseName.Length > 60) baseName = baseName.Substring(0, 60);
+				_rewindCalibFile = Path.Combine(calibDir, baseName + ".txt");
+				_rewindCalibLoadAt = DateTime.UtcNow;
+				_rewindCalibNotified = false;
+				_rewindCalibLast = null;
+				/* 核心选项在载入钩子里设置（此时 libretroCore 还没创建） */
+
+			}
+		}
+		catch { }
 		_paused = false;
 		_fastForward = false;
 		_smoke = smoke;
@@ -671,6 +856,23 @@ internal sealed class MainForm : Form
 		base.DragDrop += OnDragDropFile;
 		DoubleBuffered = true;
 		SetStyle(ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, value: true);
+		/* 双缓冲策略（2026-12-01 22:0x 定量结论见 handover/3.22）：
+		   WinForms 的 OptimizedDoubleBuffer 每帧要把整窗后备位图 BitBlt 到窗口，
+		   4K 最大化（3840×1949 = 7.5Mpx）时这一项就要 ~12–13ms/帧 —— 正是以前在
+		   核心/拷贝/位块/绘制四块之外"找不到"的那 11ms（4K 下 paints 只有 50/s）。
+		   实测关掉它：4K 最大化 paints_delta 50.1 → 60.6，画面正常。
+		   规则：客户区像素数 ≤ DoubleBufferMaxPixels 才开双缓冲（小窗口留着防闪烁），
+		   超过就直画窗口 DC。RETROTOOL_DBUF=on|off 可强制（验收/回退用）。
+		   RETROTOOL_NO_BGPAINT=1 另可跳过每帧整窗背景擦除（实测与双缓冲相比影响很小）。 */
+		_dbufEnv = (Environment.GetEnvironmentVariable("RETROTOOL_DBUF") ?? "").Trim().ToLowerInvariant();
+		_noBgPaint = Environment.GetEnvironmentVariable("RETROTOOL_NO_BGPAINT") == "1";
+		_psvTouchInset = ParseTouchInset();
+		if (Environment.GetEnvironmentVariable("RETROTOOL_NO_DBUF") == "1") _dbufEnv = "off";
+		if (_noBgPaint)
+		{
+			SetStyle(ControlStyles.Opaque, true);
+		}
+		UpdateDoubleBufferingPolicy();
 		string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
 		_saveRoot = Path.Combine(baseDirectory, "saves");
 		_configDir = Path.Combine(baseDirectory, "config");
@@ -740,6 +942,26 @@ internal sealed class MainForm : Form
 			}
 		}
 		RetroPlatform platform = ((romPath != null) ? Platforms.Detect(romPath) : RetroPlatform.None);
+		if (romPath != null && platform == RetroPlatform.None &&
+			DiscImage.IsDiscExtension(Platforms.Extension(romPath)))
+		{
+			/* 光盘镜像认不出机种时不要再“兜底成 PSP”：直接说清楚读到什么、让用户换核心/转格式。 */
+			DiscEvidence evidence;
+			DiscIdentifier.Identify(romPath, out evidence);
+			MessageBox.Show(this,
+				"无法从盘面识别这个光盘镜像属于哪个机种。\r\n\r\n" +
+				"镜像：" + Path.GetFileName(romPath) + "\r\n" +
+				"容器：" + evidence.Container + "\r\n" +
+				"卷标：" + (evidence.VolumeId.Length == 0 ? "(空)" : evidence.VolumeId) + "\r\n" +
+				"系统标识：" + (evidence.SystemId.Length == 0 ? "(空)" : evidence.SystemId) + "\r\n" +
+				"根目录：" + (evidence.RootEntries.Length == 0 ? "(读不到)" : evidence.RootEntries) + "\r\n" +
+				"判定依据：" + evidence.Match + "\r\n\r\n" +
+				"可尝试：① 用 CUE/BIN 或 ISO 代替 CHD/CSO；② 确认镜像没有加密/不是数据轨在后面的 GD-ROM；" +
+				"③ 先用“工具 → 光盘镜像转换…”转成 CUE/BIN 再打开。",
+				"无法识别光盘镜像", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+			_failed = true;
+			return;
+		}
 		/* N64/GC/Wii：核心必须在渲染线程 init；这里不要在 UI 线程先建核心，
 		   直接交给 LoadInitialGame 的 BootCoreForGame（它在渲染线程上建）。 */
 		bool bootOnEmuThread = romPath != null && LoadsCoreOnEmuThread(platform);
@@ -771,8 +993,61 @@ internal sealed class MainForm : Form
 			{
 				_core.FrameDone = OnCoreFrameDone;
 			}
+			RaiseTimerResolution();
 			_timer = new System.Windows.Forms.Timer();
-			_timer.Interval = 15;
+			/* 手柄轮询频率：原来 15ms（实测只有 50–63 次/秒），渲染线程开始跑帧时手柄快照已经
+			   旧了 avg 8–12ms、max 20–36ms（rate.log 的 padAge）——这就是用户体感的输入延迟主因之一。
+			   改成 4ms（配合启动时的 timeBeginPeriod(1)），目标 200+ 次/秒，滞回降到 2–4ms。
+			   同一个定时器还负责音频示波器/调试日志，多出来的几次 tick 很便宜。 */
+			_timer.Interval = _legacyPoll ? 15 : 4;
+			if (!_legacyPoll) StartPadPoller();
+		if (_showPadBattery) DualSenseBattery.Instance.Start();
+		/* 麦克风自检（RETROTOOL_MIC_SELFTEST=1）：每秒从核心麦克风路径取 480 帧并记峰值，
+		   验证 "手柄 Opus 解码 → 前端 PullDualSenseMic" 这条链路（不需要游戏自己开麦）。 */
+		if (Environment.GetEnvironmentVariable("RETROTOOL_MIC_SELFTEST") == "1")
+		{
+			System.Windows.Forms.Timer micTest = new System.Windows.Forms.Timer();
+			micTest.Interval = 1000;
+			micTest.Tick += delegate
+			{
+				try
+				{
+					if (_core == null || !_core.HasGame) return;
+					_core.MicrophoneSource = LibretroCore.MicSource.DualSense;
+					/* 自检要自己开麦：正常流程是核心 SceAudioIn 打开端口时才 Enable()，
+					   而这个游戏不用麦，所以这里显式启用 */
+					if (!DualSenseMic.Instance.Opened)
+					{
+						DualSenseMic.Instance.Enable();
+					}
+					short[] smp = _core.ReadMicSamplesForTest(480);
+					int peak = 0;
+					for (int i = 0; i < smp.Length; i++) { int a = Math.Abs((int)smp[i]); if (a > peak) peak = a; }
+					string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+					Directory.CreateDirectory(dir);
+					File.AppendAllText(Path.Combine(dir, "pad-mic.log"),
+						DateTime.Now.ToString("HH:mm:ss.fff") + " selftest peak=" + peak
+						+ " micOpened=" + DualSenseMic.Instance.Opened
+						+ " 收包[普通=" + DualSenseMic.Instance.ReportsNormal + " 麦克风=" + DualSenseMic.Instance.ReportsMic + " 其它=" + DualSenseMic.Instance.ReportsOther + " 读=" + DualSenseMic.Instance.ReadCalls + "]"
+						+ " packets=" + DualSenseMic.Instance.AudioPackets + Environment.NewLine);
+				}
+				catch (Exception ex)
+				{
+					try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "pad-mic.log"),
+						DateTime.Now.ToString("HH:mm:ss.fff") + " selftest error: " + ex.Message + Environment.NewLine); } catch { }
+				}
+			};
+			micTest.Start();
+		}
+		_padBatteryTimer = new System.Windows.Forms.Timer();
+		_padBatteryTimer.Interval = 10000;
+		_padBatteryTimer.Tick += delegate { CheckPadBatteryLow(); };
+		/* 倒带标定结果轮询：核心写完文件后读一次，把判定告诉用户（每个游戏只提示一次） */
+		System.Windows.Forms.Timer calibTimer = new System.Windows.Forms.Timer();
+		calibTimer.Interval = 3000;
+		calibTimer.Tick += delegate { CheckRewindCalib(); };
+		calibTimer.Start();
+		_padBatteryTimer.Start();
 			_timer.Tick += delegate
 			{
 				if (_probeTicks == 0) ProbeTrace("timer first tick probeAfter=" + _probeAfterSec);
@@ -1558,14 +1833,28 @@ internal sealed class MainForm : Form
 		{
 			AdjustVolume(-10);
 		};
+		_miPadSpeaker = new ToolStripMenuItem("输出到手柄扬声器（DualSense 蓝牙）");
+		_miPadSpeaker.Checked = _padSpeakerEnabled;
+		_miPadSpeaker.Click += delegate { SetPadSpeaker(!_padSpeakerEnabled); };
+		toolStripMenuItem9.DropDownItems.Add(_miPadSpeaker);
+		_miPadBattery = new ToolStripMenuItem("显示手柄电量");
+		_miPadBattery.Checked = _showPadBattery;
+		_miPadBattery.Click += delegate { SetShowPadBattery(!_showPadBattery); };
+		toolStripMenuItem9.DropDownItems.Add(_miPadBattery);
+		/* PSV 即时存档/倒带标定：2026-12-04 起暂停开发，工具菜单不再提供入口。
+		   保留字段与核心选项名，便于以后恢复时按交接档 3.26/3.27 接着做。 */
 		toolStripMenuItem9.DropDownItems.Add(_miVolumeDown);
 		ToolStripMenuItem toolStripMenuItem10 = new ToolStripMenuItem("工具(&T)");
 		/* 调试/帧率开关放在菜单里：F3/F4 在默认键位里已经被内存搜索/逐帧占用，
 		   不能再抢（2026-12-01 实测按 F4 打不开调试模式，还顺手把内存搜索挤掉了）。 */
 		_miDebugMode = new ToolStripMenuItem("调试模式（绿框/秒表/色卡/音频）");
+		_miDebugMode.ShortcutKeyDisplayString = "Ctrl+Shift+D";
 		_miDebugMode.Click += delegate { SetDebugMode(!_debugMode); UpdateDebugMenu(); };
 		toolStripMenuItem10.DropDownItems.Add(_miDebugMode);
 		_miFpsOsd = new ToolStripMenuItem("显示帧率与卡顿");
+		/* 快捷键从 Ctrl+Shift+F 改成 Ctrl+Shift+O：F 那个组合是微软拼音的简繁切换，
+		   按下去会顺手把用户的输入法切成繁体（2026-12-01 用户实测踩到）。 */
+		_miFpsOsd.ShortcutKeyDisplayString = "Ctrl+Shift+O";
 		_miFpsOsd.Click += delegate { _showFps = !_showFps; UpdateDebugMenu(); Invalidate(); };
 		toolStripMenuItem10.DropDownItems.Add(_miFpsOsd);
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
@@ -1650,6 +1939,7 @@ internal sealed class MainForm : Form
 		base.Controls.Add(_menu);
 		UpdateMenuText();
 		UpdateScaleMenu();
+		Localization.Apply(_menu);
 		ApplyWindowSizeOverride();
 	}
 
@@ -1669,6 +1959,13 @@ internal sealed class MainForm : Form
 			|| w < 320 || h < 240) return;
 		_contentSizeOverride = new Size(w, h);
 		ApplyContentSizeOverride();
+		/* 记下用户原来的缩放模式：这个钩子只是验收用，退出时 SaveSettings 必须写回原值
+		   （否则一次 RETROTOOL_WIN 跑完就把用户设置改成 Integer，实测踩过）。 */
+		if (!_scaleModeEnvApplied)
+		{
+			_scaleModeBeforeEnv = _scaleMode;
+			_scaleModeEnvApplied = true;
+		}
 		_scaleMode = ScaleMode.Integer;
 	}
 
@@ -1831,7 +2128,14 @@ internal sealed class MainForm : Form
 		}
 		if (text2 != null)
 		{
-			MessageBox.Show("ROM 同目录下的即时存档文件无法使用，本次已忽略。\r\n\r\n" + text2 + "\r\n\r\n文件：" + text, "即时存档不兼容", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			if (Environment.GetEnvironmentVariable("RETROTOOL_SUPPRESS_DIALOGS") == "1")
+			{
+				try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "state.log"), DateTime.Now.ToString("HH:mm:ss.fff") + " 忽略不兼容存档: " + text + " (" + text2 + ")" + Environment.NewLine); } catch { }
+			}
+			else
+			{
+				MessageBox.Show("ROM 同目录下的即时存档文件无法使用，本次已忽略。\r\n\r\n" + text2 + "\r\n\r\n文件：" + text, "即时存档不兼容", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			}
 			stateSlotFile = StateSlotFile.Create(_romPath, _core.RomHash, _core.RomSize, _core.CoreName, platform, LinkConfig.SaveSuffix(_linkMode));
 		}
 		_stateFile = stateSlotFile;
@@ -4066,6 +4370,54 @@ internal sealed class MainForm : Form
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
+			/* PSV 倒带标定：结果按游戏名落盘，便于每个游戏各自判定 */
+			/* 诊断：确认这段是否真的执行、平台判定是否正确 */
+			try
+			{
+				File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rewind-calib.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " load-hook platform=" + platform + " field=" + _platform
+					+ " enabled=" + _rewindCalibEnabled + Environment.NewLine);
+			}
+			catch { }
+			try
+			{
+				File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "state.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " hook: psvStateExperiment=" + _psvStateExperiment + " rewindCalib=" + _rewindCalibEnabled + Environment.NewLine);
+			}
+			catch { }
+			if (platform == RetroPlatform.PSV && _rewindCalibEnabled)
+			{
+				try
+				{
+					string calibDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rewind-calib");
+					Directory.CreateDirectory(calibDir);
+					string baseName = "game";
+					try
+					{
+						baseName = Path.GetFileNameWithoutExtension(_romPath ?? "game");
+						foreach (char c in Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '_');
+						if (baseName.Length > 60) baseName = baseName.Substring(0, 60);
+					}
+					catch { }
+					_rewindCalibFile = Path.Combine(calibDir, baseName + ".txt");
+					_rewindCalibLoadAt = DateTime.UtcNow;
+					_rewindCalibNotified = false;
+					_rewindCalibLast = null;
+					libretroCore.SetCoreOption("retrotoollive_rewind_calib", "1");
+					libretroCore.SetCoreOption("retrotoollive_calib_out", _rewindCalibFile);
+					libretroCore.SetCoreOption("retrotoollive_state_experiment", null);
+					libretroCore.SetCoreOption("retrotoollive_kstate", null);
+				}
+				catch { }
+			}
+			else
+			{
+				libretroCore.SetCoreOption("retrotoollive_rewind_calib", null);
+				libretroCore.SetCoreOption("retrotoollive_state_experiment", null);
+				libretroCore.SetCoreOption("retrotoollive_kstate", null);
+				_rewindCalibFile = null;
+			}
+			if (_padSpeakerEnabled) SetPadSpeaker(true);
 			libretroCore.AudioVolume = (float)_volume / 100f;
 			libretroCore.CoreMessage += delegate(string text2)
 			{
@@ -5259,8 +5611,46 @@ internal sealed class MainForm : Form
 		_backgroundLoadedFrom = null;
 	}
 
+	/// <summary>
+	/// WinForms 在 OnPaint 之前会先按 BackColor 填一遍整窗（GDI+）。4K 最大化是 830 万像素，
+	/// 而我们的 OnPaint 每帧本来就会把整块画面/黑边画满，这遍填充是纯浪费；
+	/// RETROTOOL_NO_BGPAINT=1 时跳过（Opaque 样式 + 本方法空实现）。
+	/// 直画（没开双缓冲）时也必须跳过：主题浅色（240）那一刷会被合成器呈现出来，就是"闪白"
+	/// ——22:2x 实测：dbuf off 有 6.7% 采样打到 240，跳过背景擦除后 0 个。
+	/// </summary>
+	protected override void OnPaintBackground(PaintEventArgs e)
+	{
+		if (_noBgPaint) return;
+		/* 只要在跑游戏，OnPaint 就会把整块画面区自己填满（直画=补黑边，缓冲=整块刷黑），
+		   所以不需要 WinForms 再擦一遍背景。而且 GDI+ 的背景填充是**延迟落地**的：
+		   它会在 OnPaint 里的 BitBlt 之后才写进窗口 DC，把画面盖成主题浅色 240
+		   ——22:3x 实测：不跳过背景时窗口大部分时间发白、画面一阵一阵才出来。 */
+		if (_core != null && HasGame) return;
+		base.OnPaintBackground(e);
+	}
+
 	protected override void OnPaint(PaintEventArgs e)
 	{
+		/* 这一帧用"自己的一次性缓冲"（原子提交）还是直画窗口（最快）——见 UsePaintBackBuffer() */
+		Graphics g = e.Graphics;
+		PaintBuffer buffer = null;
+		if (UsePaintBackBuffer())
+		{
+			if (_paintBuffer == null) _paintBuffer = new PaintBuffer();
+			if (_paintBuffer.Ensure(ClientSize.Width, ClientSize.Height))
+			{
+				buffer = _paintBuffer;
+				g = buffer.Graphics;
+				_paintBufActive = true;
+			}
+			else
+			{
+				_paintBuffer.Dispose();
+				_paintBuffer = null;
+			}
+		}
+		/* 每帧对齐一次双缓冲策略：窗口尺寸（含最大化/全屏）随时在变，按当前客户区像素数决定 */
+		UpdateDoubleBufferingPolicy();
 		/* 验收用钩子：RETROTOOL_SCALE_MODE=integer|fit|stretch 强制缩放模式。
 		   每帧对齐一次是故意的——RETROTOOL_WIN 会在启动时把模式改成 Integer，
 		   这里要保证"最终生效的是环境变量指定的那个"。 */
@@ -5287,6 +5677,17 @@ internal sealed class MainForm : Form
 			SetClientContentDevice(_core.FrameSize.Width, _core.FrameSize.Height);
 		}
 		long timestamp = Stopwatch.GetTimestamp();
+		/* 出帧到开始绘制：上屏延迟的前半段（后半段是 DWM 合成到屏幕） */
+		if (_frameProducedAt != 0)
+		{
+			double f2pMs = (timestamp - _frameProducedAt) * 1000.0 / Stopwatch.Frequency;
+			if (f2pMs >= 0 && f2pMs < 1000)
+			{
+				_f2pSum += f2pMs;
+				_f2pCount++;
+				if (f2pMs > _f2pMax) _f2pMax = f2pMs;
+			}
+		}
 		double paintGapMs = 0.0;
 		if (_lastPaintAt != 0)
 		{
@@ -5334,6 +5735,8 @@ internal sealed class MainForm : Form
 		}
 		Rectangle contentArea = ContentArea;
 		int num2 = ((_menu != null && _menu.Visible) ? _menu.Height : 0);
+		Rectangle paintArea = new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width,
+			Math.Max(0, contentArea.Height - num2));
 		/* 只在需要的地方清屏：画面铺满内容区时整窗 Clear 是白费的一次全屏填充（最大化时约 1-2ms/帧） */
 		bool frameFillsArea = false;
 		if (_core != null && HasGame)
@@ -5345,8 +5748,13 @@ internal sealed class MainForm : Form
 				frameFillsArea = pre.Width >= contentArea.Width - 2 && pre.Height >= (contentArea.Height - num2) - 2;
 			}
 		}
-		if (!frameFillsArea && !_d3dPresentEnabled) FillRectGdi(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, Math.Max(0, contentArea.Height - num2)));
-		if (!HasGame) DrawBackdrop(e.Graphics);
+		/* 直画路径（没开双缓冲）不能"整块刷黑再贴图"：整块黑也会在合成时被看到。
+		   直画帧时改成"只补画面以外的黑边 + 画面本身一次贴上去"，见 FillLetterboxGdi。 */
+		bool directSingle = !_dbufActive && CanPaintDirectToWindow();
+		if (buffer == null) _paintBufActive = false;
+		if (!frameFillsArea && !_d3dPresentEnabled && !directSingle)
+			FillRectGdi(g, paintArea);
+		if (!HasGame) DrawBackdrop(g);
 		Rectangle psvFrameRect = Rectangle.Empty;
 		if (_core != null)
 		{
@@ -5358,28 +5766,28 @@ internal sealed class MainForm : Form
 			{
 				/* 缩放模式决定滤镜：整数倍用最近邻（像素锐利），等比/拉伸用平滑（避免点阵化）。 */
 				bool smoothPs = _scaleMode != ScaleMode.Integer;
-				e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-				e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
-				e.Graphics.SmoothingMode = SmoothingMode.None;
+				g.InterpolationMode = InterpolationMode.NearestNeighbor;
+				g.PixelOffsetMode = PixelOffsetMode.Half;
+				g.SmoothingMode = SmoothingMode.None;
 				if (IsTwoScreenPlatform && _ndsDualScreen && fh >= 2)
 				{
-					DrawNdsHalf(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2, 0);
+					DrawNdsHalf(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2, 0);
 				}
 				else if (_platform == RetroPlatform.NDS && _ndsSplitView && fh >= 2)
 				{
-					DrawNdsSplit(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+					DrawNdsSplit(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
 				}
 				else if (_platform == RetroPlatform.NDS && _ndsPortrait && fh >= 2)
 				{
-					DrawNdsPortraitCombined(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+					DrawNdsPortraitCombined(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
 				}
 				else if (_platform == RetroPlatform.ThreeDS && _threeDsPortrait && fh >= 2)
 				{
-					DrawThreeDsPortraitSplit(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+					DrawThreeDsPortraitSplit(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
 				}
 				else if (_platform == RetroPlatform.ThreeDS && fh >= 2)
 				{
-					DrawThreeDsSplit(e.Graphics, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+					DrawThreeDsSplit(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
 				}
 				else
 				{
@@ -5420,25 +5828,48 @@ internal sealed class MainForm : Form
 					}
 					if (!_d3dPresenting)
 					{
-						BlitFramePixels(e.Graphics, pixels, fw, fh, rect, smoothPs);
+						if (directSingle)
+						{
+							/* 直画：画面以外只补黑边，画面本身一次贴上去。
+							   画面矩形变了（换分辨率/换缩放模式）就先整体补一次黑，避免旧画面残留。 */
+							if (rect != _lastBlitRect) FillRectGdi(g, paintArea);
+							else FillLetterboxGdi(g, paintArea, rect);
+						}
+						BlitFramePixels(g, pixels, fw, fh, rect, smoothPs);
+						_lastBlitRect = rect;
+					}
+					else if (directSingle)
+					{
+						_lastBlitRect = Rectangle.Empty;
 					}
 					psvFrameRect = rect;
 				}
 			}
+			else if (directSingle)
+			{
+				/* 这一帧没有可画的核心画面（还没出图/换游戏中）：整块补黑，别留旧内容 */
+				FillRectGdi(g, paintArea);
+				_lastBlitRect = Rectangle.Empty;
+			}
 		}
 		if (HasGame && _scanlines > 0)
 		{
-			DrawScanlines(e.Graphics, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width,
+			DrawScanlines(g, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width,
 				Math.Max(0, contentArea.Height - num2)));
 		}
 		/* PS5 手柄触摸板的叠加显示：圆环 = 手指在触摸板上的位置；后触模式多一个半透明框。 */
 		if (!_d3dPresenting && _platform == RetroPlatform.PSV && HasGame && psvFrameRect.Width > 8 && (_psvPadHover || _psvRearMode))
 		{
-			DrawPsvTouchOverlay(e.Graphics, psvFrameRect);
+			DrawPsvTouchOverlay(g, psvFrameRect);
+		}
+		/* 手柄电量角标：独立于 FPS OSD，开关在「工具」菜单里 */
+		if (!_d3dPresenting && _showPadBattery && HasGame && contentArea.Width > 16)
+		{
+			DrawPadBatteryBadge(g, contentArea, num2);
 		}
 		if (!_d3dPresenting && _showFps && HasGame)
 		{
-			DrawFpsOsd(e.Graphics, contentArea, num2);
+			DrawFpsOsd(g, contentArea, num2);
 			if (!_fpsTraceDone)
 			{
 				_fpsTraceDone = true;
@@ -5452,24 +5883,24 @@ internal sealed class MainForm : Form
 		}
 		if (!_d3dPresenting && _debugMode && HasGame)
 		{
-			DrawDebugHud(e.Graphics, contentArea, num2, psvFrameRect);
+			DrawDebugHud(g, contentArea, num2, psvFrameRect);
 		}		if (_waitingForLink)
 		{
 			if (_noRomFont == null)
 			{
 				_noRomFont = new Font("Microsoft YaHei", 12f);
 			}
-			TextRenderer.DrawText(e.Graphics, "联机：等待对方连接…", _noRomFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.FromArgb(210, 210, 210), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+			TextRenderer.DrawText(g, "联机：等待对方连接…", _noRomFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.FromArgb(210, 210, 210), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 		}
 		if (_rewindPause)
 		{
 			using (SolidBrush brush = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
 			{
-				e.Graphics.FillRectangle(brush, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2));
+				g.FillRectangle(brush, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2));
 			}
 			if (_overlayFont == null) _overlayFont = new Font("Microsoft YaHei", 12f);
 			string rewindText = "倒带暂停\r\n\r\n" + KeyBindingConfig.KeyName(_systemKeys.Get("rewind")) + " / " + KeyBindingConfig.KeyName(_systemKeys.Get("rewindstep")) + "：后退 " + Platforms.RewindStepFrames(_platform) + " 帧\r\n" + KeyBindingConfig.KeyName(_systemKeys.Get("framestep")) + "：前进 " + Platforms.RewindStepFrames(_platform) + " 帧\r\n其它任意键：恢复游戏（按键直接送入游戏）\r\nESC：取消本次倒带，回到起点\r\n\r\n当前帧 " + _frameIndex + " / 起点 " + _rewindStartFrame;
-			TextRenderer.DrawText(e.Graphics, rewindText, _overlayFont,
+			TextRenderer.DrawText(g, rewindText, _overlayFont,
 				new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2),
 				Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 		}
@@ -5477,21 +5908,37 @@ internal sealed class MainForm : Form
 		{
 			using (SolidBrush brush = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
 			{
-				e.Graphics.FillRectangle(brush, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2));
+				g.FillRectangle(brush, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2));
 			}
 			if (_overlayFont == null)
 			{
 				_overlayFont = new Font("Microsoft YaHei", 12f);
 			}
 			string text = string.Format("暂停\r\n\r\nCtrl+F1~F12 存档 / Shift+F1~F12 读档（当前槽位 {0}/{1}）\r\n游戏 → 即时存档管理器 可看快照和备注\r\nF1 设置    F2 切换缩放\r\n逐帧 {2}    倒带 {3}\r\n{4} 继续", _slot, SlotCapacity, KeyBindingConfig.KeyName(_systemKeys.Get("framestep")), KeyBindingConfig.KeyName(_systemKeys.Get("rewind")), KeyBindingConfig.KeyName(_systemKeys.Get("pause")));
-			TextRenderer.DrawText(e.Graphics, text, _overlayFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+			TextRenderer.DrawText(g, text, _overlayFont, new Rectangle(contentArea.X, contentArea.Y + num2, contentArea.Width, contentArea.Height - num2), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 		}
 		if (HasGame && (_paused || _frameMode || Math.Abs(_speed - 1f) > 0.001f))
 		{
-			DrawOsd(e.Graphics, contentArea, num2);
+			DrawOsd(g, contentArea, num2);
 		}
-		DrawLinkBanner(e.Graphics, contentArea, num2);
-		DrawWindowFrame(e.Graphics);
+		DrawLinkBanner(g, contentArea, num2);
+		DrawWindowFrame(g);
+		/* 把整帧（含叠加）一次性提交到窗口：一次 BitBlt，原子且便宜 */
+		if (buffer != null)
+		{
+			IntPtr dstDc = e.Graphics.GetHdc();
+			try
+			{
+				buffer.Present(dstDc, 0, num2, ClientSize.Width, Math.Max(1, ClientSize.Height - num2));
+			}
+			finally
+			{
+				e.Graphics.ReleaseHdc(dstDc);
+			}
+		}
+		/* 画完立刻再采一次手柄：渲染线程下一帧马上就要用这份快照，
+		   这样"输入采样滞回"就只剩绘制结束 → 下一帧开始这零点几毫秒（rate.log 的 padAge）。 */
+		if (!_pollOnEmuThread && !_legacyPoll && HasGame) PollGamepad();
 		long paintEnd = Stopwatch.GetTimestamp();
 		PaintTicks += paintEnd - timestamp;
 		_paintMsSum += (paintEnd - timestamp) * 1000.0 / Stopwatch.Frequency;
@@ -5862,6 +6309,24 @@ internal sealed class MainForm : Form
 			}
 		}
 	}
+	/// <summary>
+	/// 只把"画面以外"的 4 条黑边补黑，不碰画面区域。
+	/// 直画窗口（没有双缓冲）时不能整块刷黑再贴图：整块刷这一下也会被合成器看到，
+	/// 表现为黑闪/白闪（22:2x 实测 6.7% 采样打到主题浅色 240 就是背景擦除那一下）。
+	/// </summary>
+	private void FillLetterboxGdi(Graphics g, Rectangle area, Rectangle frame)
+	{
+		if (area.Width <= 0 || area.Height <= 0) return;
+		int top = frame.Top - area.Top;
+		if (top > 0) FillRectGdi(g, new Rectangle(area.X, area.Y, area.Width, top));
+		int bottom = area.Bottom - frame.Bottom;
+		if (bottom > 0) FillRectGdi(g, new Rectangle(area.X, frame.Bottom, area.Width, bottom));
+		int left = frame.Left - area.Left;
+		if (left > 0) FillRectGdi(g, new Rectangle(area.X, frame.Y, left, frame.Height));
+		int right = area.Right - frame.Right;
+		if (right > 0) FillRectGdi(g, new Rectangle(frame.Right, frame.Y, right, frame.Height));
+	}
+
 	/// <summary>
 	/// 用 GDI PatBlt 填一块纯黑（比 GDI+ 的 Graphics.Clear/FillRectangle 快得多：
 	/// 4K 最大化时整窗 830 万像素，GDI+ 填充要十几毫秒，GDI 只要 1-2ms）。
@@ -6722,7 +7187,8 @@ internal sealed class MainForm : Form
 	{
 		base.OnKeyDown(e);
 		/* Ctrl+Shift+D：调试模式（绿框 + 秒表 + 帧率 + 色卡 + 音频示波器）
-		   Ctrl+Shift+F：帧率/卡顿 OSD
+		   Ctrl+Shift+O：帧率/卡顿 OSD（**不能再用 Ctrl+Shift+F**：那是微软拼音"简/繁切换"的
+		   系统级热键，按下会把用户的输入法切成繁体——2026-12-01 用户实测踩到，已改 O）
 		   不用 F3/F4：默认键位里它们是"内存搜索/逐帧"，抢了会破坏原有功能。 */
 		if (e.KeyCode == Keys.D && e.Control && e.Shift)
 		{
@@ -6731,7 +7197,7 @@ internal sealed class MainForm : Form
 			e.Handled = true;
 			return;
 		}
-		if (e.KeyCode == Keys.F && e.Control && e.Shift)
+		if (e.KeyCode == Keys.O && e.Control && e.Shift)
 		{
 			_showFps = !_showFps;
 			UpdateDebugMenu();
@@ -7099,7 +7565,7 @@ internal sealed class MainForm : Form
 				_pad1Index, _pad2Index, _rumbleEnabled,
 				_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off",
 				_threeDsPortrait ? (_threeDsPortraitCw ? "CW" : "CCW") : "Off",
-				_ssRegion, _ssCart, _rewindOn, _rewindSec, _simpleSettings, _scanlines, _theme);
+				_ssRegion, _ssCart, _rewindOn, _rewindSec, _simpleSettings, _scanlines, _theme, _language);
 			LoadTrace("settings form built");
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
@@ -7150,6 +7616,12 @@ internal sealed class MainForm : Form
 				try { MemoryCardManager.Ensure(_psMemoryCardPath); } catch { }
 				_ssRegion = systemSettingsForm.ResultSsRegion;
 				_ssCart = systemSettingsForm.ResultSsCart;
+				string languageBefore = _language;
+				_language = systemSettingsForm.ResultLanguage;
+				if (!string.Equals(languageBefore, _language, StringComparison.Ordinal))
+				{
+					ShowTitleInfo(Localization.T("语言设置已保存，重启后生效"));
+				}
 				bool padChanged = _pad1Index != systemSettingsForm.ResultPad1Index ||
 					_pad2Index != systemSettingsForm.ResultPad2Index;
 				_pad1Index = systemSettingsForm.ResultPad1Index;
@@ -7491,9 +7963,19 @@ internal sealed class MainForm : Form
 		return cfg;
 	}
 
-	private GamepadMapping GetPadMap2(string tabId)
+	/// <summary>3P/4P 手柄映射（目前只有 NGC 用；文件 gamepad-&lt;机种&gt;-3p.txt/4p.txt）。</summary>
+	private GamepadMapping GetPadMapN(string tabId, int player)
 	{
-		GamepadMapping map;
+		if (player <= 1) return GetPadMap(tabId);
+		if (player == 2) return GetPadMap2(tabId);
+		string path = Path.Combine(_configDir, "gamepad-" + tabId + "-" + player + "p.txt");
+		GamepadMapping map = File.Exists(path) ? GamepadMapping.Load(path) : GamepadMapping.CreateDefaultFor(tabId);
+		if (!File.Exists(path)) { try { map.Save(path); } catch { } }
+		return map;
+	}
+
+	private GamepadMapping GetPadMap2(string tabId)
+	{		GamepadMapping map;
 		if (_padMaps2.TryGetValue(tabId, out map)) return map;
 		string path = Path.Combine(_configDir, "gamepad-" + tabId + "-2p.txt");
 		map = File.Exists(path) ? GamepadMapping.Load(path) : GamepadMapping.CreateDefaultFor(tabId);
@@ -8131,25 +8613,72 @@ private void PressButton(int id, bool down)
 	private bool _touchPadWasDown;
 
 	/// <summary>把 SDL 手柄的 6 轴喂给核心（WiiU 目前走 Cemu 的 sensor 接口）。</summary>
-	/// <summary>如果输出设备是 DualSense，先切到内置扬声器并把端点音量拉满（Windows 默认走耳机、音量 0）。</summary>
+	/// <summary>
+	/// 蓝牙 DualSense 必须"唤醒"一次扩展报告：读 feature 0x05 之后手柄才会在输入报告里带触摸板/六轴
+	/// （否则 SDL 报 touchpads=0 accel=0 gyro=0，表现为"无线下触摸板和六轴失效"）。
+	/// 每秒最多重试一次，覆盖"手柄刚连上/刚唤醒"的时机。
+	/// </summary>
+	private void WakeControllerExtended()
+	{
+		if (_padTimer == null && !HasGame) return;
+		string log;
+		bool ok = DualSenseHid.WakeExtendedMode(out log);
+		WakeLog((ok ? "ok " : "retry ") + log);
+		if (!ok) _controllerWoke = false;   // 失败就下次再试
+	}
+
+	private void WakeLog(string text)
+	{
+		try
+		{
+			System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "controller-wake.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " " + text + "\r\n");
+		}
+		catch { }
+	}
+
+	private bool _controllerWoke;
+	/// <summary>如果输出设备是 DualSense，先切到内置扬声器并把端点音量拉满（Windows 默认走耳机、音量 0）。
+	/// 蓝牙下这套 USB 专用 HID 报告不适用：跳过并记录（蓝牙音频端点是窄带耳机式，延迟明显更大）。</summary>
 	private void PrepareControllerAudio()
 	{
 		if (string.IsNullOrEmpty(_audioDevice)) return;
 		if (_audioDevice.IndexOf("DualSense", StringComparison.OrdinalIgnoreCase) < 0 &&
-			_audioDevice.IndexOf("Wireless Controller", StringComparison.OrdinalIgnoreCase) < 0)
+			_audioDevice.IndexOf("Wireless Controller", StringComparison.OrdinalIgnoreCase) < 0 &&
+			_audioDevice.IndexOf("DUALSHOCK", StringComparison.OrdinalIgnoreCase) < 0)
 		{
 			return;
 		}
+		GamepadTransport.Info transport = GamepadTransport.Detect();
+		_controllerTransport = transport.Kind;
 		string log;
-		bool ok = DualSenseHid.SetInternalSpeaker(out log);
+		bool ok;
+		if (transport.Kind == GamepadTransport.Kind.Bluetooth)
+		{
+			/* 蓝牙 DualSense 的输出报告是 report id 0x31（78 字节、字段偏移不同），USB 那套发过去必失败。
+			   这里明确跳过，并把"蓝牙音频延迟更大"写进日志，避免用户以为是模拟器卡。 */
+			ok = false;
+			log = "蓝牙连接：跳过 USB 专用音频控制报告（蓝牙音频端点延迟更大，建议改回系统输出以降低声画延迟）";
+		}
+		else
+		{
+			ok = DualSenseHid.SetInternalSpeaker(out log);
+			if (transport.Kind == GamepadTransport.Kind.Usb) log = "[USB] " + log;
+		}
 		AudioEndpointVolume.SetVolumeByName(_audioDevice, 1.0f);
 		try
 		{
 			System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "controller-audio.log"),
-				DateTime.Now.ToString("HH:mm:ss.fff") + " " + (ok ? "HID ok" : "HID failed") + " " + log + "\r\n");
+				DateTime.Now.ToString("HH:mm:ss.fff") + " 连接=" + GamepadTransport.Describe(transport.Kind)
+				+ " vid=" + transport.VendorId.ToString("X4") + " pid=" + transport.ProductId.ToString("X4")
+				+ " " + (ok ? "HID ok" : "HID skip/failed") + " " + log + "\r\n");
 		}
 		catch { }
 	}
+
+	/// <summary>最近一次检测到的手柄连接方式（有线/蓝牙），日志与界面提示用。</summary>
+	private GamepadTransport.Kind _controllerTransport;
+	private long _sensorRefreshAt;
 
 	private void FeedMotion()
 	{
@@ -8219,6 +8748,103 @@ private void PressButton(int id, bool down)
 	private volatile bool _d3dPresenting;
 	private bool _presentFlagLogged;
 	private bool _d3dPresentErrorLogged;
+	/* 4K 表面开销诊断：关背景擦除（默认 false = 原行为） */
+	private readonly bool _noBgPaint;
+	/* 上一帧直画到窗口的画面矩形：变了就整块补黑，避免旧画面残留在黑边里 */
+	private Rectangle _lastBlitRect = Rectangle.Empty;
+	/* 自己的绘制缓冲（见 PaintBuffer）：RETROTOOL_PAINTBUF=0 可关，回退到 WinForms 双缓冲 */
+	private readonly bool _paintBufOn = Environment.GetEnvironmentVariable("RETROTOOL_PAINTBUF") != "0";
+	private PaintBuffer _paintBuffer;
+	/* 本帧走的绘制路径：buf=自己的缓冲（原子提交）/ direct=直画窗口 */
+	private volatile bool _paintBufActive;
+	/* 输入/上屏延迟统计（rate.log 里的 padAge / f2p） */
+	private long _padPollAt;
+	private double _padPollMsSum;
+	private int _padPollMsCount;
+	private double _padPollMsMax;
+	private long _padPolls;
+	private long _padPollsLast;
+	private long _padPollRate;
+	private double _padAgeSum;
+	private int _padAgeCount;
+	private double _padAgeMax;
+	private double _padAgeShown;
+	private long _frameProducedAt;
+	private double _f2pSum;
+	private int _f2pCount;
+	private double _f2pMax;
+	private double _f2pShown;
+	/* 双缓冲策略：客户区 ≤ DoubleBufferMaxPixels 才开（见构造函数注释） */
+	private readonly string _dbufEnv;
+	private bool _dbufActive = true;
+	private const long DoubleBufferMaxPixels = 1500000L;
+
+	/// <summary>
+	/// 按客户区像素数决定用不用 WinForms 双缓冲。
+	/// 4K 最大化是 7.5Mpx，双缓冲的整窗后备位图 BitBlt 实测要 ~12–13ms/帧（4K 只有 50 paints/s）；
+	/// 关掉后 60.6 paints/s。小窗口（≤1.5Mpx，约 1080p 以下）双缓冲只要 1–2ms，留着防闪烁。
+	/// RETROTOOL_DBUF=on|off 强制（RETROTOOL_NO_DBUF=1 等价 off）。
+	/// 例外见 CanPaintDirectToWindow()：GDI+ 画图（NDS 双屏/分屏、3DS、暂停/倒带遮罩、扫描线）在
+	/// 直画窗口 DC 时反而慢得多（实测 NDS 4K 最大化：双缓冲 6.9ms/帧 → 直画 47.8ms/帧），
+	/// 这类路径**必须**留双缓冲。
+	/// </summary>
+	private void UpdateDoubleBufferingPolicy()
+	{
+		bool want;
+		if (_dbufEnv == "on") want = true;
+		else if (_dbufEnv == "off") want = false;
+		else if (_paintBufOn) want = false;   /* 用我们自己的 PaintBuffer，不用 WinForms 那套（4K 上它 12ms/帧） */
+		else want = !CanPaintDirectToWindow() || (long)ClientSize.Width * ClientSize.Height <= DoubleBufferMaxPixels;
+		if (want == _dbufActive) return;
+		_dbufActive = want;
+		/* 只切换双缓冲位，AllPaintingInWmPaint 保持开着（关了会让 WM_ERASEBKGND 抢着擦背景、反而闪） */
+		SetStyle(ControlStyles.DoubleBuffer | ControlStyles.OptimizedDoubleBuffer, want);
+		WindowSizeLog("doublebuffer=" + (want ? "on" : "off") + " client=" + ClientSize);
+	}
+
+	/// <summary>
+	/// 这一帧用不用"自己的绘制缓冲"（<see cref="PaintBuffer"/>：整帧画完再一次 BitBlt 提交）。
+	/// 判据就是"能不能直画"的反面：有叠加（调试 HUD / 帧率 OSD / 触摸环 / 扫描线 / 暂停倒带遮罩）
+	/// 或走 GDI+ 画图（NDS 双屏/分屏、3DS）时必须缓冲，否则叠加会和画面抢图层；
+	/// 纯单屏一次位块时直画最快（4K 实测 60.6 paints/s）。
+	/// RETROTOOL_PAINTBUF=0 关掉（回退到 WinForms 双缓冲那条老路）。
+	/// </summary>
+	private bool UsePaintBackBuffer()
+	{
+		if (!_paintBufOn) return false;
+		return !CanPaintDirectToWindow();
+	}
+
+	/// <summary>
+	/// 这一帧是不是"一次 GDI 位块直写窗口"（单屏帧）且没有整窗 GDI+ 叠加。
+	/// 只有这种帧才值得关双缓冲：GDI 的 StretchDIBits 直写窗口很快（4K 实测整体 2.2ms），
+	/// 而 GDI+ 的 DrawImage/FillRectangle 直写窗口 DC 极慢（要反复取放 DC），
+	/// 所以 NDS 双屏/分屏、3DS、暂停遮罩、倒带遮罩、扫描线、调试叠加一律走 PaintBuffer。
+	/// </summary>
+	private bool CanPaintDirectToWindow()
+	{
+		if (_core == null || !HasGame) return false;
+		Size size = _core.FrameSize;
+		if (size.Width <= 16 || size.Height < 2) return false;
+		if (IsTwoScreenPlatform && _ndsDualScreen) return false;
+		if (_platform == RetroPlatform.NDS && (_ndsSplitView || _ndsPortrait)) return false;
+		if (_platform == RetroPlatform.ThreeDS) return false;
+		if (_paused || _frameMode || _rewinding || _rewindPause) return false;
+		if (_scanlines > 0) return false;
+		/* 有任何"画在画面之上"的叠加时必须走双缓冲：直画时叠加和整幅贴图是两批 GDI 操作，
+		   谁先落到窗口表面不保证 → 调试 HUD/绿框会和画面"抢图层"（22:2x 实测 HUD 区域亮度
+		   在 8~199 之间乱跳，8.9% 采样判定为黑）。走双缓冲后一次 BitBlt 交出成图，顺序就固定了。 */
+		if (_debugMode || _showFps) return false;
+		/* 右上角的提示条（读档/载入/存档槽位等，显示几秒）也是逐帧重画的文字叠加，
+		   直画时同样会和画面抢落地顺序（用户实测：加载 ROM 时那行字会闪）。 */
+		if (_linkMessage.Length != 0 && !(DateTime.Now > _linkMessageUntil)) return false;
+		/* 变速 OSD（帧号/倍速/按键提示）同理 */
+		if (Math.Abs(_speed - 1f) > 0.001f) return false;
+		if (_platform == RetroPlatform.PSV && (_psvPadHover || _psvRearMode)) return false;
+		if (_waitingForLink) return false;
+		return true;
+	}
+
 	/* per-paint cost in ms (Clear + overlays + frame), to see where a maximized window loses time */
 	private double _paintMsSum;
 	private int _paintMsCount;
@@ -8295,6 +8921,32 @@ private void PressButton(int id, bool down)
 	/// 按住 L2 时同一块触摸板映射到 Vita 的背面触摸区（libretro_input.cpp 的 rear_modifier）。
 	/// 只在按住/抬起那一帧写指针，不和鼠标抢。
 	/// </summary>
+	/* 触摸板边缘拉伸：把 [inset, 1-inset] 线性映射回 [0,1] 并夹紧。
+	   DS5 的感应区比塑料表面小一圈，不校准的话手指摸到"看得见的边缘"时画面还差一截。 */
+	private static float ExpandTouchEdge(float v, float inset)
+	{
+		if (v < 0f) v = 0f;
+		if (v > 1f) v = 1f;
+		if (inset <= 0.0001f) return v;
+		if (inset > 0.45f) inset = 0.45f;
+		float r = (v - inset) / (1f - 2f * inset);
+		return r < 0f ? 0f : (r > 1f ? 1f : r);
+	}
+
+	/* 触摸板校准量（0..0.45）：默认 0.05，RETROTOOL_PSV_TOUCH_INSET 覆盖 */
+	private readonly float _psvTouchInset;
+	private static float ParseTouchInset()
+	{
+		string v = Environment.GetEnvironmentVariable("RETROTOOL_PSV_TOUCH_INSET");
+		float f;
+		if (!string.IsNullOrEmpty(v) && float.TryParse(v, System.Globalization.NumberStyles.Float,
+			System.Globalization.CultureInfo.InvariantCulture, out f)) return f;
+		/* 2026-12-02 实测（tools\bin\TouchpadCalibrate.exe，1308 个采样点）：
+		   DualSense 触摸板本来就报满幅 X=[0.010,0.991] Y=[0.000,1.000]，
+		   四边差值 ≤0.01 → **不需要拉伸**。默认 0；若某只手柄确实差得多，
+		   用校准器量的值设 RETROTOOL_PSV_TOUCH_INSET。 */
+		return 0f;
+	}
 	private void FeedPsvTouchpad(Gamepad.State st)
 	{
 		if (_platform != RetroPlatform.PSV || _core == null || !_core.HasGame) return;
@@ -8369,6 +9021,15 @@ private void PressButton(int id, bool down)
 			}
 		}
 		_psvPadHover = finger;
+		/* 触摸板校准：DS5 的数字化感应区比塑料表面小一圈——手指摸到"看上去是边缘"的位置时，
+		   SDL 只报 ~0.05/0.95，直接 0..1 映射到画面就会永远够不到屏幕四边（用户实测）。
+		   这里按 inset 线性拉伸并夹紧，默认 0.05，可用 RETROTOOL_PSV_TOUCH_INSET 调。
+		   触摸模拟（TOUCH_SIM）时不校准，保证固定点的像素验收仍然准确。 */
+		if (sim != "1" && sim != "2" && sim != "3" && sim != "4")
+		{
+			x = ExpandTouchEdge(x, _psvTouchInset);
+			y = ExpandTouchEdge(y, _psvTouchInset);
+		}
 		_psvPadX = x;
 		_psvPadY = y;
 		/* 兜底：万一某手柄/SDL 组合不上报触摸板 click（按钮 20），
@@ -8619,8 +9280,21 @@ private void PressButton(int id, bool down)
 				g.DrawRectangle(pen, panel);
 			}
 			if (_overlayFont == null) _overlayFont = new Font("Microsoft YaHei", 12f);
+			/* 标签要按字体实际高度画，否则 300% DPI 下 12pt 字高 ~48px、塞进 26px 的矩形里
+			   只会露出上半截（用户实测：左上角"后触"被裁掉一半）。 */
+			Size labelSize = TextRenderer.MeasureText(g, "后触", _overlayFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
+			int lx = panel.X + 8;
+			int ly = panel.Y + 6;
+			int lw = Math.Min(labelSize.Width + 12, Math.Max(20, panel.Width - 16));
+			int lh = labelSize.Height + 6;
+			/* 框太矮时把标签整体下移，保证不出界（后触面板高度随画面变化） */
+			if (ly + lh > panel.Bottom) ly = Math.Max(panel.Y + 2, panel.Bottom - lh - 2);
+			using (SolidBrush labelBack = new SolidBrush(Color.FromArgb(120, 0, 20, 60)))
+			{
+				g.FillRectangle(labelBack, new Rectangle(lx - 4, ly - 2, lw, lh));
+			}
 			TextRenderer.DrawText(g, "后触", _overlayFont,
-				new Rectangle(panel.X + 8, panel.Y + 6, Math.Max(20, panel.Width - 16), 26),
+				new Rectangle(lx, ly, lw, lh),
 				Color.FromArgb(235, 205, 232, 255), TextFormatFlags.Left | TextFormatFlags.Top);
 		}
 		float nx = Math.Min(1f, Math.Max(0f, _psvPadX));
@@ -8670,11 +9344,12 @@ private void PressButton(int id, bool down)
 		_touchPadWasDown = down;
 	}
 
-	private void PollGamepad()
+	private void PollGamepad(bool force = false)
 	{
 		if (Environment.GetEnvironmentVariable("RETROTOOL_NO_INPUT") == "1") return;
 		long now = Stopwatch.GetTimestamp();
-		if (now - _lastPadPoll < Stopwatch.Frequency / 120) return;
+		/* force：渲染线程跑帧前点名要一次新鲜采样，必须绕过限流，否则会拿着旧快照跑帧 */
+		if (!force && now - _lastPadPoll < Stopwatch.Frequency / (_legacyPoll ? 120 : 250)) return;
 		_lastPadPoll = now;
 		bool active = _windowActive;
 		if (!HasGame || _core == null || (!active && _ndsLinkRole != 0))
@@ -8683,10 +9358,25 @@ private void PressButton(int id, bool down)
 			return;
 		}
 
+		if (!_controllerWoke)
+		{
+			_controllerWoke = true;
+			WakeControllerExtended();
+		}
+		long pollStart = Stopwatch.GetTimestamp();
 		Gamepad.State st = Gamepad.Poll(_pad1Index);
+		_padPollAt = Stopwatch.GetTimestamp();
+		_padPolls++;
 		/* 手柄状态快照（每 5 秒一行）：下次再出现"手柄突然失灵"，这份日志能直接看出
 		   是连不上（connected=0）还是读到了但没反应。 */
+		if (_controllerTransport == GamepadTransport.Kind.Unknown) _controllerTransport = GamepadTransport.Detect().Kind;
 		long padNow = Stopwatch.GetTimestamp();
+		/* 蓝牙下传感器/触摸板可能晚到：每秒刷一次使能（很便宜） */
+		if (padNow - _sensorRefreshAt > Stopwatch.Frequency)
+		{
+			_sensorRefreshAt = padNow;
+			try { SdlInput.RefreshSensors(_pad1Index); } catch { }
+		}
 		if (padNow - _padTraceAt > Stopwatch.Frequency * 5)
 		{
 			_padTraceAt = padNow;
@@ -8696,8 +9386,8 @@ private void PressButton(int id, bool down)
 				try
 				{
 					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "pad-trace.log"),
-						DateTime.Now.ToString("HH:mm:ss.fff") + " connected=" + st.Connected + " buttons=0x"
-						+ st.Buttons.ToString("X4") + " LX=" + st.LX.ToString("0.00") + " LY=" + st.LY.ToString("0.00")
+						DateTime.Now.ToString("HH:mm:ss.fff") + " 连接=" + GamepadTransport.Describe(_controllerTransport) + " caps[" + SdlInput.Describe(_pad1Index) + "] connected=" + st.Connected + " buttons=0x"
+						+ st.Buttons.ToString("X4") + " LX=" + st.LX.ToString("0.00") + " LY=" + st.LY.ToString("0.00") + " RX=" + st.RX.ToString("0.00") + " RY=" + st.RY.ToString("0.00")
 						+ " LT=" + st.LT + " RT=" + st.RT + " touchClick=" + st.TouchpadClick + "\r\n");
 				}
 				catch { }
@@ -8735,10 +9425,12 @@ private void PressButton(int id, bool down)
 		SetPadButton(7, padRight);
 
 		/* 左右摇杆各自的灵敏度（0.5~2.0），只缩放模拟量，不影响按键。 */
-		float lx = ClampStick(st.LX * _padMap.SensitivityLeft);
-		float ly = ClampStick(st.LY * _padMap.SensitivityLeft);
-		float rx = ClampStick(st.RX * _padMap.SensitivityRight);
-		float ry = ClampStick(st.RY * _padMap.SensitivityRight);
+		float rawLx = st.LX, rawLy = st.LY, rawRx = st.RX, rawRy = st.RY;
+		if (_padMap.SwapSticks) { float t = rawLx; rawLx = rawRx; rawRx = t; t = rawLy; rawLy = rawRy; rawRy = t; }
+		float lx = ClampStick(rawLx * _padMap.SensitivityLeft);
+		float ly = ClampStick(rawLy * _padMap.SensitivityLeft);
+		float rx = ClampStick(rawRx * _padMap.SensitivityRight);
+		float ry = ClampStick(rawRy * _padMap.SensitivityRight);
 
 		if (Gamepad.HasNativeAnalog(_platform))
 		{
@@ -8770,6 +9462,11 @@ private void PressButton(int id, bool down)
 		}
 		/* NGC 的 3P/4P 用 XInput 2/3 号手柄，同一套键位映射；其它机种忽略。 */
 		PollGamepadExtraPorts();
+		/* 一次轮询的耗时（含 SDL 事件泵）：决定我们能不能把频率从 ~110/s 再往上提 */
+		double pollMs = (Stopwatch.GetTimestamp() - pollStart) * 1000.0 / Stopwatch.Frequency;
+		_padPollMsSum += pollMs;
+		_padPollMsCount++;
+		if (pollMs > _padPollMsMax) _padPollMsMax = pollMs;
 	}
 
 	/// <summary>NGC 3P/4P（端口 2/3）：只接 XInput 2/3，不占键盘、不受窗口焦点影响。</summary>
@@ -8789,21 +9486,24 @@ private void PressButton(int id, bool down)
 				ReleasePadButtons(p);
 				continue;
 			}
+			GamepadMapping map = GetPadMapN(tabId, p + 1);
 			for (int i = 0; i < actions.Length; i++)
 			{
 				string action = actions[i];
 				int lid = Actions.LibretroIdFor(tabId, action);
 				if (lid < 0) continue;
-				SetPadButton(p, lid, GamepadMapping.IsDown(_padMap.Get(action), st));
+				SetPadButton(p, lid, GamepadMapping.IsDown(map.Get(action), st));
 			}
-			SetPadButton(p, 4, GamepadMapping.IsDown(_padMap.Get(Actions.Up), st));
-			SetPadButton(p, 5, GamepadMapping.IsDown(_padMap.Get(Actions.Down), st));
-			SetPadButton(p, 6, GamepadMapping.IsDown(_padMap.Get(Actions.Left), st));
-			SetPadButton(p, 7, GamepadMapping.IsDown(_padMap.Get(Actions.Right), st));
-			float lx = ClampStick(st.LX * _padMap.SensitivityLeft);
-			float ly = ClampStick(st.LY * _padMap.SensitivityLeft);
-			float rx = ClampStick(st.RX * _padMap.SensitivityRight);
-			float ry = ClampStick(st.RY * _padMap.SensitivityRight);
+			SetPadButton(p, 4, GamepadMapping.IsDown(map.Get(Actions.Up), st));
+			SetPadButton(p, 5, GamepadMapping.IsDown(map.Get(Actions.Down), st));
+			SetPadButton(p, 6, GamepadMapping.IsDown(map.Get(Actions.Left), st));
+			SetPadButton(p, 7, GamepadMapping.IsDown(map.Get(Actions.Right), st));
+			float lx = st.LX, ly = st.LY, rx = st.RX, ry = st.RY;
+			if (map.SwapSticks) { float t = lx; lx = rx; rx = t; t = ly; ly = ry; ry = t; }
+			lx = ClampStick(lx * map.SensitivityLeft);
+			ly = ClampStick(ly * map.SensitivityLeft);
+			rx = ClampStick(rx * map.SensitivityRight);
+			ry = ClampStick(ry * map.SensitivityRight);
 			_core.SetAnalog(p, (int)Math.Round(lx * 32767f), (int)Math.Round(-ly * 32767f),
 				(int)Math.Round(rx * 32767f), (int)Math.Round(-ry * 32767f));
 		}
@@ -8841,12 +9541,14 @@ private void PressButton(int id, bool down)
 		SetPadButton(1, 6, padLeft);
 		SetPadButton(1, 7, padRight);
 
-		float lx = ClampStick(st.LX * _padMap2.SensitivityLeft);
-		float ly = ClampStick(st.LY * _padMap2.SensitivityLeft);
+		float rawLx2 = st.LX, rawLy2 = st.LY, rawRx2 = st.RX, rawRy2 = st.RY;
+		if (_padMap2.SwapSticks) { float t = rawLx2; rawLx2 = rawRx2; rawRx2 = t; t = rawLy2; rawLy2 = rawRy2; rawRy2 = t; }
+		float lx = ClampStick(rawLx2 * _padMap2.SensitivityLeft);
+		float ly = ClampStick(rawLy2 * _padMap2.SensitivityLeft);
 		if (Gamepad.HasNativeAnalog(_platform))
 		{
-			float rx = ClampStick(st.RX * _padMap2.SensitivityRight);
-			float ry = ClampStick(st.RY * _padMap2.SensitivityRight);
+			float rx = ClampStick(rawRx2 * _padMap2.SensitivityRight);
+			float ry = ClampStick(rawRy2 * _padMap2.SensitivityRight);
 			_core.SetAnalog(1, (int)Math.Round(lx * 32767f), (int)Math.Round(-ly * 32767f),
 				(int)Math.Round(rx * 32767f), (int)Math.Round(-ry * 32767f));
 		}
@@ -8957,8 +9659,7 @@ private void PressButton(int id, bool down)
 				DateTime.Now.ToString("HH:mm:ss.fff") +
 				" active=" + active + " connected=" + st.Connected +
 				" hasGame=" + HasGame + " paused=" + _paused + " linkRole=" + _ndsLinkRole +
-				" LX=" + st.LX.ToString("0.00") + " LY=" + st.LY.ToString("0.00") +
-				" RX=" + st.RX.ToString("0.00") + " RY=" + st.RY.ToString("0.00") +
+				" LX=" + st.LX.ToString("0.00") + " LY=" + st.LY.ToString("0.00") + " RX=" + st.RX.ToString("0.00") + " RY=" + st.RY.ToString("0.00") +
 				" buttons=0x" + st.Buttons.ToString("X4") +
 				" mapA=" + _padMap.Get(Actions.A) + " mapB=" + _padMap.Get(Actions.B) +
 				" mapX=" + _padMap.Get(Actions.X) + " mapY=" + _padMap.Get(Actions.Y) +
@@ -9050,14 +9751,44 @@ private void PressButton(int id, bool down)
 				{
 					File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "rate.log"),
 						DateTime.Now.ToString("HH:mm:ss.fff") + " emu=" + _emuFrames + "/s paints_delta=" + (PaintCount - _ratePaints)
-						+ " window=" + ClientSize + " state=" + WindowState + " present=" + (_d3dPresenting ? "d3d9" : "gdi") + " pok=" + (_d3dPresent != null ? _d3dPresent.PresentOk : 0) + " pfail=" + (_d3dPresent != null ? _d3dPresent.PresentFail : 0) + " perr=" + ((_d3dPresent != null && _d3dPresent.Error != null) ? _d3dPresent.Error : "-") + Environment.NewLine);
+						+ " window=" + ClientSize + " state=" + WindowState + " present=" + (_d3dPresenting ? "d3d9" : "gdi")
+						+ " dbuf=" + (_dbufActive ? "on" : "off") + " mode=" + (_paintBufActive ? "buf" : "direct") + " bg=" + (_noBgPaint ? "off" : "on")
+						+ " core=" + _coreMs.ToString("0.0") + " copy=" + _copyMs.ToString("0.0") + " blit=" + _blitMs.ToString("0.0") + " paint=" + _paintMsShown.ToString("0.0")
+						+ " " + (_core != null ? _core.AnalogTrace() : "-")
+						+ " padAge=" + _padAgeShown.ToString("0.0") + "/" + _padAgeMax.ToString("0.0") + "ms"
+						+ " f2p=" + _f2pShown.ToString("0.0") + "/" + _f2pMax.ToString("0.0") + "ms"
+						+ " freshTo=" + _freshPadTimeouts + "/" + _freshPadRequests + " padPoll=" + _padPollRate + " pollMs=" + (_padPollMsCount > 0 ? (_padPollMsSum / _padPollMsCount).ToString("0.00") : "0") + "/" + _padPollMsMax.ToString("0.0") + " audioQ=" + (_core != null ? _core.AudioQueuedMs.ToString("0") : "0") + "ms"
+						+ " pok=" + (_d3dPresent != null ? _d3dPresent.PresentOk : 0) + " pfail=" + (_d3dPresent != null ? _d3dPresent.PresentFail : 0) + " perr=" + ((_d3dPresent != null && _d3dPresent.Error != null) ? _d3dPresent.Error : "-") + Environment.NewLine);
+					/* 每秒结算一次输入延迟统计：padAge = 采样滞回（渲染线程开始跑帧时，手柄状态已有多旧），
+					   f2p = 出帧到开始绘制（上屏延迟的一半，另一半是显示合成） */
+					_padAgeShown = _padAgeCount > 0 ? _padAgeSum / _padAgeCount : 0;
+					_f2pShown = _f2pCount > 0 ? _f2pSum / _f2pCount : 0;
+					_padAgeMax = 0; _f2pMax = 0;
+					_padAgeSum = 0; _padAgeCount = 0;
+					_f2pSum = 0; _f2pCount = 0;
+					_padPollRate = _padPolls - _padPollsLast;
+					_padPollMsSum = 0; _padPollMsCount = 0; _padPollMsMax = 0;
+					_padPollsLast = _padPolls;
 				}
 				catch { }
 				_rateAt = rateNow; _emuFrames = 0; _ratePaints = (int)PaintCount;
 			}
 		}
+		/* 跑帧前先要一次新鲜输入（最多等 2ms）：把手柄快照的"年龄"从平均一帧压到 ~1ms。
+		   coreStart 在拿到快照之后取，这样 _coreMs 只统计 retro_run，不含等待。 */
+		RequestFreshPad(2);
 		long coreStart = Stopwatch.GetTimestamp();
+		/* 输入延迟测量：渲染线程马上要用"最新一次轮询"的手柄快照跑这一帧，
+		   记下快照已经有多旧（= 输入在采样这一步的延迟）。 */
+		if (_padPollAt != 0)
+		{
+			double padAgeMs = (coreStart - _padPollAt) * 1000.0 / Stopwatch.Frequency;
+			_padAgeSum += padAgeMs;
+			_padAgeCount++;
+			if (padAgeMs > _padAgeMax) _padAgeMax = padAgeMs;
+		}
 		_core.Run();
+		_frameProducedAt = Stopwatch.GetTimestamp();
 		_coreMs = (Stopwatch.GetTimestamp() - coreStart) * 1000.0 / Stopwatch.Frequency;
 		_frameIndex++;
 		// melonDS DS 把电池存档交给前端（retro_get_memory），这里每 5 秒落一次盘；
@@ -9900,10 +10631,149 @@ private void PressButton(int id, bool down)
 		return n;
 	}
 
+	/* ================== PSV 即时存档手动验收：画面留底 + 像素差异报告 ==================
+	   为什么需要：真实游戏要靠触摸进入，自动化到不了存档点，所以由用户手动存读档；
+	   但"画面是否真的回到了存档点"肉眼判断不可靠。这里在存/读那一刻各抓一帧存成 PNG，
+	   并算出差异像素数与平均差，事后可以客观核对。
+	   输出：notes\state-test\*.png 与 notes\state-test.log */
+	private readonly System.Collections.Generic.Dictionary<int, string> _stateTestSaveBySlot =
+		new System.Collections.Generic.Dictionary<int, string>();
+
+	private string StateTestDir()
+	{
+		string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "state-test");
+		try { Directory.CreateDirectory(dir); } catch { }
+		return dir;
+	}
+
+	private void StateTestLog(string text)
+	{
+		try
+		{
+			File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "state-test.log"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " " + text + Environment.NewLine, Encoding.UTF8);
+		}
+		catch { }
+	}
+
+	private void StateTestOnSave(int slot, byte[] png)
+	{
+		try
+		{
+			if (png == null || png.Length == 0) { StateTestLog("SAVE slot=" + slot + " capture-failed"); return; }
+			string dir = StateTestDir();
+			string name = DateTime.Now.ToString("MMdd-HHmmss") + "-slot" + slot + "-save.png";
+			string path = Path.Combine(dir, name);
+			File.WriteAllBytes(path, png);
+			_stateTestSaveBySlot[slot] = path;
+			string core = "";
+			try { core = " size=" + SerializeSizeForState(); } catch { }
+			StateTestLog("SAVE slot=" + slot + " image=" + name + core + " rom=" + Path.GetFileName(_romPath));
+		}
+		catch (Exception ex) { StateTestLog("SAVE-HOOK-EX " + ex.GetType().Name + ": " + ex.Message); }
+	}
+
+	private void StateTestOnLoad(int slot)
+	{
+		string saveImage;
+		_stateTestSaveBySlot.TryGetValue(slot, out saveImage);
+		string dir = StateTestDir();
+		string stamp = DateTime.Now.ToString("MMdd-HHmmss");
+		StateTestLog("LOAD slot=" + slot + " saveImage="
+			+ (string.IsNullOrEmpty(saveImage) ? "(none)" : Path.GetFileName(saveImage)));
+		try
+		{
+			System.Threading.Tasks.Task.Run(async delegate
+			{
+				await System.Threading.Tasks.Task.Delay(250);
+				StateTestCaptureAndCompare(dir, stamp + "-slot" + slot + "-load250ms.png", saveImage, "LOAD+250ms");
+				await System.Threading.Tasks.Task.Delay(1750);
+				StateTestCaptureAndCompare(dir, stamp + "-slot" + slot + "-load2000ms.png", saveImage, "LOAD+2000ms");
+			});
+		}
+		catch (Exception ex) { StateTestLog("LOAD-HOOK-EX " + ex.GetType().Name + ": " + ex.Message); }
+	}
+
+	private void StateTestCaptureAndCompare(string dir, string fileName, string saveImage, string tag)
+	{
+		string path = Path.Combine(dir, fileName);
+		try
+		{
+			byte[] png = null;
+			if (InvokeRequired)
+				Invoke((MethodInvoker)delegate { png = CaptureSnapshot(); });
+			else
+				png = CaptureSnapshot();
+			if (png == null || png.Length == 0) { StateTestLog(tag + " capture-failed"); return; }
+			File.WriteAllBytes(path, png);
+			string extra = "";
+			if (!string.IsNullOrEmpty(saveImage) && File.Exists(saveImage))
+			{
+				int changed; double mean;
+				StateTestDiff(saveImage, path, out changed, out mean);
+				extra = " changedPixels=" + changed + " meanDiff=" + mean.ToString("0.000");
+			}
+			StateTestLog(tag + " image=" + fileName + extra);
+		}
+		catch (Exception ex) { StateTestLog(tag + "-EX " + ex.GetType().Name + ": " + ex.Message); }
+	}
+
+	/// <summary>比较两张 PNG：changedPixels=差异粗估（每 3 像素抽样，阈值 72/通道和），meanDiff=平均通道差。</summary>
+	private static void StateTestDiff(string pathA, string pathB, out int changedPixels, out double meanDiff)
+	{
+		changedPixels = -1;
+		meanDiff = -1.0;
+		try
+		{
+			using (Bitmap a = new Bitmap(pathA))
+			using (Bitmap b = new Bitmap(pathB))
+			{
+				if (a.Width != b.Width || a.Height != b.Height) return;
+				Rectangle rect = new Rectangle(0, 0, a.Width, a.Height);
+				BitmapData da = a.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+				BitmapData dbb = b.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+				try
+				{
+					int bytes = Math.Abs(da.Stride) * a.Height;
+					byte[] bufA = new byte[bytes];
+					byte[] bufB = new byte[bytes];
+					System.Runtime.InteropServices.Marshal.Copy(da.Scan0, bufA, 0, bytes);
+					System.Runtime.InteropServices.Marshal.Copy(dbb.Scan0, bufB, 0, bytes);
+					long sum = 0;
+					long samples = 0;
+					long over = 0;
+					for (int i = 0; i + 3 < bytes; i += 12)
+					{
+						int d = Math.Abs(bufA[i] - bufB[i]) + Math.Abs(bufA[i + 1] - bufB[i + 1])
+							+ Math.Abs(bufA[i + 2] - bufB[i + 2]);
+						sum += d;
+						samples++;
+						if (d > 72) over++;
+					}
+					meanDiff = samples > 0 ? (double)sum / (samples * 3.0) : -1.0;
+					changedPixels = (int)(over * 3);
+				}
+				finally
+				{
+					a.UnlockBits(da);
+					b.UnlockBits(dbb);
+				}
+			}
+		}
+		catch { }
+	}
+
 	private void SaveState(int slot)
 	{
 		if (!HasGame || _stateFile == null)
 		{
+			return;
+		}
+		/* 2026-12-04：PSV 即时存档暂停开发（读档后 2~12 秒坏画面/野指针尚未根治）。
+		   即使旧配置或外部工具试图调用，也不允许再写 PSV 状态文件。 */
+		if (_platform == RetroPlatform.PSV)
+		{
+			MessageBox.Show("PSV 即时存档功能已暂停开发，当前版本不提供。\r\n\r\n（已保存的游戏存档不受影响。）", "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
 			return;
 		}
 		try
@@ -9922,6 +10792,7 @@ private void PressButton(int id, bool down)
 				MessageBox.Show("当前核心不支持即时存档。", "即时存档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
 				return;
 			}
+			StateTestOnSave(slot, thumbnailPng);
 			while (slot > _stateFile.Capacity)
 			{
 				_stateFile.AddSlot();
@@ -9946,6 +10817,11 @@ private void PressButton(int id, bool down)
 		{
 			return;
 		}
+		if (_platform == RetroPlatform.PSV)
+		{
+			MessageBox.Show("PSV 即时存档功能已暂停开发，当前版本不提供。\r\n\r\n（已保存的游戏存档不受影响。）", "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+			return;
+		}
 		if (_linkMode != LinkMode.Off)
 		{
 			ShowTitleInfo("联机中已禁用即时读档");
@@ -9961,7 +10837,9 @@ private void PressButton(int id, bool down)
 			byte[] slotData = _stateFile.GetSlotData(slot);
 			DateTime slotTime = _stateFile.GetSlotTime(slot);
 			long serializeSize = SerializeSizeForState();
-			if (serializeSize > 0 && slotData.Length != serializeSize)
+			/* PSV（Vita3K）的状态大小取决于"此刻提交了多少页"，玩一会儿就会变，
+			   所以不能拿字节数当兼容性判据——核心自己会校验 magic/version/长度。 */
+			if (_platform != RetroPlatform.PSV && serializeSize > 0 && slotData.Length != serializeSize)
 			{
 				MessageBox.Show(this, "这个存档的大小和当前核心不一致（" + slotData.Length + " B，核心需要 " + serializeSize + " B），可能来自别的核心版本，已拒绝读取。\r\n\r\n槽位：" + slot, "即时读档", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return;
@@ -9997,6 +10875,7 @@ private void PressButton(int id, bool down)
 			ResetRewindHistory(resetFrame: false);
 			_frameCombo.Clear();
 			Invalidate();
+			StateTestOnLoad(slot);
 			ShowTitleInfo($"已读取 {slot} 号槽位（存档于 {slotTime:MM-dd HH:mm}）· 可在管理器撤销");
 		}
 		catch (Exception ex)
@@ -10232,9 +11111,11 @@ private void PressButton(int id, bool down)
 		_pad1Index = 0;
 		_pad2Index = 1;
 		_rumbleEnabled = true;
+		_language = "zh-CN";
 		ReleaseBackground();
 		if (!File.Exists(path))
 		{
+			ApplyUiLanguage();
 			return;
 		}
 		string[] array = File.ReadAllLines(path, Encoding.UTF8);
@@ -10344,6 +11225,10 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "theme", StringComparison.OrdinalIgnoreCase))
 			{
 				_theme = string.IsNullOrEmpty(text4) ? "light" : text4;
+			}
+			else if (string.Equals(text3, "language", StringComparison.OrdinalIgnoreCase))
+			{
+				_language = string.IsNullOrEmpty(text4) ? "zh-CN" : text4;
 			}			else if (string.Equals(text3, "scanlines", StringComparison.OrdinalIgnoreCase))
 			{
 				int sv; if (int.TryParse(text4, out sv)) _scanlines = Math.Max(0, Math.Min(100, sv));
@@ -10366,6 +11251,25 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "rumble", StringComparison.OrdinalIgnoreCase))
 			{
 				_rumbleEnabled = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "psvstateexperiment", StringComparison.OrdinalIgnoreCase))
+			{
+				/* 2026-12-04：PSV 即时存档暂停开发，旧配置里的 On 不再生效；
+				   下次 SaveSettings 会写回 Off。 */
+				_psvStateExperiment = false;
+			}
+			else if (string.Equals(text3, "rewindcalib", StringComparison.OrdinalIgnoreCase))
+			{
+				/* 同属 PSV 即时存档/倒带可行性工作，暂停期间强制关闭。 */
+				_rewindCalibEnabled = false;
+			}
+			else if (string.Equals(text3, "padbattery", StringComparison.OrdinalIgnoreCase))
+			{
+				_showPadBattery = !string.Equals(text4, "Off", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "padspeaker", StringComparison.OrdinalIgnoreCase))
+			{
+				_padSpeakerEnabled = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
 			}
 			else if (string.Equals(text3, "bootanim", StringComparison.OrdinalIgnoreCase))
 			{
@@ -10580,6 +11484,13 @@ private void PressButton(int id, bool down)
 				}
 			}
 		}
+		ApplyUiLanguage();
+	}
+
+	private void ApplyUiLanguage()
+	{
+		string env = Environment.GetEnvironmentVariable("RETROTOOL_LANG");
+		Localization.SetFromCode(string.IsNullOrEmpty(env) ? _language : env);
 	}
 
 	private static Rectangle ParseBounds(string text, Rectangle fallback)
@@ -10654,6 +11565,10 @@ private void PressButton(int id, bool down)
 		if (string.Equals(s, "static", StringComparison.OrdinalIgnoreCase))
 		{
 			return LibretroCore.MicSource.Static;
+		}
+		if (string.Equals(s, "dualsense", StringComparison.OrdinalIgnoreCase))
+		{
+			return LibretroCore.MicSource.DualSense;
 		}
 		if (string.Equals(s, "noise", StringComparison.OrdinalIgnoreCase))
 		{
@@ -11243,7 +12158,12 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("pad1=").Append(_pad1Index).Append('\n');
 		stringBuilder.Append("pad2=").Append(_pad2Index).Append('\n');
 		stringBuilder.Append("rumble=").Append(_rumbleEnabled ? "On" : "Off").Append('\n');
+		stringBuilder.Append("padspeaker=").Append(_padSpeakerEnabled ? "On" : "Off").Append('\n');
+		stringBuilder.Append("padbattery=").Append(_showPadBattery ? "On" : "Off").Append('\n');
+		stringBuilder.Append("rewindcalib=").Append(_rewindCalibEnabled ? "On" : "Off").Append('\n');
+		stringBuilder.Append("psvstateexperiment=").Append(_psvStateExperiment ? "On" : "Off").Append('\n');
 		stringBuilder.Append("windowfree=").Append(_windowFree ? "On" : "Off").Append('\n');
+		stringBuilder.Append("language=").Append(string.IsNullOrEmpty(_language) ? "zh-CN" : _language).Append('\n');
 		stringBuilder.Append("lastRomDir=").Append((_lastRomDir == null) ? "" : _lastRomDir).Append('\n');
 		File.WriteAllText(path, stringBuilder.ToString(), Encoding.UTF8);
 	}
@@ -11303,8 +12223,91 @@ private void PressButton(int id, bool down)
 		}
 	}
 
+	/* 定时器精度：WinForms 的 Timer 底层是 SetTimer，默认精度 15.6ms。
+	   不把精度提到 1ms，Interval=4 也只会按 ~15.6ms 走（实测轮询只有 50–63 次/秒）。
+	   顺带把渲染循环的 Sleep/等待精度也提上去，帧间隔抖动更小。 */
+	[DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
+	[DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
+	private bool _timerResRaised;
+
+	private void RaiseTimerResolution()
+	{
+		if (_timerResRaised) return;
+		try { timeBeginPeriod(1); _timerResRaised = true; } catch { }
+	}
+
+	/* 手柄高速轮询：WM_TIMER 是消息队列里优先级最低的消息，UI 线程只要一直在画帧
+	   （每 16.7ms 一次 WM_PAINT），SetTimer 的 tick 就会被饿死——实测把 WinForms Timer
+	   设成 4ms 后，实际轮询也只有 ~65 次/秒（其中 60 次还是 OnPaint 末尾补的那一次）。
+	   所以改用线程池定时器：到点就往 UI 线程 Post 一个"轮询"委托。投递消息优先于 WM_TIMER，
+	   UI 线程会很快处理（实测出帧→绘制只有 0.2ms，说明这条路径不堵）。
+	   SDL 仍然只在 UI 线程调用（渲染线程调 SDL 会漏 USER 句柄，见 3.20）。 */
+	/* RETROTOOL_LEGACY_POLL=1：回到旧的 15ms 定时器轮询（A/B 对照用） */
+	private readonly bool _legacyPoll = Environment.GetEnvironmentVariable("RETROTOOL_LEGACY_POLL") == "1";
+	private System.Threading.Timer _padTimer;
+	private int _padPollPosted;
+
+	/* 跑帧前同步取一次新鲜手柄状态：轮询本身只要 0.11ms，卡的是"相位"——
+	   后台定时器与 60Hz 帧不同步，最坏要等一个完整帧（16.7ms）才轮到下一次采样。
+	   这里由渲染线程投递一个轮询到 UI 线程并最多等 timeoutMs（SDL 只能在 UI 线程调）。
+	   超时就用现有快照继续跑帧，绝不会把帧卡住。 */
+	private readonly System.Threading.AutoResetEvent _padPollDone = new System.Threading.AutoResetEvent(false);
+	private int _padPollRequested;
+	private int _freshPadRequests;
+	private int _freshPadTimeouts;
+
+	private void RequestFreshPad(int timeoutMs)
+	{
+		if (_legacyPoll || _padTimer == null || !HasGame) return;
+		/* 不用"只能有一个在飞"的门闩：后台定时器可能刚好有一个在排队，那时若直接返回
+		   就等于拿旧快照跑帧（实测 padAge 会从 0.1ms 退化到 5ms）。这里每次重新要一个，
+		   代价只有 0.1ms。 */
+		_padPollDone.Reset();
+		try
+		{
+			BeginInvoke((MethodInvoker)delegate
+			{
+				PollGamepad(true);
+				_padPollDone.Set();
+			});
+			_freshPadRequests++;
+			if (!_padPollDone.WaitOne(timeoutMs)) _freshPadTimeouts++;
+		}
+		catch
+		{
+		}
+	}
+
+	private void StartPadPoller()
+	{
+		if (_pollOnEmuThread || _padTimer != null) return;
+		_padTimer = new System.Threading.Timer(delegate
+		{
+			/* 队列里已经有一个待处理的轮询就不再加，避免把 UI 消息队列灌满拖慢绘制 */
+			if (System.Threading.Interlocked.Exchange(ref _padPollPosted, 1) != 0) return;
+			try
+			{
+				BeginInvoke((MethodInvoker)delegate
+				{
+					System.Threading.Interlocked.Exchange(ref _padPollPosted, 0);
+					PollGamepad();
+				});
+			}
+			catch
+			{
+				System.Threading.Interlocked.Exchange(ref _padPollPosted, 0);
+			}
+		}, null, 4, 4);
+	}
+
 	protected override void OnFormClosing(FormClosingEventArgs e)
 	{
+		if (_padTimer != null) { try { _padTimer.Dispose(); _padTimer = null; } catch { } }
+		if (_timerResRaised)
+		{
+			try { timeEndPeriod(1); } catch { }
+			_timerResRaised = false;
+		}
 		LoadTrace("closing begin " + _platform);
 		if (_platform == RetroPlatform.PSV)
 		{

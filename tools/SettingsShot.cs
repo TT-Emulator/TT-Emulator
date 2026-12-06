@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -49,6 +49,14 @@ namespace RetroTool
                         {
                             page.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
                             b.Save(Path.Combine(_dir, "general.png"), ImageFormat.Png);
+                        }
+                    }
+                    if (page.Tag != null && (page.Tag.ToString() == "ps" || page.Tag.ToString() == "ps3"))
+                    {
+                        using (Bitmap b = new Bitmap(page.ClientSize.Width, page.ClientSize.Height))
+                        {
+                            page.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+                            b.Save(Path.Combine(_dir, page.Tag.ToString() + ".png"), ImageFormat.Png);
                         }
                     }
                 }

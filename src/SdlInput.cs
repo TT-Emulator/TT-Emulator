@@ -86,10 +86,49 @@ namespace RetroTool
             h = SDL_GameControllerOpen(index);
             if (h == IntPtr.Zero) return IntPtr.Zero;
             _handles[index] = h;
+            /* 蓝牙下 DualSense 的关键一步：主机必须先发一次输出报告（rumble/LED），
+               手柄才会切到"扩展报告"模式；不开这一步，输入报告里根本没有触摸板和六轴
+               （用户实测：有线正常，切蓝牙后按键/摇杆正常但触摸板+六轴全失效）。 */
+            try { SDL_GameControllerRumble(h, 0, 0, 100); } catch { }
+            try { SDL_GameControllerSetLED(h, 0, 0, 255); } catch { }
             // 有传感器就打开（3DS/Wii/WiiU 核心会查询）
             if (SDL_GameControllerHasSensor(h, SDL_SENSOR_ACCEL) == 1) SDL_GameControllerSetSensorEnabled(h, SDL_SENSOR_ACCEL, 1);
             if (SDL_GameControllerHasSensor(h, SDL_SENSOR_GYRO) == 1) SDL_GameControllerSetSensorEnabled(h, SDL_SENSOR_GYRO, 1);
             return h;
+        }
+
+        /// <summary>
+        /// 蓝牙下传感器/触摸板可能"晚一点才出现"：打开时 HasSensor 还是 0，切到扩展报告后才有。
+        /// 每秒调一次（很便宜），一旦发现有了就立刻使能，避免整局六轴都死。
+        /// </summary>
+        internal static void RefreshSensors(int index)
+        {
+            IntPtr h = Handle(index);
+            if (h == IntPtr.Zero) return;
+            try
+            {
+                if (SDL_GameControllerHasSensor(h, SDL_SENSOR_ACCEL) == 1) SDL_GameControllerSetSensorEnabled(h, SDL_SENSOR_ACCEL, 1);
+                if (SDL_GameControllerHasSensor(h, SDL_SENSOR_GYRO) == 1) SDL_GameControllerSetSensorEnabled(h, SDL_SENSOR_GYRO, 1);
+            }
+            catch { }
+        }
+
+        /// <summary>诊断：这个手柄 SDL 认得哪些能力（触摸板/加速度/陀螺仪）。给 bt-check 与日志用。</summary>
+        internal static string Describe(int index)
+        {
+            IntPtr h = Handle(index);
+            if (h == IntPtr.Zero) return "no-handle";
+            try
+            {
+                int touchpads = SDL_GameControllerGetNumTouchpads(h);
+                bool acc = SDL_GameControllerHasSensor(h, SDL_SENSOR_ACCEL) == 1;
+                bool gyro = SDL_GameControllerHasSensor(h, SDL_SENSOR_GYRO) == 1;
+                return "touchpads=" + touchpads + " accel=" + (acc ? 1 : 0) + " gyro=" + (gyro ? 1 : 0);
+            }
+            catch
+            {
+                return "describe-failed";
+            }
         }
 
         internal static bool Poll(int index, out Gamepad.State state)

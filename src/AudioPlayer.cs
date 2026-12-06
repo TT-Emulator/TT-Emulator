@@ -874,6 +874,30 @@ namespace RetroTool
             _lastBufferPeak = peakNow;
 
             Marshal.Copy(mix, 0, hdr.lpData, mix.Length);
+            DumpOutput(mix);
+        }
+
+        private System.IO.FileStream _outDump;
+
+        /// <summary>诊断：RETROTOOL_AUDIO_OUT_DUMP=&lt;path&gt; 把真正送去声卡的 16bit 立体声落盘。</summary>
+        private void DumpOutput(short[] mix)
+        {
+            string path = Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_OUT_DUMP");
+            if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                if (_outDump == null)
+                {
+                    _outDump = new System.IO.FileStream(path, System.IO.FileMode.Create,
+                        System.IO.FileAccess.Write, System.IO.FileShare.Read);
+                }
+                byte[] buf = new byte[mix.Length * 2];
+                Buffer.BlockCopy(mix, 0, buf, 0, buf.Length);
+                _outDump.Write(buf, 0, buf.Length);
+            }
+            catch
+            {
+            }
         }
 
         private void OnWaveOut(IntPtr hwo, uint uMsg, IntPtr dwInstance, IntPtr dwParam1, IntPtr dwParam2)

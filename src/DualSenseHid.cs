@@ -45,9 +45,94 @@ namespace RetroTool
         private const uint DIGCF_PRESENT = 2;
         private const uint DIGCF_DEVICEINTERFACE = 0x10;
         private const uint GENERIC_WRITE = 0x40000000;
+        private const uint GENERIC_READ = 0x80000000;
         private const uint FILE_SHARE_READ = 1;
         private const uint FILE_SHARE_WRITE = 2;
         private const uint OPEN_EXISTING = 3;
+
+        /// <summary>
+        /// 蓝牙 DualSense 默认只发 **0x01 兼容报告**（摇杆/按键有，触摸和六轴全是 0），
+        /// 主机必须读一次 **feature report 0x05（标定数据）**，手柄才会切到 **0x31 扩展报告**。
+        /// 切过去之后 SDL 就能正常看到触摸板/加速度/陀螺仪（实测：切换前 touchpads=0 accel=0 gyro=0，
+        /// 切换后 touchpads=1 fingers=2 accel=1 gyro=1）。
+        /// 有线下做这一步也无害（本来就在扩展模式）。
+        /// </summary>
+        public static bool WakeExtendedMode(out string log)
+        {
+            log = "";
+            Guid guid;
+            HidD_GetHidGuid(out guid);
+            IntPtr set = SetupDiGetClassDevs(ref guid, null, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+            if (set == new IntPtr(-1))
+            {
+                log = "枚举失败";
+                return false;
+            }
+            try
+            {
+                SP_DEVICE_INTERFACE_DATA did = new SP_DEVICE_INTERFACE_DATA();
+                did.cbSize = Marshal.SizeOf(did);
+                for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, i, ref did); i++)
+                {
+                    uint required = 0;
+                    SetupDiGetDeviceInterfaceDetail(set, ref did, IntPtr.Zero, 0, out required, IntPtr.Zero);
+                    if (required == 0) continue;
+                    IntPtr buf = Marshal.AllocHGlobal((int)required);
+                    try
+                    {
+                        Marshal.WriteInt32(buf, 8);
+                        if (!SetupDiGetDeviceInterfaceDetail(set, ref did, buf, required, out required, IntPtr.Zero)) continue;
+                        string path = Marshal.PtrToStringUni(new IntPtr(buf.ToInt64() + 4));
+                        if (string.IsNullOrEmpty(path)) continue;
+                        IntPtr h = CreateFile(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+                        if (h == new IntPtr(-1))
+                        {
+                            /* 只读也行：读 feature 报告不需要写权限 */
+                            h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+                        }
+                        if (h == new IntPtr(-1)) continue;
+                        try
+                        {
+                            HIDD_ATTRIBUTES attr = new HIDD_ATTRIBUTES();
+                            attr.Size = Marshal.SizeOf(attr);
+                            if (!HidD_GetAttributes(h, ref attr)) continue;
+                            if (attr.VendorID != 0x054C ||
+                                (attr.ProductID != 0x0CE6 && attr.ProductID != 0x0DF2 &&
+                                 attr.ProductID != 0x05C4 && attr.ProductID != 0x09CC))
+                            {
+                                continue;
+                            }
+                            byte[] feature = new byte[64];
+                            feature[0] = 0x05;
+                            bool ok = HidD_GetFeature(h, feature, 64);
+                            bool bt = path.IndexOf("00001124", StringComparison.OrdinalIgnoreCase) >= 0;
+                            log = (bt ? "蓝牙" : "有线") + " 唤醒扩展报告=" + (ok ? "成功" : "失败")
+                                + " pid=0x" + attr.ProductID.ToString("X4");
+                            if (ok) return true;
+                        }
+                        finally
+                        {
+                            CloseHandle(h);
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(buf);
+                    }
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(set);
+            }
+            if (log.Length == 0) log = "没有找到 Sony HID 手柄";
+            return false;
+        }
+
+        [DllImport("hid.dll")]
+        private static extern bool HidD_GetFeature(IntPtr h, byte[] buf, uint len);
 
         /// <summary>切到内置扬声器并设置音量；返回是否成功。</summary>
         public static bool SetInternalSpeaker(out string log)

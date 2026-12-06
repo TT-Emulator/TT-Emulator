@@ -12,9 +12,28 @@ $manifest = Join-Path $root 'app.manifest'
 $icon = Join-Path $root 'assets\icons\app.ico'
 $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
 
-& $csc /nologo /target:winexe /platform:x64 /langversion:latest /unsafe /codepage:65001 /win32manifest:$manifest `
-    /win32icon:$icon /resource:$icon,RetroTool.app.ico /out:$out `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:NAudio.dll $src
+# 所有引用都用绝对路径：脚本被从任意工作目录调用都能编译
+$refs = @(
+    '/r:System.Windows.Forms.dll'
+    '/r:System.Drawing.dll'
+    '/r:System.IO.Compression.dll'
+    ('/r:' + (Join-Path $root 'NAudio.dll'))
+    ('/r:' + (Join-Path $root 'Concentus.dll'))
+    ('/r:' + (Join-Path $root 'System.Memory.dll'))
+    ('/r:' + (Join-Path $root 'System.Buffers.dll'))
+    ('/r:' + (Join-Path $root 'System.Numerics.Vectors.dll'))
+    ('/r:' + (Join-Path $root 'System.Runtime.CompilerServices.Unsafe.dll'))
+)
 
+$cscArgs = @(
+    '/nologo', '/target:winexe', '/platform:x64', '/langversion:latest', '/unsafe', '/codepage:65001'
+    "/win32manifest:$manifest"
+    "/win32icon:$icon"
+    "/resource:$icon,RetroTool.app.ico"
+    "/out:$out"
+) + $refs + $src
+
+& $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "编译失败" }
+Copy-Item (Join-Path $root 'tools\bin\PadSpeakerTest.exe.config') "$out.config" -Force -ErrorAction SilentlyContinue
 Write-Output "built: $out"

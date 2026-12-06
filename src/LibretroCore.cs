@@ -351,9 +351,24 @@ namespace RetroTool
         private static readonly LogPrintfCb LogPrintfKeepAlive = CoreLogPrintf;
         private static readonly object CoreLogLock = new object();
         /* 核心日志默认只丢弃：melonDS 这类核心每帧都打日志，逐条写文件会把模拟拖到
-           几 fps（实测 NDS 冒烟 30 秒都退不出来）。排查时设 RETROTOOL_CORE_LOG=1 才落盘。 */
-        private static readonly bool CoreLogToFile =
+           几 fps（实测 NDS 冒烟 30 秒都退不出来）。排查时设 RETROTOOL_CORE_LOG=1 才落盘。
+           PSV 即时存档实验打开时会由菜单自动打开（测试需要 notes\core.log 里的诊断行）。 */
+        private static bool CoreLogToFile =
             Environment.GetEnvironmentVariable("RETROTOOL_CORE_LOG") == "1";
+
+        /// <summary>PSV 即时存档实验打开时自动开启核心日志落盘（否则用户从资源管理器启动拿不到诊断）。</summary>
+        public static void SetCoreLogToFile(bool on)
+        {
+            if (!on) return;
+            CoreLogToFile = true;
+            /* 由实验打开的日志要"安静"模式：present-src / retro_run.* 是每帧级别的行
+               （实测约 26 行/秒），逐行 File.AppendAllText 会在渲染热路径上反复开关文件，
+               可能造成卡顿甚至贴图抖动。存档诊断需要的是 unserialize/kstate/veh 那些行。 */
+            CoreLogQuiet = true;
+        }
+
+        /* 安静模式：丢掉每帧级别的高频行，其余照常 */
+        private static bool CoreLogQuiet;
 
         private readonly List<IntPtr> _envStrings = new List<IntPtr>();
         private readonly Dictionary<string, string> _coreOptions = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -2409,6 +2424,17 @@ namespace RetroTool
                 }
                 text = text.Replace("\r", "").Replace("\n", " ");
 
+                /* 安静模式（PSV 即时存档实验自动开启日志时）：丢掉每帧级别的高频行。
+                   present-src 约 26 行/秒，逐行开关文件会压在渲染热路径上。 */
+                if (CoreLogQuiet)
+                {
+                    string t = text;
+                    if (t.Contains("present-src") || t.Contains("retro_run.tick")
+                        || t.Contains("retro_run.vk_sync") || t.Contains("retro_run.vk_blit")
+                        || t.Contains("retro_run.enter") || t.Contains("timing: process_batches"))
+                        return;
+                }
+
                 lock (CoreLogLock)
                 {
                     string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
@@ -2805,6 +2831,8 @@ namespace RetroTool
                     FlushSamples();
                 }
                 TapAudioBatch(data, n);
+                /* 手柄扬声器（蓝牙）：把核心音频直接塞 HID；内部有环形缓冲+写线程，不阻塞渲染 */
+                if (DualSenseAudio.Instance.Enabled) DualSenseAudio.Instance.Push(data, n);
                 DumpAudioBatch(data, n);
                 if (Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_BATCH_LOG") == "1")
                 {
@@ -2965,6 +2993,17 @@ namespace RetroTool
                 /* index 0 = 左摇杆，index 1 = 右摇杆；PS1 双摇杆 / N64 / NGC 都走这里。 */
                 short ax, ay, rx, ry;
                 GetAnalog(port, out ax, out ay, out rx, out ry);
+                /* 诊断：核心到底有没有来问右摇杆（"右摇杆无效"时先看这个计数） */
+                if (port == 0)
+                {
+                    if (index == 0) System.Threading.Interlocked.Increment(ref _analogQueriesLeft);
+                    else if (index == 1)
+                    {
+                        System.Threading.Interlocked.Increment(ref _analogQueriesRight);
+                        _lastAnalogRightX = rx;
+                        _lastAnalogRightY = ry;
+                    }
+                }
                 if (ax == 0 && ay == 0)
                 {
                     if (pad[6]) ax = -32767;   // LEFT
@@ -3019,6 +3058,18 @@ namespace RetroTool
 
         private short _analogX;
         private short _analogY;
+        /* 诊断计数：核心每秒会问几十次，问不到 index 1 说明是核心侧；问了但值一直是 0 说明是前端侧 */
+        private long _analogQueriesLeft;
+        private long _analogQueriesRight;
+        private volatile int _lastAnalogRightX;
+        private volatile int _lastAnalogRightY;
+
+        internal string AnalogTrace()
+        {
+            return "aqL=" + System.Threading.Interlocked.Read(ref _analogQueriesLeft)
+                + " aqR=" + System.Threading.Interlocked.Read(ref _analogQueriesRight)
+                + " rx=" + _lastAnalogRightX + " ry=" + _lastAnalogRightY;
+        }
         private short _analogRX;
         private short _analogRY;
         private short _analogX2;
@@ -3328,7 +3379,7 @@ namespace RetroTool
 
         /* ---------------- 麦克风（模拟：静音/底噪/噪声） ---------------- */
 
-        public enum MicSource { None = 0, Static = 1, Noise = 2 }
+        public enum MicSource { None = 0, Static = 1, Noise = 2, DualSense = 3 }
 
         private MicSource _micSource = MicSource.None;
         private int _micRate = 42000;
@@ -3380,9 +3431,64 @@ namespace RetroTool
         {
             short[] buf = new short[frames];
             GenerateMic(buf, frames);
+            _micReadCalls++;
+            if (_micSource == MicSource.DualSense && (DateTime.UtcNow - _micLogAt).TotalSeconds >= 5)
+            {
+                _micLogAt = DateTime.UtcNow;
+                MicLog("read");
+            }
             return buf;
         }
 
+        /* 手柄麦克风（DualSense 蓝牙）：48k 单声道 → 核心要求的采样率（16k/48k），线性插值。
+           数据由 DualSenseMic 的后台线程解码 Opus 后放进环形缓冲。 */
+        private short[] _dsMicBuf = new short[8192];
+        private short[] _dsMicTmp = new short[4096];
+        private int _dsMicLen;
+        private double _dsMicPos;
+
+        private void PullDualSenseMic(short[] dst, int frames)
+        {
+            double step = 48000.0 / Math.Max(8000, _micRate);
+            int need = (int)Math.Ceiling(_dsMicPos + frames * step) + 2;
+            if (need > _dsMicBuf.Length)
+            {
+                short[] bigger = new short[Math.Max(need, _dsMicBuf.Length * 2)];
+                Array.Copy(_dsMicBuf, bigger, _dsMicLen);
+                _dsMicBuf = bigger;
+            }
+            if (_dsMicLen < need)
+            {
+                int want = Math.Min(need - _dsMicLen, _dsMicTmp.Length);
+                int got = DualSenseMic.Instance.Read(_dsMicTmp, want);
+                if (got > 0)
+                {
+                    Array.Copy(_dsMicTmp, 0, _dsMicBuf, _dsMicLen, got);
+                    _dsMicLen += got;
+                }
+            }
+            for (int i = 0; i < frames; i++)
+            {
+                double pos = _dsMicPos + i * step;
+                int i0 = (int)pos;
+                double frac = pos - i0;
+                int a = i0 < _dsMicLen ? _dsMicBuf[i0] : 0;
+                int b = (i0 + 1) < _dsMicLen ? _dsMicBuf[i0 + 1] : a;
+                dst[i] = (short)(a + (b - a) * frac);
+            }
+            _dsMicPos += frames * step;
+            int consumed = (int)_dsMicPos;
+            if (consumed > 0)
+            {
+                if (consumed >= _dsMicLen) { _dsMicLen = 0; }
+                else
+                {
+                    Array.Copy(_dsMicBuf, consumed, _dsMicBuf, 0, _dsMicLen - consumed);
+                    _dsMicLen -= consumed;
+                }
+                _dsMicPos -= consumed;
+            }
+        }
         private void GenerateMic(short[] dst, int frames)
         {
             switch (_micSource)
@@ -3390,7 +3496,9 @@ namespace RetroTool
                 case MicSource.None:
                     for (int i = 0; i < frames; i++) dst[i] = 0;
                     break;
-                case MicSource.Static:
+                case MicSource.DualSense:
+                    PullDualSenseMic(dst, frames);
+                    break;                case MicSource.Static:
                     for (int i = 0; i < frames; i++) dst[i] = (short)(_micRandom.Next(-120, 120));
                     break;
                 default:
@@ -3407,6 +3515,12 @@ namespace RetroTool
         private IntPtr MicOpen(IntPtr p)
         {
             _micOpen = true;
+            /* 手柄麦克风：核心一开麦就启动 HID 音频流（Opus 解码在后台线程） */
+            if (_micSource == MicSource.DualSense)
+            {
+                if (!DualSenseMic.Instance.Enable()) MicLog("open_failed: " + DualSenseMic.Instance.Status);
+                else MicLog("opened");
+            }
             if (p != IntPtr.Zero)
             {
                 RetroMicrophoneParams prm = (RetroMicrophoneParams)Marshal.PtrToStructure(p, typeof(RetroMicrophoneParams));
@@ -3419,6 +3533,11 @@ namespace RetroTool
         {
             _micOpen = false;
             _micActive = false;
+            if (_micSource == MicSource.DualSense)
+            {
+                DualSenseMic.Instance.Disable();
+                MicLog("closed packets=" + DualSenseMic.Instance.AudioPackets);
+            }
         }
 
         private bool MicGetParams(IntPtr mic, IntPtr p)
@@ -3428,6 +3547,25 @@ namespace RetroTool
             prm.rate = (uint)_micRate;
             Marshal.StructureToPtr(prm, p, false);
             return true;
+        }
+
+        private DateTime _micLogAt;
+        private long _micReadCalls;
+
+        /* 麦克风诊断日志：核心每次来读都计数，5 秒落一行，便于验证"游戏真的在用麦" */
+        private void MicLog(string msg)
+        {
+            try
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "pad-mic.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg
+                    + " readCalls=" + _micReadCalls
+                    + (DualSenseMic.Instance.Opened ? " packets=" + DualSenseMic.Instance.AudioPackets + " peak=" + DualSenseMic.Instance.LastPeak : "")
+                    + Environment.NewLine);
+            }
+            catch { }
         }
 
         private bool MicSetState(IntPtr mic, bool state)
@@ -3448,6 +3586,12 @@ namespace RetroTool
             if (!_micOpen || !_micActive || frames <= 0) return IntPtr.Zero;
             short[] buf = new short[frames];
             GenerateMic(buf, frames);
+            _micReadCalls++;
+            if (_micSource == MicSource.DualSense && (DateTime.UtcNow - _micLogAt).TotalSeconds >= 5)
+            {
+                _micLogAt = DateTime.UtcNow;
+                MicLog("read");
+            }
             Marshal.Copy(buf, 0, samples, frames);
             return new IntPtr(frames);
         }

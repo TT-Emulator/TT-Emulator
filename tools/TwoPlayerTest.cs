@@ -70,7 +70,7 @@ namespace RetroTool
                             tap(Actions.A, 0, IdFor(kind, "a"), "1P A 到核心 port0");
                             tap(Actions.A, 1, IdFor(kind, "a"), "2P A 到核心 port1");
                             tap(Actions.Up, 1, 4, "2P 上 到核心 port1");
-                            tap(Actions.Start, 1, 3, "2P Start 到核心 port1");
+                            if (kind != "fc") tap(Actions.Start, 1, 3, "2P Start 到核心 port1");
 
                             if (kind == "md")
                             {
@@ -84,12 +84,11 @@ namespace RetroTool
 
                             if (kind == "ss")
                             {
-                                /* Saturn 标准手柄：A/B/C/X/Y/Z + L/R + Start/Mode 的 RetroPad 映射
-                                   （libretro 文档：B=A、A=B、R1=C、Y=X、X=Y、L1=Z、L2=L、R2=R、Select=Mode）。 */
+                                /* Saturn 标准手柄：A/B/C/X/Y/Z + L/R + Start；没有 Select/Mode。 */
                                 string[] ssActions = { Actions.A, Actions.B, Actions.C, Actions.X, Actions.Y,
-                                    Actions.MdZ, Actions.L, Actions.R, Actions.Select, Actions.Start };
-                                int[] ssIds = { 0, 8, 11, 1, 9, 10, 12, 13, 2, 3 };
-                                string[] ssNames = { "A", "B", "C", "X", "Y", "Z", "L", "R", "Mode", "Start" };
+                                    Actions.MdZ, Actions.L, Actions.R, Actions.Start };
+                                int[] ssIds = { 0, 8, 11, 1, 9, 10, 12, 13, 3 };
+                                string[] ssNames = { "A", "B", "C", "X", "Y", "Z", "L", "R", "Start" };
                                 for (int i = 0; i < ssActions.Length; i++)
                                 {
                                     tap(ssActions[i], 0, ssIds[i], "SS 1P " + ssNames[i]);
@@ -127,7 +126,8 @@ namespace RetroTool
 
                             if (kind == "fc")
                             {
-                                Check(k2 != null && k2.Get(Actions.Select) == Keys.None, "FC 2P 没有 Select");
+                                Check(k2 != null && k2.Get(Actions.Start) == Keys.None, "Famicom 2P 没有 Start");
+                                Check(k2 != null && k2.Get(Actions.Select) == Keys.None, "Famicom 2P 没有 Select");
                             }
                         }
                         catch (Exception ex)

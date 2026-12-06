@@ -16,6 +16,9 @@ namespace RetroTool
             string rom = Path.GetFullPath(args[0]);
             Console.WriteLine("rom=" + rom + " exists=" + File.Exists(rom));
             RetroPlatform p = Platforms.Detect(rom);
+            DiscEvidence ev;
+            RetroPlatform disc = DiscIdentifier.Identify(rom, out ev);
+            Console.WriteLine("disc=" + Platforms.Name(disc) + " | " + ev);
             string id = PlatformRegistry.TabIdFor(p);
             Console.WriteLine("platform=" + Platforms.Name(p) + " tab=" + id);
             Console.WriteLine("corePath=" + (CoreRegistry.CorePath(id) ?? "(null)"));

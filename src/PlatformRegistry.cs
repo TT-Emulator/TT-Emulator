@@ -77,11 +77,11 @@ namespace RetroTool
                 "MSX 用 BlueMSX 核心（cores\\MSX\\core\\bluemsx_libretro.dll，备用 openmsx）。\r\n" +
                 "BIOS 放 cores\\MSX\\bios\\：MSX.ROM / MSX2.ROM / MSX2P.ROM / DISK.ROM 等（fMSX 的 ROM 可直接用，已随附本机一份）。\r\n" +
                 "ROM：.mx1 / .mx2 / .rom / .dsk / .cas；不需要额外设置就能进游戏。\r\n" +
-                "手柄：十字键 + A/B（2 键）+ Start/Select（MSX 摇杆 1/2）。"),
+                "手柄：十字键 + 2 个触发键（A/B = Trigger 1/2）；标准摇杆没有 Start/Select。"),
             new PlatformDef("x68000",  "X68000",     "Sharp X68000",                   true,
                 "X68000 用 PX68K 核心（cores\\SHARP_X68000\\core\\px68k_libretro.dll）。\r\n" +
                 "BIOS：cores\\SHARP_X68000\\bios\\iplrom.dat + cgrom.dat（需自备；缺了核心会拒绝启动）；载入时临时镜像到 keropi\\，退出清理（sram.dat 保留）。\r\n" +
-                "镜像：.xdf / .hdm / .hdf / .d88 / .2hd（软盘/硬盘）；键盘游戏为主，手柄映射按 2 键。"),
+                "镜像：.xdf / .hdm / .hdf / .d88 / .2hd（软盘/硬盘）；键盘游戏为主，标准摇杆只有 TRG1/TRG2，没有 Start/Select。"),
             new PlatformDef("neogeo",  "NEOGEO",     "SNK NeoGeo (AES/MVS) + NeoGeo CD", true,
                 "NEOGEO 用 FBNeo 核心（cores\\SNK_NEO_GEO\\core\\fbneo_libretro.dll）。\r\n" +
                 "街机 ROM：.zip（ROM 集，需要 cores\\SNK_NEO_GEO\\bios\\neogeo.zip BIOS）；NeoGeo CD：.cue + .bin。\r\n" +
@@ -90,7 +90,7 @@ namespace RetroTool
             new PlatformDef("gg",      "GG",         "Sega Game Gear",                 true,
                 "Game Gear 复用 Genesis Plus GX 核心（cores\\SEGA_GAME_GEAR\\core\\genesis_plus_gx_libretro.dll）。\r\n" +
                 "ROM：.gg；不需要 BIOS（可选 sms_bios.bin 只影响 Master System）。\r\n" +
-                "手柄：1 键（A）+ Start；GG 没有 2P。"),
+                "手柄：1/2 两键 + START（START 在主机本体上）；GG 没有 2P。"),
             new PlatformDef("sms",     "SMS",        "Sega Master System / Mark III",  true,
                 "SMS（日版 Mark III）复用 Genesis Plus GX 核心（cores\\SEGA_MASTER_SYSTEM\\core\\genesis_plus_gx_libretro.dll）。\r\n" +
                 "ROM：.sms；不需要 BIOS。\r\n" +
@@ -99,14 +99,16 @@ namespace RetroTool
             new PlatformDef("ngp",     "NGPC",       "SNK NeoGeo Pocket / Pocket Color", true,
                 "NGPC 用 Beetle NeoPop（cores\\SNK_NEO_GEO_POCKET_COLOR\\core\\mednafen_ngp_libretro.dll）。\r\n" +
                 "ROM：.ngp / .ngc；BIOS 可选（ngp.bin / ngc.bin，不放也能玩）。\r\n" +
-                "手柄：A/B + 方向 + Option（显示为 Select）。"),
+                "手柄：A/B + OPTION（OPTION 就是 Start/暂停）；没有 Select。"),
             new PlatformDef("wiiu",    "WiiU",       "Nintendo Wii U（Cemu）",          true,
                 "Wii U 用 Cemu 核心（cores\\NINTENDO_WII_U\\core\\cemu_libretro.dll），需要 OpenGL。\r\n" +
                 "镜像：.wud / .wux / .wua / .rpx；刷机文件/密钥/系统标题需自备（Cemu 首次运行会要）。\r\n" +
+                "手柄：GamePad/Pro —— ABXY + L/R + ZL/ZR + L3/R3 + ＋/－；Cemu 核心只映射 ＋=Start（－ 未映射）。\r\n" +
                 "这类重机种倒带关闭、即时存档很大；性能与兼容性后续慢慢调。"),
             new PlatformDef("ps3",     "PS3",        "Sony PlayStation 3（RPCS3）",     true,
                 "PS3 用 RPCS3 核心（cores\\SONY_PLAYSTATION_3\\core\\rpcs3_libretro.dll），需要 OpenGL/Vulkan。\r\n" +
                 "内容：.iso / .pkg；**需要 PS3 固件**（PS3UPDAT.PUP，放进 cores\\SONY_PLAYSTATION_3\\bios\\），体积很大、需自备。\r\n" +
+                "手柄：DualShock 3 —— △○×□ + L1/R1/L2/R2/L3/R3 + 双摇杆 + Start/Select。\r\n" +
                 "重机种：倒带关闭。"),
             new PlatformDef("x360",    "X360",       "Microsoft Xbox 360（Xenia）",     true,
                 "Xbox 360 用 Xenia-edge 核心（cores\\MICROSOFT_XBOX_360\\core\\xenia_edge_libretro.dll），需要 OpenGL。\r\n" +
@@ -115,10 +117,11 @@ namespace RetroTool
             new PlatformDef("psv",     "PSV",        "Sony PlayStation Vita（Vita3K）", true,
                 "PS Vita 用 Vita3K 核心（cores\\SONY_PLAYSTATION_VITA\\core\\vita3k_libretro.dll），需要 OpenGL。\r\n" +
                 "内容：.vpk；**需要 Vita 固件**（放在存档/系统目录，首次运行会要），需自备。\r\n" +
+                "手柄：掌机本体 △○×□ + L/R（只有两个肩键）+ 双摇杆 + Start/Select；**没有 L2/R2，摇杆不可按下（没有 L3/R3）**。\r\n" +
                 "重机种：倒带关闭。"),
             new PlatformDef("nes",     "FC/NES",     "Nintendo Famicom / NES",         true,
                 "FC/NES 用 Mesen 核心（cores\\mesen_libretro.dll，备用 FCEUmm），原生支持 1P/2P 双手柄。\r\n" +
-                "FC 1P 有 A/B/Start/Select；FC 2P 手柄没有 Select，按键设置里不会出现 Select。\r\n" +
+                "FC 1P 有 A/B/Start/Select；Famicom 2P 真机只有 A/B（没有 Start/Select，带麦克风），按键设置按这个走。\r\n" +
                 "FDS 磁碟机游戏需要 cores\\NINTENDO_ENTERTAINMENT_SYSTEM\\bios\\disksys.rom（可选，普通 .nes 不需要）。"),
             new PlatformDef("snes",    "SFC/SNES",   "Super Famicom / SNES",           true,
                 "SFC/SNES 用 Snes9x 核心（cores\\snes9x_libretro.dll），原生支持 1P/2P。\r\n" +
@@ -135,12 +138,13 @@ namespace RetroTool
                 "SS（世嘉土星）用 Beetle Saturn 核心（cores\\mednafen_saturn_libretro.dll）。\r\n" +
                 "需要 BIOS：cores\\SEGA_SATURN\\bios\\sega_101.bin（日版）或 cores\\SEGA_SATURN\\bios\\mpr-17933.bin（美/欧版），各 512 KB。\r\n" +
                 "镜像：.cue+.bin / .ccd+.img / .iso / .m3u；.chd 先转 CUE；.mdx 打开时会询问是否转换。\r\n" +
-                "手柄按键：A/B/C/X/Y/Z + L/R + Start/Mode（Mode 在按键设置里显示为 Select）。\r\n" +
+                "手柄按键：A/B/C + X/Y/Z + L/R + Start；标准手柄没有 Select、也没有 Mode（Mode 只在 3D Control Pad 上）。\r\n" +
                 "游戏 BGM/音效在数据轨（SD\\*.PCM）；盘上的 CD 音轨只有一张警告轨（放进 CD 机才会播），不影响游戏声音。"),
             new PlatformDef("ps",      "PS",         "Sony PlayStation",               true,
                 "PS1 支持 PCSX-ReARMed / Beetle PSX / SwanStation，本页可选择核心；支持 Cue+Bin / CCD+IMG / ISO。\r\n" +
                 "需要 cores\\SONY_PLAYSTATION\\bios\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）BIOS。\r\n" +
-                "原生 1P/2P；原生存档写入本页管理的 128KB 记忆卡文件。"),
+                "原生 1P/2P；DualShock —— △○×□ + L1/R1/L2/R2/L3/R3 + 双摇杆 + Start/Select。\r\n" +
+                "原生存档写入本页管理的 128KB 记忆卡文件。"),
             new PlatformDef(N64Id,     "N64",        "Nintendo 64",                    true,
                 "N64 用 ParaLLEl N64 / Mupen64Plus-Next 核心，默认走 **软件渲染（Angrylion，精确、4:3 640×240 活动画面）**。\r\n" +
                 "不需要 BIOS；ROM 支持 .n64 / .z64 / .v64 / .ndd（16 MB 卡带）。\r\n" +
@@ -149,7 +153,7 @@ namespace RetroTool
             new PlatformDef(GcId,      "NGC/WII",   "Nintendo GameCube / Wii",        true,                "NGC/Wii 用 Dolphin 核心（cores\\NINTENDO_GAMECUBE\\core\\dolphin_libretro.dll），需要显卡 OpenGL 3.3。\r\n" +
                 "必须安装 Dolphin 的 Sys 目录：cores\\NINTENDO_GAMECUBE\\bios\\dolphin-emu\\Sys\\（取自 Dolphin 官方包 Data/Sys，约 5 MB）。\r\n" +
                 "镜像：.iso / .gcm / .rvz / .wbfs / .ciso / .gcz / .wad / .dol；.iso 按 0x1C 的 GC 盘标志识别。\r\n" +
-                "手柄：GC 布局 A/B/X/Y + Z（R1）+ L（L2）/ R（R2）+ 十字键 + 左摇杆 + C 摇杆（右摇杆）。\r\n" +
+                "手柄：GC 布局 A/B/X/Y + Z（独立数字键）+ L/R 模拟扳机（半按 L3/R3）+ 十字键 + 左摇杆 + C 摇杆（右摇杆）。\r\n" +
                 "Wii 目前按 GC 手柄/经典手柄方式映射，Wiimote 体感/指针尚未接入。"),
             new PlatformDef(Ps2Id,     "PS2",        "Sony PlayStation 2",             true,
                 "PS2 用 PCSX2（ParaLLEl PS2）核心，备用 Play!；默认 OpenGL 硬件渲染（也可在专业核心选项里改 Software）。\r\n" +
@@ -186,7 +190,8 @@ namespace RetroTool
                 "3DS 用 Azahar/Citra 核心（cores\\azahar_libretro.dll，找不到再试 citra/panda3ds），需要显卡 OpenGL。\r\n" +
                 "系统数据：把 Citra/Azahar 的 sysdata 放到 cores\\NINTENDO_3DS\\bios\\sysdata\\（共享字体），否则部分游戏起不来。\r\n" +
                 "倒带不支持（状态极大）；即时存档是否可用取决于核心。\r\n" +
-                "画面是上下双屏（上屏 400×240、下屏 320×240），触摸点下屏。"),
+                "画面是上下双屏（上屏 400×240、下屏 320×240），触摸点下屏。\r\n" +
+                "手柄：原版 3DS —— ABXY + L/R + Start/Select + Circle Pad + 6 轴；没有 ZL/ZR、没有 C 摇杆（New 3DS 才有）。"),
             new PlatformDef("dc",      "DC",         "Sega Dreamcast",                 true,
                 "Dreamcast 用 Flycast 核心（cores\\SEGA_DREAMCAST\\core\\flycast_libretro.dll），默认 OpenGL。\r\n" +
                 "BIOS（可选）：cores\\SEGA_DREAMCAST\\bios\\dc_boot.bin（2 MB）+ dc_flash.bin（128 KB）；载入时临时镜像到 bios\\dc\\，退出清理。\r\n" +
