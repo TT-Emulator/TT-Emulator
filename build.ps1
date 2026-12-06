@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 $roslyn = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 $legacy = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -35,5 +35,6 @@ $cscArgs = @(
 
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "编译失败" }
-Copy-Item (Join-Path $root 'tools\bin\PadSpeakerTest.exe.config') "$out.config" -Force -ErrorAction SilentlyContinue
+$cfg = Join-Path $root 'tools\bin\PadSpeakerTest.exe.config'
+if ((Test-Path $cfg) -and -not (Test-Path "$out.config")) { Copy-Item $cfg "$out.config" -Force -ErrorAction SilentlyContinue }
 Write-Output "built: $out"
