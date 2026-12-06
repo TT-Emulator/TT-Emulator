@@ -3,6 +3,8 @@
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-tools.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$bin = Join-Path $root 'tools\bin'
+if (-not (Test-Path $bin)) { New-Item -ItemType Directory -Force $bin | Out-Null }
 $roslyn = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
 if (-not (Test-Path $roslyn)) { $roslyn = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe' }
 if (-not (Test-Path $roslyn)) { throw "找不到 csc.exe" }
