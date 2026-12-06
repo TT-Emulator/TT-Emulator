@@ -1,4 +1,4 @@
-﻿# TT Emulator (RetroTool)
+# TT Emulator (RetroTool)
 
 **One portable Windows executable. 26 platform tabs, 29 systems and variants, from Game Boy to PlayStation Vita — with saves, rewind, input remapping and disc tools already solved.**
 

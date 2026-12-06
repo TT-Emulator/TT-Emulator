@@ -1,4 +1,4 @@
-﻿# TT 模拟器（RetroTool）
+# TT 模拟器（RetroTool）
 
 **Windows 免安装多机种模拟器：一个 exe、一个文件夹，26 个机种页、29 个机种/形态，从 Game Boy 到 PlayStation Vita。**
 
