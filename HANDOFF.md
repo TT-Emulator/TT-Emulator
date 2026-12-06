@@ -70,9 +70,14 @@
 > `build.ps1` 与 `tools\build-tools.ps1` 均构建通过，`SettingsTabsTest 150/150`、`KeySettingsTest 30/30`、
 > `ControllerLayoutTest 105/105`、`LanguageTest 17/17`、`DiscIdentifyTest 23/23`。
 >
-> **测试包已更新**：`v0.1-test-20261206`（`TT-Emulator-test-20261206.zip`，**17,121,523 B**，SHA-256
-> `0314F0387B0D525A360530CDD43B737ADEB81247EFD38FA80B50CDFA6FA5D0C4`），含 GBA/GB/GBC（mGBA）、
-> NDS（melonDS）、3DS（Azahar）三个核心；`RetroTool.exe` **1,074,176 B**，SHA-256
+> **测试包已更新**：`v0.1-test-20261206` 同时提供两个包——
+> ① 入门包 `TT-Emulator-test-20261206.zip`，**17,121,523 B**，SHA-256
+> `0314F0387B0D525A360530CDD43B737ADEB81247EFD38FA80B50CDFA6FA5D0C4`，含 GBA/GB/GBC（mGBA）、
+> NDS（melonDS）、3DS（Azahar）三个核心；
+> ② 全核心包 `TT-Emulator-test-20261206-full.zip`，**237,738,357 B**，SHA-256
+> `D24B732726049BB1D3F7ECBDD75F5B770B7BD72135E54E5E56EDD45FCAF95568`，含全部 66 个 core DLL
+> 和 Dolphin Sys / PPSSPP assets。
+> 两个包的 `RetroTool.exe` 相同：**1,074,176 B**，SHA-256
 > `C4CE4EC22CA05E8FF5ABB658F18D6F9FC40E3DB71DA3D72C8E3F72D175315AF8`。发布页：
 > https://github.com/TT-Emulator/TT-Emulator/releases/tag/v0.1-test-20261206
 

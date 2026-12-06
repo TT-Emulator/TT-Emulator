@@ -113,7 +113,7 @@ Legend: **Playable** = real software booted and driven in the main window; **Exp
 
 ## Quick start
 
-1. **Get a build.** Download the latest package from [Releases](https://github.com/TT-Emulator/TT-Emulator/releases), or build from source (below). Test packages may bundle a small starter set of cores; the Git repository does not. BIOS and firmware are never distributed — add them as described below.
+1. **Get a build.** Download the latest package from [Releases](https://github.com/TT-Emulator/TT-Emulator/releases), or build from source (below). Test packages come in two flavours: a ~17 MB starter (GBA/GB/GBC, NDS, 3DS cores) and a ~227 MB full-core package (all 66 cores); neither bundles BIOS or firmware — add them as described below. The Git repository does not include cores.
 2. **Unpack anywhere writable.** The folder is the installation: no registry entries, no `%APPDATA%` dependencies.
 3. **Add cores and BIOS.** A core goes in `cores\<SYSTEM_NAME>\core\<name>.dll`; its BIOS/firmware goes in `cores\<SYSTEM_NAME>\bios\`. Legacy `cores\<name>.dll` is still read. Per-system pages show the exact expected path; versions and SHA-256 are in `cores.manifest.json`.
 4. **Run `RetroTool.exe`.** Press `Ctrl+O`, drag a ROM onto the window, or pass a path on the command line:
