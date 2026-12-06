@@ -74,9 +74,13 @@
 > ① 入门包 `TT-Emulator-test-20261206.zip`，**17,121,523 B**，SHA-256
 > `0314F0387B0D525A360530CDD43B737ADEB81247EFD38FA80B50CDFA6FA5D0C4`，含 GBA/GB/GBC（mGBA）、
 > NDS（melonDS）、3DS（Azahar）三个核心；
-> ② 全核心包 `TT-Emulator-test-20261206-full.zip`，**237,738,357 B**，SHA-256
-> `D24B732726049BB1D3F7ECBDD75F5B770B7BD72135E54E5E56EDD45FCAF95568`，含全部 66 个 core DLL
-> 和 Dolphin Sys / PPSSPP assets。
+> ② 全核心包 r2 `TT-Emulator-test-20261206-full-r2.zip`，**239,351,707 B**，SHA-256
+> `314E532B997CD874073C11AEB1BE356E321D42673ED1B3DC9551046C3F0C9684`，含全部 66 个 core DLL
+> 和 Dolphin Sys / PPSSPP assets。r2 补了 `tools\bin\7za.exe`（PSV 压缩包）、VC++ 2015-2022
+> 运行库（X360/PSV/重核心）、`vulkan-1.dll`（RPCS3 载入）和 Xenia 的 Ninja Gaiden II patch；
+> 旧的 `-full.zip` 已删除（朋友实测 PS3/X360/PSV 打不开，原因是缺这些运行组件和 patch）。
+> PS3/PSV 仍必须自备固件：PS3 要 `cores\SONY_PLAYSTATION_3\bios\rpcs3\dev_flash`（或 PS3UPDAT.PUP），
+> PSV 要 `cores\SONY_PLAYSTATION_VITA\bios\vita3k\PSVUPDAT.PUP`；只带核心不能跑。
 > 两个包的 `RetroTool.exe` 相同：**1,074,176 B**，SHA-256
 > `C4CE4EC22CA05E8FF5ABB658F18D6F9FC40E3DB71DA3D72C8E3F72D175315AF8`。发布页：
 > https://github.com/TT-Emulator/TT-Emulator/releases/tag/v0.1-test-20261206
