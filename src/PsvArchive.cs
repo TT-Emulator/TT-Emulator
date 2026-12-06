@@ -12,6 +12,9 @@ namespace RetroTool
     /// </summary>
     internal static class PsvArchive
     {
+        /// <summary>解包缓存的根目录；为空时退回 config\psv-cache（兼容旧版）。</summary>
+        internal static string CacheRoot;
+
         internal static bool IsArchive(string path)
         {
             string ext = Path.GetExtension(path ?? "").ToLowerInvariant();
@@ -25,7 +28,10 @@ namespace RetroTool
             error = null;
             try
             {
-                string cache = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "psv-cache", CacheKey(archivePath));
+                string cacheRoot = string.IsNullOrEmpty(CacheRoot)
+                    ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config", "psv-cache")
+                    : CacheRoot;
+                string cache = Path.Combine(cacheRoot, CacheKey(archivePath));
                 string found = FindTitle(cache);
                 if (found != null)
                 {

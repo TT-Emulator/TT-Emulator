@@ -348,6 +348,8 @@ internal sealed class MainForm : Form
 	/* PSV 即时存档：2026-12-04 起暂停开发，入口已关闭（不再暴露实验开关）。
 	   字段保留只为读旧 settings.txt 时忽略旧值；永远为 false。 */
 	private bool _psvStateExperiment;
+	/* PSV 用户数据/解包目录；空 = 默认 我的文档\TT-Emulator\PSV。 */
+	private string _psvDataDir = "";
 	private string _rewindCalibFile;
 	private string _rewindCalibLast;
 	private DateTime _rewindCalibLoadAt = DateTime.MinValue;
@@ -355,6 +357,28 @@ internal sealed class MainForm : Form
 	/* PSV 即时存档手动验收：存/读那一刻的画面留底，用于客观判断"画面是否回到存档点" */
 	private string _stateTestSaveImage;
 
+
+	private void ChoosePsvDataDir()
+	{
+		using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+		{
+			dlg.Description = "选择 PSV 游戏数据目录：解包的 VPK、安装数据和存档会放这里；建议选大容量磁盘。";
+			dlg.SelectedPath = PsvData.Root(_psvDataDir);
+			dlg.ShowNewFolderButton = true;
+			if (dlg.ShowDialog(this) != DialogResult.OK) return;
+			string msg;
+			if (!PsvData.Apply(dlg.SelectedPath, out msg))
+			{
+				MessageBox.Show(this, msg, "PSV 游戏数据目录", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				return;
+			}
+			_psvDataDir = dlg.SelectedPath;
+			PsvArchive.CacheRoot = PsvData.CacheRoot;
+			SaveSettings(SettingsPath);
+			MessageBox.Show(this, msg + "\r\n\r\n下次载入 PSV 生效。", "PSV 游戏数据目录",
+				MessageBoxButtons.OK, MessageBoxIcon.Information);
+		}
+	}
 
 	private void SetShowPadBattery(bool on)
 	{
@@ -883,6 +907,17 @@ internal sealed class MainForm : Form
 		_padMap2 = null;
 		_keys2 = null;
 		LoadSettings(SettingsPath);
+		try
+		{
+			if (romPath != null && (PsvArchive.IsArchive(romPath) || Platforms.Detect(romPath) == RetroPlatform.PSV))
+			{
+				string psvMsg;
+				PsvData.Apply(_psvDataDir, out psvMsg);
+			}
+		}
+		catch
+		{
+		}
 		{
 			string envAudio = Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_DEVICE");
 			if (!string.IsNullOrEmpty(envAudio)) _audioDevice = envAudio;
@@ -1876,6 +1911,9 @@ internal sealed class MainForm : Form
 			}
 		};
 		toolStripMenuItem10.DropDownItems.Add(miWiiUDecrypt);
+		ToolStripMenuItem miPsvData = new ToolStripMenuItem("PSV 游戏数据目录…");
+		miPsvData.Click += delegate { ChoosePsvDataDir(); };
+		toolStripMenuItem10.DropDownItems.Add(miPsvData);
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		_miLink = new ToolStripMenuItem("联机（GBA 联机线）…");
 		_miLink.Click += delegate
@@ -2538,6 +2576,8 @@ internal sealed class MainForm : Form
 			string fullPath = Path.GetFullPath(path);
 			if (PsvArchive.IsArchive(fullPath))
 			{
+				string psvDataMsg;
+				PsvData.Apply(_psvDataDir, out psvDataMsg);
 				string psvDir, psvError;
 				if (PsvArchive.TryPrepare(fullPath, out psvDir, out psvError))
 				{
@@ -4434,6 +4474,11 @@ internal sealed class MainForm : Form
 			if (platform == RetroPlatform.PS3)
 			{
 				EnsurePs3Vfs(biosDir);
+			}
+			if (platform == RetroPlatform.PSV)
+			{
+				string psvMsg;
+				PsvData.Apply(_psvDataDir, out psvMsg);
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
@@ -11179,6 +11224,7 @@ private void PressButton(int id, bool down)
 		_pad2Index = 1;
 		_rumbleEnabled = true;
 		_language = "zh-CN";
+		_psvDataDir = "";
 		ReleaseBackground();
 		if (!File.Exists(path))
 		{
@@ -11199,6 +11245,10 @@ private void PressButton(int id, bool down)
 			if (string.Equals(text3, "bgimage", StringComparison.OrdinalIgnoreCase))
 			{
 				_backgroundImage = text4;
+			}
+			else if (string.Equals(text3, "psvdata", StringComparison.OrdinalIgnoreCase))
+			{
+				_psvDataDir = text4;
 			}
 			else if (string.Equals(text3, "scale", StringComparison.OrdinalIgnoreCase))
 			{
@@ -12152,6 +12202,7 @@ private void PressButton(int id, bool down)
 		Directory.CreateDirectory(_configDir);
 		StringBuilder stringBuilder = new StringBuilder();
 		stringBuilder.Append("bgimage=").Append((_backgroundImage == null) ? "" : _backgroundImage).Append('\n');
+		stringBuilder.Append("psvdata=").Append(_psvDataDir ?? "").Append('\n');
 		stringBuilder.Append("scale=").Append((_scaleModeEnvApplied ? _scaleModeBeforeEnv : _scaleMode).ToString()).Append('\n');
 		stringBuilder.Append("inactive=").Append(_inactiveMode.ToString()).Append('\n');
 		stringBuilder.Append("volume=").Append(_volume).Append('\n');
