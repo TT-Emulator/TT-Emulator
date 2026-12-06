@@ -2725,6 +2725,69 @@ internal sealed class MainForm : Form
 		_core.SetCoreOption(key, v == "0" ? off : on);
 	}
 
+	/// <summary>
+	/// RPCS3 的 vfs.yml 里 $(EmulatorDir) 如果是相对路径，会随进程工作目录解析；
+	/// 双击/快捷方式启动时工作目录不一定是程序目录，导致“Firmware not installed”
+	/// 和“核心无法载入这个 ROM”。载入 PS3 前强制写成当前程序目录的绝对路径。
+	/// </summary>
+	private static void EnsurePs3Vfs(string biosDir)
+	{
+		try
+		{
+			string rpcs3 = Path.Combine(biosDir, "rpcs3");
+			string config = Path.Combine(rpcs3, "config");
+			Directory.CreateDirectory(config);
+			string vfs = Path.Combine(config, "vfs.yml");
+			string emu = Path.GetFullPath(rpcs3).Replace('\\', '/').TrimEnd('/') + "/";
+			if (File.Exists(vfs))
+			{
+				string[] lines = File.ReadAllLines(vfs);
+				bool replaced = false;
+				for (int i = 0; i < lines.Length; i++)
+				{
+					if (lines[i].StartsWith("$(EmulatorDir):", StringComparison.Ordinal))
+					{
+						lines[i] = "$(EmulatorDir): " + emu;
+						replaced = true;
+						break;
+					}
+				}
+				if (replaced)
+				{
+					File.WriteAllLines(vfs, lines, new UTF8Encoding(false));
+					return;
+				}
+				string[] withHeader = new string[lines.Length + 1];
+				withHeader[0] = "$(EmulatorDir): " + emu;
+				Array.Copy(lines, 0, withHeader, 1, lines.Length);
+				File.WriteAllLines(vfs, withHeader, new UTF8Encoding(false));
+				return;
+			}
+			string[] template =
+			{
+				"$(EmulatorDir): " + emu,
+				"/dev_hdd0/: $(EmulatorDir)dev_hdd0/",
+				"/dev_hdd1/: $(EmulatorDir)dev_hdd1/",
+				"/dev_flash/: $(EmulatorDir)dev_flash/",
+				"/dev_flash2/: $(EmulatorDir)dev_flash2/",
+				"/dev_flash3/: $(EmulatorDir)dev_flash3/",
+				"/dev_bdvd/: $(EmulatorDir)dev_bdvd/",
+				"/games/: $(EmulatorDir)games/",
+				"/app_home/: \"\"",
+				"/dev_usb***/:",
+				"  /dev_usb000:",
+				"    Path: $(EmulatorDir)dev_usb000/",
+				"    Serial: \"\"",
+				"    VID: \"\"",
+				"    PID: \"\""
+			};
+			File.WriteAllLines(vfs, template, new UTF8Encoding(false));
+		}
+		catch
+		{
+		}
+	}
+
 	private void ApplyPlatformOptions()
 	{
 		PrepareControllerAudio();
@@ -4367,6 +4430,10 @@ internal sealed class MainForm : Form
 				{
 					libretroCore.SetCoreOption("cemu_gamepad_motion", motionEnv == "0" ? "disabled" : "enabled");
 				}
+			}
+			if (platform == RetroPlatform.PS3)
+			{
+				EnsurePs3Vfs(biosDir);
 			}
 			libretroCore.Init();
 			libretroCore.AudioDeviceName = _audioDevice;
