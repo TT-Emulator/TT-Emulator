@@ -1,4 +1,4 @@
-# TT 模拟器（RetroTool）
+﻿# TT 模拟器（RetroTool）
 
 **Windows 免安装多机种模拟器：一个 exe、一个文件夹，26 个机种页、29 个机种/形态，从 Game Boy 到 PlayStation Vita。**
 
@@ -13,9 +13,9 @@ TT 模拟器（产品名 **TT 模拟器 / TT Emulator**，程序与配置里沿�
 ## 为什么做这个
 
 - **一个 exe、一个目录、不写注册表。** 不需要安装器，不需要额外运行时（用 Windows 10/11 自带的 .NET Framework 4.8）。整个文件夹复制到 U 盘仍然能玩。
-- **只暴露这个机种真正需要的选项。** 每个机种一页；上千条核心选项收进"专业核心选项…"，按分类分组、可搜索、带中文/英文说明。
+- **只暴露这个机种真正需要的选项。** 每个机种一页；上千条核心选项收进"专业核心选项…"，按分类分组、可搜索、带说明。
 - **跨机种功能只实现一套。** 即时存档、倒带、变速、内存修改、按键映射、光盘工具、双屏布局在所有机种上用同一套逻辑；核心做不到时菜单置灰并说明原因，而不是悄悄坏掉。
-- **结论必须可复验。** README 里每个"能玩"都对应真实主窗口里的游戏、逐秒 fps/长帧计数器、截图和可重跑的浸泡测试。开发记录与已知边界公开在 [`HANDOFF.md`](HANDOFF.md)。
+- **结论必须可复验。** README 里每个"能玩"都对应真实主窗口里的游戏、计数器、截图和可重跑的浸泡测试。开发记录与已知边界公开在 [`HANDOFF.md`](HANDOFF.md)。
 
 ## 亮点
 
@@ -49,7 +49,7 @@ TT 模拟器（产品名 **TT 模拟器 / TT Emulator**，程序与配置里沿�
 
 ## 支持的机种
 
-图例：**可玩** = 真实软件已在主窗口启动并推进；**实验** = 能跑，但性能/音频/存档/稳定性仍有明显边界；**规划** = 已接线但未开放。
+图例：**可玩** = 真实软件已在主窗口启动并推进；**实验** = 能跑，但性能/音频/存档/稳定性仍有明显边界；**规划** = 已定义但尚未接入核心。
 
 ### 任天堂掌机
 
@@ -111,7 +111,7 @@ TT 模拟器（产品名 **TT 模拟器 / TT Emulator**，程序与配置里沿�
 
 ## 快速开始
 
-1. **获取构建**：从 [Releases](https://github.com/TT-Emulator/TT-Emulator/releases) 下载最新包，或按下文从源码构建。发布包只含前端和运行库；libretro 核心、BIOS、固件**不**随包分发，需按下面的说明自行放置。
+1. **获取构建**：从 [Releases](https://github.com/TT-Emulator/TT-Emulator/releases) 下载最新包，或按下文从源码构建。发布包不含 libretro 核心、BIOS、固件，需按下面的说明自行放置。
 2. **解压到可写目录**：文件夹就是"安装"，不写注册表，不依赖 `%APPDATA%`。
 3. **放核心与 BIOS**：核心放 `cores\<机种全称>\core\<name>.dll`，BIOS/固件放 `cores\<机种全称>\bios\`；旧的 `cores\<name>.dll` 仍可读。每个机种页会显示准确路径；版本与 SHA-256 见 `cores.manifest.json`。
 4. **运行 `RetroTool.exe`**：`Ctrl+O` 打开 ROM、把 ROM 拖进窗口，或命令行直接载入：
@@ -193,7 +193,7 @@ config\
 
 ## 从源码构建
 
-要求：Windows 10/11 x64、.NET Framework 4.8、C# 编译器。脚本优先用 Visual Studio Build Tools 的 Roslyn，找不到时回退到系统自带的 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`。
+要求：Windows 10/11 x64、.NET Framework 4.8，以及 Visual Studio Build Tools 的 Roslyn C# 编译器。脚本保留了系统自带 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 的回退，但当前源码需要 Roslyn 级别的 C# 支持。
 
 > 仓库只跟踪源码，不跟踪二进制。首次构建前，请把发布包里（或从 NuGet 取）的运行时依赖放到仓库根目录：`NAudio.dll`、`Concentus.dll`、`SDL2.dll`、`System.Buffers.dll`、`System.Memory.dll`、`System.Numerics.Vectors.dll`、`System.Runtime.CompilerServices.Unsafe.dll`。
 
@@ -238,7 +238,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\AuditAssets.ps1
 - **没有 TAS 工具链**：不做输入录制/回放、逐帧输入表、BizHawk 导出。变速、逐帧、倒带是有的。
 - **没有游戏库/刮削/封面墙**：它是播放器，不是媒体中心。
 - **没有通用着色器链**：只有扫描线和机种主题，不能挂 RetroArch 的 shader。
-- **N64 只有 Angrylion 软件渲染**：精确，但输出是 640×240 级别，没有高清放大。
+- **N64 只有 Angrylion 软件渲染**：精确，但只有原生分辨率输出，没有高清放大。
 - **重机种边界**：PS2 倒带关闭（每份状态约 46 MB）、2P 未实测；DC 的 VMU 仍不被游戏识别；Xbox 只验过一款体验版；X68000 不支持 CD（只支持软盘/硬盘镜像）。
 - **Wii U / PS3 / Xbox 360 / PSV 仍是实验状态**：Wii U 约 47fps（720p 同步回读是瓶颈）；PS3 软件呈现路径有少量彩色噪点；X360 只推进到第 1 章过场，未到战斗，音频未单独取证；PSV 有墙面贴图闪烁待查，即时存档已暂停开发。
 - **即时存档需要 ROM 目录可写**：只读介质能玩，但不能存即时存档。
@@ -246,7 +246,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\AuditAssets.ps1
 - **不自动下载核心/BIOS**：核心与 BIOS 由用户自备；不附带商业 ROM/BIOS/固件/密钥。
 - **核心体积大**：本机测试集是 66 个 libretro DLL（约 755 MB），这是"离线可玩、不下载核心"的代价。
 - **高 DPI**：已支持 PerMonitorV2；改完 Windows 缩放比例后，个别布局可能要重启程序才完全正确。
-- **没有代码签名**：Windows SmartScreen 可能提示；发布页会公布 SHA-256，也可以自己本地编译。
+- **没有代码签名**：Windows SmartScreen 可能提示；发布页会公布可用的 SHA-256，也可以自己本地编译。
 
 ## 路线图
 

@@ -15,9 +15,9 @@ TT Emulator is a multi-system emulator front-end built around [libretro](https:/
 Most multi-system setups are powerful but fragmented: one emulator per system, five shortcut schemes, BIOS files scattered across folders, and a different save-state format for every core. TT Emulator makes the opposite trade:
 
 - **One exe, one folder, no installer.** No registry writes, no runtime to install (uses the .NET Framework 4.8 that ships with Windows 10/11). Copy the directory to a USB stick and it still works.
-- **Only the options that matter.** Each system page exposes the handful of settings that system actually needs. The thousand-entry core option list is still available behind *Advanced core options*, in Chinese and English, grouped and searchable.
+- **Only the options that matter.** Each system page exposes the handful of settings that system actually needs. The thousand-entry core option list is still available behind *Advanced core options*: grouped, searchable and explained.
 - **Cross-system features are implemented once.** Save states, rewind, speed control, memory search, controller mapping, disc-image tools and dual-screen layout work the same way on every system. When a core cannot support something, the menu item is greyed out with a reason instead of being silently broken.
-- **Claims are measurable.** Every "playable" statement in this README comes from a real game running in the real main window, with per-second fps/long-frame counters, screenshots, and (for the hard cases) a reproducible soak test. Development logs and known limitations are public in [`HANDOFF.md`](HANDOFF.md).
+- **Claims are measurable.** Every "playable" statement in this README is backed by a real game running in the real main window, with counters, screenshots, and (for the hard cases) a reproducible soak test. Development logs and known limitations are public in [`HANDOFF.md`](HANDOFF.md).
 
 ## Highlights
 
@@ -113,9 +113,9 @@ Legend: **Playable** = real software booted and driven in the main window; **Exp
 
 ## Quick start
 
-1. **Get a build.** Download the latest package from [Releases](https://github.com/TT-Emulator/TT-Emulator/releases), or build from source (below). Releases contain the front-end and its runtime DLLs only; libretro cores, BIOS and firmware are **not** distributed — add them as described below.
+1. **Get a build.** Download the latest package from [Releases](https://github.com/TT-Emulator/TT-Emulator/releases), or build from source (below). Releases do not include libretro cores, BIOS or firmware — add them as described below.
 2. **Unpack anywhere writable.** The folder is the installation: no registry entries, no `%APPDATA%` dependencies.
-3. **Add cores and BIOS.** A core goes in `cores\<SYSTEM_NAME>\core\<name>.dll`; its BIOS/firmware goes in `cores\<SYSTEM_NAME>\bios\`. Legacy `cores\<name>.dll` is still read. Per-system pages show the exact expected path and SHA-256 in `cores.manifest.json`.
+3. **Add cores and BIOS.** A core goes in `cores\<SYSTEM_NAME>\core\<name>.dll`; its BIOS/firmware goes in `cores\<SYSTEM_NAME>\bios\`. Legacy `cores\<name>.dll` is still read. Per-system pages show the exact expected path; versions and SHA-256 are in `cores.manifest.json`.
 4. **Run `RetroTool.exe`.** Press `Ctrl+O`, drag a ROM onto the window, or pass a path on the command line:
 
    ```powershell
@@ -195,7 +195,7 @@ config\
 
 ## Build from source
 
-Requirements: Windows 10/11 x64, .NET Framework 4.8, and a C# compiler. The script prefers the Roslyn compiler from Visual Studio Build Tools and falls back to the legacy `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
+Requirements: Windows 10/11 x64, .NET Framework 4.8, and the Roslyn C# compiler from Visual Studio Build Tools. The script has a legacy `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` fallback, but the current source needs Roslyn-grade C# support.
 
 > The repository tracks source, not binaries. Before the first build, put the runtime dependencies from a release package (or NuGet) in the repository root: `NAudio.dll`, `Concentus.dll`, `SDL2.dll`, `System.Buffers.dll`, `System.Memory.dll`, `System.Numerics.Vectors.dll`, `System.Runtime.CompilerServices.Unsafe.dll`.
 
@@ -230,7 +230,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\AuditAssets.ps1
 .\tools\bin\PspSoakTest.exe "<rom or cue>" --secs 60 --shot-dir .\screenshots\verify --shot-every 10
 ```
 
-- **Debug mode** (`RETROTOOL_DEBUG=1`, or `F4` in a debug build) draws a green frame around the real picture, a timing HUD and colour bars, and writes `notes\debug-state.log`, `notes\audio-scope.log` and screenshots that can be judged without OCR.
+- **Debug mode** (`RETROTOOL_DEBUG=1` at launch, or `Ctrl+Shift+D` in game) draws a green frame around the real picture, a timing HUD and colour bars, and writes `notes\debug-state.log`, `notes\audio-scope.log` and screenshots that can be judged without OCR.
 - **Performance logs**: `RETROTOOL_PERF_LOG=1` writes per-second fps, paint time, longest frame, long-frame count and audio underruns to `notes\perf.log`; `RETROTOOL_CORE_LOG=1` captures the core's own log.
 - **Evidence lives in the repo**: screenshots under `screenshots\`, reports under `notes\reports\`, and the development log in [`HANDOFF.md`](HANDOFF.md) with root cause, fix and rollback point for each round.
 
@@ -240,7 +240,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\AuditAssets.ps1
 - **No TAS tooling** — no input recording/playback, no frame-by-frame input tables, no BizHawk export. Speed control, frame stepping and rewind exist; TAS was explicitly deferred.
 - **No game library / scraper / cover wall.** It is a player, not a front-end for a collection.
 - **No generic shader chain.** Scanlines and per-system themes exist; RetroArch-style shaders do not.
-- **N64 uses Angrylion software rendering only** — accurate but 640×240-class output, no high-res upscaling.
+- **N64 uses Angrylion software rendering only** — accurate, native-resolution output, no high-res upscaling.
 - **Heavy-system edges**: PS2 rewind is off (46 MB per state) and 2P is untested; Dreamcast VMU is still not recognised by games; Xbox is verified with one demo; X68000 CD is not supported (floppy/HDD only).
 - **Wii U / PS3 / Xbox 360 / PS Vita are experimental.** Wii U runs ~47 fps (720p synchronous readback is the bottleneck); PS3 has minor colour noise on the software-present path; Xbox 360 was verified through Chapter 1 cutscenes, not combat, and audio was not separately measured; PS Vita has a wall-texture flicker under investigation and save states are paused.
 - **Save states need a writable ROM folder.** Read-only media can still play, but cannot save states.
@@ -248,7 +248,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\AuditAssets.ps1
 - **No automatic core/BIOS download.** Cores and BIOS are the user's responsibility; commercial ROMs, BIOS, firmware and keys are not distributed.
 - **The core set is large.** The tested local set is 66 libretro DLLs (~755 MB); that is the price of offline, no-download play.
 - **High-DPI**: per-monitor v2 is supported; changing Windows scaling may require restarting the app for perfect layout.
-- **No code signing.** Windows SmartScreen may warn on first run; releases publish SHA-256 hashes and the source can be built locally.
+- **No code signing.** Windows SmartScreen may warn on first run; the project publishes SHA-256 hashes where available, and the source can be built locally.
 
 ## Roadmap
 
@@ -268,7 +268,8 @@ The deep documentation is currently written in Chinese; the English README is th
 
 | Document | What is inside |
 |---|---|
-| [`README.zh-CN.md`](README.zh-CN.md) | Chinese README / detailed usage manual |
+| [`README.zh-CN.md`](README.zh-CN.md) | Chinese overview of this README |
+| [`MANUAL.zh-CN.md`](MANUAL.zh-CN.md) | Detailed Chinese usage manual (saves, rewind, audio, link mode, memory search) |
 | [`项目介绍.md`](项目介绍.md) | Chinese project introduction, comparison with RetroArch/BizHawk, design rationale |
 | [`HANDOFF.md`](HANDOFF.md) | Development log: every round, root cause, evidence, rollback path, known issues |
 | [`handover/0-项目总目标.md`](handover/0-项目总目标.md) | Project goals and acceptance philosophy |
