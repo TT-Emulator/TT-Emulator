@@ -1,8 +1,8 @@
-# TT Emulator (RetroTool)
+﻿# TT Emulator (RetroTool)
 
 **One portable Windows executable. 26 platform tabs, 29 systems and variants, from Game Boy to PlayStation Vita — with saves, rewind, input remapping and disc tools already solved.**
 
-TT Emulator is a multi-system emulator front-end built around [libretro](https://www.libretro.com/) cores. It is not "another RetroArch": the goal is a small, self-contained Windows program that behaves like an appliance — copy the folder, run the exe, play — and where every compatibility claim is backed by a real game, a frame counter and a screenshot.
+TT Emulator is a multi-system emulator front-end built around [libretro](https://www.libretro.com/) cores. It is not "another RetroArch": the goal is a small, self-contained Windows program that behaves like an appliance — copy the folder, run the exe, play — and where compatibility claims are backed by a real game, a counter and a screenshot.
 
 > **Naming:** the product name is **TT Emulator**; the executable, config keys and environment variables keep the historical internal name **RetroTool** (`RetroTool.exe`, `config\settings.txt`, `RETROTOOL_*`). They are the same project.
 
@@ -15,7 +15,7 @@ TT Emulator is a multi-system emulator front-end built around [libretro](https:/
 Most multi-system setups are powerful but fragmented: one emulator per system, five shortcut schemes, BIOS files scattered across folders, and a different save-state format for every core. TT Emulator makes the opposite trade:
 
 - **One exe, one folder, no installer.** No registry writes, no runtime to install (uses the .NET Framework 4.8 that ships with Windows 10/11). Copy the directory to a USB stick and it still works.
-- **Only the options that matter.** Each system page exposes the handful of settings that system actually needs. The thousand-entry core option list is still available behind *Advanced core options*: grouped, searchable and explained.
+- **Only the options that matter.** Each system page exposes the handful of settings that system actually needs. The long core-option list is still available behind *Advanced core options*: grouped, searchable and explained.
 - **Cross-system features are implemented once.** Save states, rewind, speed control, memory search, controller mapping, disc-image tools and dual-screen layout work the same way on every system. When a core cannot support something, the menu item is greyed out with a reason instead of being silently broken.
 - **Claims are measurable.** Every "playable" statement in this README is backed by a real game running in the real main window, with counters, screenshots, and (for the hard cases) a reproducible soak test. Development logs and known limitations are public in [`HANDOFF.md`](HANDOFF.md).
 
