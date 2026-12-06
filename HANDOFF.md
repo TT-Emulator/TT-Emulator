@@ -1,5 +1,16 @@
 # RetroTool 交接文档（索引）
 
+> **当前计划（2026-12-06 20:35，按优先级）**
+> 1. **用户自选“需要解包/安装的机种数据”位置（第一优先）**：PSV 第一版已完成——
+>    `工具 → PSV 游戏数据目录…`，默认 `我的文档\TT-Emulator\PSV`；`ux0` 用目录联接指向
+>    用户目录，`cache` 同根，固件 `os0/vs0` 留在程序目录；设置键 `psvdata=`。
+>    下一步按 **PS3 `dev_hdd0` → WiiU MLC → 3DS 用户数据 → PSP/PS2/DC 可选** 推广，
+>    统一做成“数据目录表 + junction”，详见 [3.32](handover/3.32-可自选解包数据目录.md)。
+> 2. **公开 r2 包重打**：GitHub r2 资产仍是旧 exe；用当前 `0B856E…` 重打全核心/入门包，
+>    同步 SHA256、README 与 Release。
+> 3. **重机种性能/验收**：Wii U PBO 回读、PS3 彩色噪点、X360 到第一场战斗、PSV 贴图闪烁。
+> 4. **朋友包/文档一致性**：桌面 `TT模拟器` r2c 与公开包、README、HANDOFF 的版本号/哈希保持一致。
+
 > **⚠️ PSV 即时存档：2026-12-04 起暂停开发，入口已关闭。** 用户决定停止继续投入；
 > 工具菜单里的「PSV 即时存档（实验）」与「PSV 倒带可行性标定」已删除，
 > 旧 `settings.txt` 的 `psvstateexperiment=On` / `rewindcalib=On` 被忽略并写回 Off，
@@ -84,6 +95,28 @@
 > 两个包的 `RetroTool.exe` 相同：**1,074,176 B**，SHA-256
 > `C4CE4EC22CA05E8FF5ABB658F18D6F9FC40E3DB71DA3D72C8E3F72D175315AF8`。发布页：
 > https://github.com/TT-Emulator/TT-Emulator/releases/tag/v0.1-test-20261206
+
+> **2026-12-06 第四轮（PS3 vfs / PSV 数据目录 / 桌面朋友包 r2c）** ——
+> ① **PS3《极品飞车》仍报“核心无法载入这个 ROM”**：根因不是固件/核心，而是
+> `cores\SONY_PLAYSTATION_3\bios\rpcs3\config\vfs.yml` 的 `$(EmulatorDir)` 是**相对路径**
+> `./cores/SONY_PLAYSTATION_3/bios/rpcs3/`。RPCS3 按进程工作目录解析，双击启动时工作目录
+> 不一定是程序目录，于是找不到 `dev_flash`，日志出现 `Firmware not installed` +
+> `sys_game: Error parsing firmware version`，`retro_load_game=false`。
+> 修法：`src\MainForm.cs` 新增 `EnsurePs3Vfs()`，每次 PS3 载入前把 `$(EmulatorDir)` 写成
+> `Path.GetFullPath(cores\...\bios\rpcs3)` 的绝对路径；`--smoke` 实测 exit 0、`platform=PS3`、
+> `av=1280x720`，日志不再有固件错误。
+> ② **PSV 解包数据不写进 cores**：新增 `src\PsvData.cs`，`src\PsvArchive.cs` 增加 `CacheRoot`，
+> `MainForm` 增加 `psvdata=`、`工具 → PSV 游戏数据目录…`；默认
+> `我的文档\TT-Emulator\PSV`，`ux0` 用目录联接指向 `<root>\ux0`，缓存到 `<root>\cache`，
+> 固件 `os0/vs0` 留在程序目录。VitaPong 实测 `platform=PSV`、junction 生效、9 个文件写进
+> 外部 `ux0\app`；`psvdata=...\PSV-Alt` 也验证能切换。详见 [3.32](handover/3.32-可自选解包数据目录.md)。
+> ③ **桌面 `C:\Users\wxj85\Desktop\TT模拟器` 更新为 r2c 朋友包**：新 exe **1,078,784 B**，
+> SHA-256 `0B856E20CF19353FD4534BC655A8B1ACDD1E6DD3AC61DC73463A976349A92791`；
+> 清掉 PSV 解包数据、`psv-cache`、PS3 cache、`saves`/`notes`、`recent`/`lastRomDir`；
+> 当前无 `ux0` 联接（首次载入 PSV 时创建）；PS3 `dev_flash` 1,075 文件、PSV `os0` 69 文件；
+> 备份 `C:\Users\wxj85\Desktop\RetroTool-backups\TT模拟器-before-r2-20261206-1945`。
+> ④ **GitHub 源码** `master` 已含 PS3 vfs 与 PSV 数据目录（`fb39afa`）；**公开 r2 资产仍是旧 exe**，
+> 重打公开包时一并更新；桌面 r2c 与公开包不要混用。
 
 > **项目状态：2026-11-30 当前版本（27 个机种选项卡；N64/GC/Wii/PS2/MSX/NEOGEO/DC 等已跑真实游戏）**
 > 当前 `RetroTool.exe`：**822,272 B**，SHA-256 `155BC58E7158C536B7AF9442DC4756F04E2D07255DF9D52E15F8072054335305`；
