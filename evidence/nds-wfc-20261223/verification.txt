@@ -1,5 +1,6 @@
 Evidence root: C:\Users\wxj85\Desktop\RetroTool\evidence\nds-wfc-20261223
 Timezone for timestamp formatting: UTC+08:00
+Timing source: recorded original mtimes in frame-mtime.tsv (not checkout mtimes)
 
 == Raw frame sets ==
 gui-auto9-frames: count=189, dump_interval=30 frames, first=raw-000030.png @ 2026-12-23 11:17:19.485, last=raw-005670.png @ 2026-12-23 11:18:53.756, unique_hashes=41, dims={(256, 384)}

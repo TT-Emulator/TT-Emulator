@@ -14,13 +14,24 @@ ROOT = Path(__file__).resolve().parent
 TZ = dt.timezone(dt.timedelta(hours=8))  # Asia/Shanghai, the timezone of the capture
 problems: list[str] = []
 
+# Git does not preserve working-tree mtimes. frame-mtime.tsv records the original file
+# mtimes (Unix ns, UTC+8 text) copied with metadata before this evidence was committed.
+MTIME_NS: dict[str, int] = {}
+for row in (ROOT / "frame-mtime.tsv").read_text(encoding="utf-8").splitlines()[1:]:
+    dirname, filename, mtime_ns, _human = row.split("\t")
+    MTIME_NS[f"{dirname}/{filename}"] = int(mtime_ns)
+
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def recorded_ts(path: Path) -> float:
+    return MTIME_NS[path.relative_to(ROOT).as_posix()] / 1_000_000_000
+
+
 def when(path: Path) -> str:
-    return dt.datetime.fromtimestamp(path.stat().st_mtime, TZ).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    return dt.datetime.fromtimestamp(recorded_ts(path), TZ).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
 def frames(name: str) -> list[tuple[int, Path]]:
@@ -40,6 +51,7 @@ def require(condition: bool, message: str) -> None:
 
 print("Evidence root:", ROOT)
 print("Timezone for timestamp formatting: UTC+08:00")
+print("Timing source: recorded original mtimes in frame-mtime.tsv (not checkout mtimes)")
 print("\n== Raw frame sets ==")
 expected_counts = {
     "gui-auto9-frames": 189,
@@ -64,6 +76,8 @@ for name, expected in expected_counts.items():
     require(all(b - a == cadence[name] for a, b in zip(numbers, numbers[1:])),
             f"{name}: frame numbers are not a {cadence[name]}-frame cadence")
     require(dims == {(256, 384)}, f"{name}: unexpected PNG dimensions {dims}")
+    require(all(p.relative_to(ROOT).as_posix() in MTIME_NS for _, p in items),
+            f"{name}: missing recorded mtimes")
     print(f"{name}: count={len(items)}, dump_interval={cadence[name]} frames, first={items[0][1].name} @ {when(items[0][1])}, "
           f"last={items[-1][1].name} @ {when(items[-1][1])}, unique_hashes={len(hashes)}, dims={dims}")
 
@@ -111,15 +125,15 @@ a_first = dict(frame_sets["gui-dualA-frames"])[3240]
 b_first = dict(frame_sets["gui-dualB-frames"])[3360]
 a_last = frame_sets["gui-dualA-frames"][-1][1]
 b_last = frame_sets["gui-dualB-frames"][-1][1]
-overlap = min(a_last.stat().st_mtime, b_last.stat().st_mtime) - max(a_first.stat().st_mtime, b_first.stat().st_mtime)
+overlap = min(recorded_ts(a_last), recorded_ts(b_last)) - max(recorded_ts(a_first), recorded_ts(b_first))
 require(overlap > 0, "no positive dual-instance overlap")
 print(f"A first search raw-003240 @ {when(a_first)}; B first search raw-003360 @ {when(b_first)}")
 print(f"A last saved raw-{frame_sets['gui-dualA-frames'][-1][0]:06d} @ {when(a_last)}; "
       f"B last saved raw-{frame_sets['gui-dualB-frames'][-1][0]:06d} @ {when(b_last)}")
 print(f"Overlap between these saved endpoints: {overlap:.3f} s")
 
-# These 60-frame sample windows begin/end at the raw frame mtimes 11:28:26..11:29:00 (UTC+8)
-# quoted in the handoff. Rates from file mtimes are a different measurement from the handoff's
+# These sample windows begin/end at the recorded raw frame mtimes 11:28:26..11:29:00 (UTC+8)
+# quoted in the handoff. Rates from recorded file mtimes are a different measurement from the handoff's
 # internal frame counter; both show ~60 fps and may differ by a fraction of a frame.
 start_window = dt.datetime(2026, 12, 23, 11, 28, 26)
 end_window = dt.datetime(2026, 12, 23, 11, 29, 0)
@@ -128,11 +142,11 @@ for name in ["gui-dualA-frames", "gui-dualB-frames"]:
     items = frame_sets[name]
     selected = []
     for n, p in items:
-        t = dt.datetime.fromtimestamp(p.stat().st_mtime, TZ).replace(tzinfo=None)
+        t = dt.datetime.fromtimestamp(recorded_ts(p), TZ).replace(tzinfo=None)
         if start_window <= t <= end_window:
             selected.append((n, p))
     require(len(selected) >= 2, f"{name}: no frames found in the cadence window")
-    dt_seconds = selected[-1][1].stat().st_mtime - selected[0][1].stat().st_mtime
+    dt_seconds = recorded_ts(selected[-1][1]) - recorded_ts(selected[0][1])
     index_delta = selected[-1][0] - selected[0][0]
     rate = index_delta / dt_seconds
     print(f"{name}: raw-{selected[0][0]:06d}..raw-{selected[-1][0]:06d}, "

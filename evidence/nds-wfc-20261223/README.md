@@ -55,9 +55,12 @@ profile 的普通前端进程先后进入 `Searching… / REGIONAL`，在留存�
 
 ### 帧率：留存证据的独立复算
 
-原始帧文件名每 60 帧递增一次，`mtime` 是程序写帧时间。对证据指定的 11:28:26–11:29:00（UTC+8）窗口：
+原始帧文件名每 60 帧递增一次，留存时的原始 `mtime` 是程序写帧时间。Git 不保存工作树 `mtime`，
+所以 `frame-mtime.tsv` 记录了创建证据副本时从原始捕获目录读到的 902 个 PNG 的原始时间戳
+（Unix ns + UTC+8 文本）；`verify_evidence.py` 一律读这张表，不依赖克隆后的文件时间。
+对证据指定的 11:28:26–11:29:00（UTC+8）窗口：
 
-| 进程 | 窗口首末原始帧 | 帧号增量 | 时间差（mtime） | 平均 fps |
+| 进程 | 窗口首末原始帧 | 帧号增量 | 时间差（记录的原始 mtime） | 平均 fps |
 |---|---|---:|---:|---:|
 | A | `raw-015180` → `raw-017100`（33 个采样） | 1,920 | 32.090 s | **59.832** |
 | B | `raw-007860` → `raw-009840`（34 个采样） | 1,980 | 33.095 s | **59.828** |
@@ -87,6 +90,7 @@ profile 的普通前端进程先后进入 `Searching… / REGIONAL`，在留存�
 | `core-log-slice-112400-112906.txt` | 共享 `notes/core.log` 的最终双实例时间窗切片（派生文件） |
 | `profile-wfcsettings/` | 仅 3 个合成测试 profile 的 2304 B WFC 设置，用来重算不同身份 |
 | `tested-binary-sha256.txt` | 测试时实际文件哈希；二进制本身不在仓库 |
+| `frame-mtime.tsv` | 902 张原始 PNG 的捕获时 `mtime_unix_ns` 与 UTC+8 文本（Git 不保留文件时间） |
 | `verify_evidence.py`、`verification.txt` | 对上述留存文件的自动复算脚本与输出（本次结果 PASS） |
 | `SHA256SUMS.txt` | 本证据包除自身外所有文件的 SHA-256 |
 
@@ -105,6 +109,8 @@ Get-Content .\SHA256SUMS.txt | ForEach-Object {
 }
 ```
 
+脚本在同一目录的 PowerShell、cmd（`python verify_evidence.py`）或 Linux/macOS 均可运行；它从
+`frame-mtime.tsv` 读取原始时间戳，因而在全新克隆（工作树时间已变）中仍能复算帧率/重叠。
 本次运行退出码 0，输出见 [`verification.txt`](verification.txt)。复算只校验留存材料的一致性，
 不重跑游戏，也不把“搜索页稳定”升级成“匹配对手/比赛计时通过”。
 
