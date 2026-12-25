@@ -18,6 +18,8 @@
 构建输出 `C:\dev\melondsds-build-budget\src\libretro\melondsds_libretro.dll` 与部署同哈希。
 部署服务 `8C02FEE12FCE37DA0C22CB50161584B067311255325C311AC5474CD1A187073A`（729,929 B）。
 备份的部署源码 `service_mp.cpp` 与这里 `source/wifi-service/src/service_mp.cpp` 同哈希。
+归档仅给 `melonds-ds-budget/.gitattributes` 追加了一条 `LICENSE -text`（覆盖上游的 `LICENSE text`），
+让 Windows 全新克隆也逐字节保留原许可证文件、使 `SHA256SUMS.txt` 可复核；不改变任何程序逻辑。
 
 ## 说明与边界
 
