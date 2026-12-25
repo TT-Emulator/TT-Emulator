@@ -1,25 +1,30 @@
 # 运行时/版权资源（ROM、BIOS、核心 DLL 不入库）
-cores/
-system/
-saves/
-config/
-game/
-notes/
-_scratch/
-LinkV2/
-备用核心/
-MSX-bios/
-dist/
-历史版本/
-build/
-bin/
-obj/
-tools/bin/
-tools/obj/
-screenshots/*.png
-screenshots/*/
-screenshots/legacy/
-screenshots/_scratch/
+/cores/
+/system/
+/saves/
+/config/
+/game/
+/notes/
+/_scratch/
+/LinkV2/
+/备用核心/
+/MSX-bios/
+/dist/
+/历史版本/
+/build/
+/bin/
+/obj/
+/tools/bin/
+/tools/obj/
+# Nested runtime/test data under tools (must stay ignored after anchoring the root dirs above)
+/tools/saves/
+/tools/config/
+/tools/system/
+/tools/3dsdec/bin/
+/screenshots/*.png
+/screenshots/*/
+/screenshots/legacy/
+/screenshots/_scratch/
 
 # 真游戏测试 ROM/ISO 库：内容不入库，只保留说明和清单
 TestRoms/*
