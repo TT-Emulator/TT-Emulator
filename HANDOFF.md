@@ -1,5 +1,10 @@
 # RetroTool 交接文档（索引）
 
+> **【Git 同步｜2026-12-25 · 5.9 · master 已更新 2026-12-23 项目状态并归档自改核心源码；dev 已提交 WFC 原始证据】**
+> - 主分支 `master`：以 GitHub 现有历史为基线（同步前 `05175c2`），完成提交 `3bc285a`（项目源码/文档/工具/素材/清单 + `custom-cores/`）、`0be3e21`（核心归档原始字节与校验）、`66a69d1`（锚定忽略规则、补回 33 个被误忽略的核心 config 源码）。6 个 ttver 核心 + NDS WiFi 服务共 **1,935 个源码文件 / 约 32.9 MB** 已按源码/补丁/许可证归档，**未提交 EXE/DLL**，未重编或替换部署件。详见 **[5.9 Git 同步与自改核心源码归档](handover/5.9-Git同步与自改核心源码归档-20261225.md)**。
+> - `dev`：提交 `5aa87bc` 归档 5.8 WFC 候选的原始帧/日志/测试 profile 设置/复算脚本（915 个证据文件，约 10.18 MB；`verify_evidence.py` **RESULT: PASS**）。复核得双实例同时搜索窗口约 **114.082 s**（交接内部计数约 115 s）；留存 PNG 写入时间复算约 **59.83 fps**（交接内部计数约 59.96 fps），两者只是口径不同。**仍只到 Search/REGIONAL，未匹配对手/未进比赛/未验收 1×**；详见 `evidence/nds-wfc-20261223/README.md`（仅 `dev` 分支）。
+> - 回滚：`C:\dev\_backup-retrotool-git-20261225-171856\`（同步前 .git 副本、`.gitignore`、Git bundle）；本地 `backup/pre-github-sync-20261225` 保留旧工作树快照，未推送。核心归档阅读入口：[custom-cores/README.md](custom-cores/README.md)。
+>
 > **【当前实现｜2026-12-23 11:30 · 5.8 · NDS WFC 已接入独立实验版前端；普通独立启动双 profile 同时真实在线搜索115s；正式 EXE 未替换】** 详见 **[5.8 实现/回归](handover/5.8-实现-NDS-WFC前端独立profile与双实例在线搜索-20261223.md)**。
 > - **怎么用（实验版，不抢正式入口）**：`RetroTool_WFC.exe`（SHA256 `870089E64AEEB559…`，1,198,080B）为新独立实验 EXE，正式 `RetroTool.exe` 仍 `BFB48315…` 未替换；双击 `RetroTool-WFC-Player1.cmd` / `RetroTool-WFC-Player2.cmd`即可，或 `RetroTool_WFC.exe --wfc-profile <自定义唯一名> --wfc-dns kaeru [ROM]`。默认 Kaeru `178.62.43.212`；不同窗口必须不同 profile。首次新卡带会走昵称/显示名/徽章引导，真实用户自行确认；测试用 env `RETROTOOL_WFC_AUTODRIVE=1` 才会定时发按键。`--nds-link` 与 WFC 互斥，WFC 不走 netpacket。
 > - **实现**：`src\Program.cs`加 `--wfc-profile/--wfc-dns`；`MainForm.cs`为 WFC profile 建 `RetroTool\wfc-profiles\<安全名>-<8hex>\{bios,saves\<game>\}`。bios 从模板复制但**不复制 `wfcsettings.bin`**，全新 profile 生成自己的 WFC ID；核心 `Username=WFC-<key>`、`mac_address_mode=from-username`；在 `Init` 前/后强制 `network_mode=indirect`、DNS、MAC、`firmware_username=guess_username`，不会被 `CoreOptionStore` 覆盖。WFC **跳过旧多窗口自动平铺**（旧逻辑第二实例会 Activate/还原第一实例，干扰前台且可能被关闭），并强制**失焦不自动暂停**，后台最小化才能稳定在线。诊断 `notes\nds-wfc.log`；`LibretroCore.cs`只加 `RETROTOOL_DUMP_FRAME_EVERY` 可选采样（默认300不变）。
