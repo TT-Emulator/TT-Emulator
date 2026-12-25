@@ -1,0 +1,50 @@
+Evidence root: C:\Users\wxj85\Desktop\RetroTool\evidence\nds-wfc-20261223
+Timezone for timestamp formatting: UTC+08:00
+
+== Raw frame sets ==
+gui-auto9-frames: count=189, dump_interval=30 frames, first=raw-000030.png @ 2026-12-23 11:17:19.485, last=raw-005670.png @ 2026-12-23 11:18:53.756, unique_hashes=41, dims={(256, 384)}
+gui-auto10-frames: count=252, dump_interval=30 frames, first=raw-000030.png @ 2026-12-23 11:19:00.581, last=raw-007560.png @ 2026-12-23 11:21:06.446, unique_hashes=59, dims={(256, 384)}
+gui-dualA-frames: count=291, dump_interval=60 frames, first=raw-000060.png @ 2026-12-23 11:24:14.235, last=raw-017460.png @ 2026-12-23 11:29:05.077, unique_hashes=37, dims={(256, 384)}
+gui-dualB-frames: count=170, dump_interval=60 frames, first=raw-000060.png @ 2026-12-23 11:26:15.834, last=raw-010200.png @ 2026-12-23 11:29:05.321, unique_hashes=37, dims={(256, 384)}
+
+== Key frames (SHA-256 prefixes) ==
+gui-auto9-frames/raw-004740.png: sha256=4a989863a0d8e0af… @ 2026-12-23 11:18:38.216 | Wi-Fi ID saved to Game Card
+gui-auto10-frames/raw-006300.png: sha256=d6139c362040c936… @ 2026-12-23 11:20:45.383 | Searching / REGIONAL
+gui-auto10-frames/raw-006660.png: sha256=3637497685a922f3… @ 2026-12-23 11:20:51.399 | Searching / REGIONAL
+gui-dualA-frames/raw-003240.png: sha256=d6139c362040c936… @ 2026-12-23 11:25:07.390 | first REGIONAL search frame cited by handoff
+gui-dualA-frames/raw-017160.png: sha256=b55d64faa553ff63… @ 2026-12-23 11:29:00.059 | 11:29:00 checkpoint / Searching
+gui-dualA-frames/raw-017460.png: sha256=b55d64faa553ff63… @ 2026-12-23 11:29:05.077 | last saved A frame
+gui-dualB-frames/raw-003360.png: sha256=d6139c362040c936… @ 2026-12-23 11:27:10.995 | first REGIONAL search frame cited by handoff
+gui-dualB-frames/raw-009900.png: sha256=b55d64faa553ff63… @ 2026-12-23 11:29:00.304 | 11:29:00 checkpoint / Searching
+gui-dualB-frames/raw-010200.png: sha256=b55d64faa553ff63… @ 2026-12-23 11:29:05.321 | last saved B frame
+
+== Core logs: WFC/libslirp events ==
+gui-auto10-core.txt: bytes=55947, slirp_response_packet=133, indirect_init=1, flushed_wfc_settings=2, response_time_range=11:19:31.837..11:20:49.122
+gui-dualA-core.txt: bytes=58594, slirp_response_packet=152, indirect_init=1, flushed_wfc_settings=2, response_time_range=11:24:45.127..11:26:06.543
+
+== Distinct synthetic test profiles ==
+autotest10-8eaba95b_wfcsettings.bin: 2304 bytes, sha256=3336206bd711d0273261a3d2e8c035f122782e29edf0b1ec8caffeab3854726a
+duala-be617cbf_wfcsettings.bin: 2304 bytes, sha256=b596f98f58e98a6d2fba283dc4db8ed8208929622e949ee301555ec7f7acb0af
+dualb-c34ecad1_wfcsettings.bin: 2304 bytes, sha256=083e22a553d99ddbe4dc1a86d419dcb6e20f5d25b703618cbddffd93537459d6
+
+== Dual-instance overlap from raw frame timestamps ==
+A first search raw-003240 @ 2026-12-23 11:25:07.390; B first search raw-003360 @ 2026-12-23 11:27:10.995
+A last saved raw-017460 @ 2026-12-23 11:29:05.077; B last saved raw-010200 @ 2026-12-23 11:29:05.321
+Overlap between these saved endpoints: 114.082 s
+
+== Frame cadence from saved raw PNG mtimes (11:28:26..11:29:00 UTC+8) ==
+gui-dualA-frames: raw-015180..raw-017100, 33 PNG samples, index_delta=1920, dt=32.090s, fps=59.832
+gui-dualB-frames: raw-007860..raw-009840, 34 PNG samples, index_delta=1980, dt=33.095s, fps=59.828
+
+== Tested binaries (hash manifest; binaries are not in Git) ==
+870089e64aeeb55996b3de30d4cef38f836ea9e71b5f755dd2cfcf9c791ff11c  RetroTool_WFC.exe  (1198080 bytes)
+bfb48315771e70c624e15679972feb795943610ba03b8714056ac6b84579d45f  RetroTool.exe  (1193472 bytes)
+216949dcbd7ddcc24c618e2fd59e726e53e6b04bfbdae2ea35d95999b358a376  melondsds_libretro.dll  (9720433 bytes)
+8c02fee12fce37da0c22cb50161584b067311255325c311ac5474cd1a187073a  RetroToolNdsWifiService.exe  (729929 bytes)
+
+== Honest boundary ==
+PASS only means the saved artifacts are internally consistent with the recorded WFC search-page observations.
+No raw frame, core log, or profile here shows a matched opponent, car/track selection, a race, or 1x game timing.
+The shared per-profile A log's saved response packets end earlier than the raw-frame run; B has no separate saved core log. core-log-slice-112400-112906.txt is a time slice of the shared core.log, not a complete per-process log.
+
+RESULT: PASS (all recomputed evidence checks consistent)

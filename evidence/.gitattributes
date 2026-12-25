@@ -1,0 +1,2 @@
+# Keep raw evidence bytes stable on Windows checkouts so SHA256SUMS remains verifiable.
+* -text

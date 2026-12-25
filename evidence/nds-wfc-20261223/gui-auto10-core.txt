@@ -1,0 +1,825 @@
+﻿11:18:59.876 [D] retro_set_environment(0x1d1e3c5c) 
+11:18:59.876 [D] Frontend report a message API version 4294967295 
+11:18:59.876 [I] Save directory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/saves/024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?" 
+11:18:59.877 [I] melonDS DS save subdirectory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/saves/024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?/melonDS DS" 
+11:18:59.877 [I] System directory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios" 
+11:18:59.877 [I] melonDS DS system subdirectory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/melonDS DS" 
+11:18:59.878 [W] Could not get VFS interface 3, falling back to libretro-common defaults 
+11:18:59.879 [D] Frontend supports no-game mode. 
+11:18:59.879 [D] retro_init 
+11:18:59.879 [I] melonDS DS 1.4.0-ttver10-20261221 
+11:18:59.880 [E] [melonDS] PCap: init failed 
+11:18:59.881 [D] Microphone support available (version 1) 
+11:18:59.889 [D] retro_deinit() 
+11:18:59.894 [D] retro_set_environment(0x1d1e3d4c) 
+11:18:59.894 [D] Frontend report a message API version 4294967295 
+11:18:59.894 [I] Save directory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/saves/024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?" 
+11:18:59.895 [I] melonDS DS save subdirectory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/saves/024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?/melonDS DS" 
+11:18:59.895 [I] System directory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios" 
+11:18:59.895 [I] melonDS DS system subdirectory: "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/melonDS DS" 
+11:18:59.895 [W] Could not get VFS interface 3, falling back to libretro-common defaults 
+11:18:59.895 [D] Frontend supports no-game mode. 
+11:18:59.896 [D] retro_init 
+11:18:59.896 [I] melonDS DS 1.4.0-ttver10-20261221 
+11:18:59.896 [E] [melonDS] PCap: init failed 
+11:18:59.896 [D] Microphone support available (version 1) 
+11:18:59.918 [D] retro_load_game("C:\Users\wxj85\Desktop\RetroTool\TestRoms\NDS\024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?.nds", 23007128) 
+11:18:59.923 [D] C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/bios7.bin is not a known firmware size (found 16388 bytes, must be one of 131072, 262144, 524288) 
+11:18:59.924 [D] C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/bios9.bin is not a known firmware size (found 32768 bytes, must be one of 131072, 262144, 524288) 
+11:18:59.928 [D] C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/firmware.bin.bak is a backup file, not counting it as firmware 
+11:18:59.928 [D] Found a firmware image at "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/firmware.bin" 
+11:18:59.928 [E] [melonDS] PCap: init failed 
+11:18:59.929 [W] Failed to enumerate Wi-fi adapters 
+11:18:59.929 [D] Frontend reports core options version: 1 
+11:18:59.929 [W] V2 core options not supported, trying V1 
+11:18:59.929 [D] V1 core options set successfully 
+11:18:59.930 [W] Failed to get value for melonds_slot2_device; defaulting to auto 
+11:18:59.930 [W] Failed to get value for melonds_sysfile_mode; defaulting to builtin 
+11:18:59.930 [W] Failed to get value for melonds_rumble_intensity; defaulting to full strength 
+11:18:59.930 [W] Failed to get value for melonds_rumble_type; defaulting to both 
+11:18:59.930 [W] Failed to get value for melonds_solar_sensor_host_sensor; defaulting to sensor 
+11:18:59.930 [W] Failed to get value for melonds_ds_battery_ok_threshold; defaulting to 20% 
+11:18:59.931 [W] Failed to get value for melonds_battery_update_interval; defaulting to 15 seconds 
+11:18:59.931 [W] Failed to get value for melonds_start_time_mode; defaulting to real 
+11:18:59.931 [W] Failed to get value for melonds_start_time_relative_year_offset; defaulting to 0 
+11:18:59.931 [W] Failed to get value for melonds_start_time_relative_day_offset; defaulting to 0 
+11:18:59.931 [W] Failed to get value for melonds_start_time_relative_hour_offset; defaulting to 0 
+11:18:59.931 [W] Failed to get value for melonds_start_time_relative_minute_offset; defaulting to 0 
+11:18:59.931 [W] Failed to get value for melonds_start_time_absolute_year; defaulting to 0 
+11:18:59.931 [W] Failed to get value for melonds_start_time_absolute_month; defaulting to 0 
+11:18:59.931 [W] Failed to get value for melonds_start_time_absolute_day; defaulting to 0 
+11:18:59.932 [W] Failed to get value for melonds_start_time_absolute_hour; defaulting to 0 
+11:18:59.932 [W] Failed to get value for melonds_start_time_absolute_minute; defaulting to 0 
+11:18:59.932 [W] Failed to get value for melonds_start_time_absolute_second; defaulting to 0 
+11:18:59.932 [W] Failed to get value for melonds_show_unsupported_features; defaulting to enabled 
+11:18:59.932 [W] Failed to get value for melonds_show_mic_state; defaulting to enabled 
+11:18:59.932 [W] Failed to get value for melonds_show_camera_state; defaulting to enabled 
+11:18:59.932 [W] Failed to get value for melonds_show_bios_warnings; defaulting to enabled 
+11:18:59.933 [W] Failed to get value for melonds_show_current_layout; defaulting to enabled 
+11:18:59.933 [W] Failed to get value for melonds_show_lid_state; defaulting to disabled 
+11:18:59.933 [W] Failed to get value for melonds_show_sensor_reading; defaulting to enabled 
+11:18:59.933 [W] Failed to get value for melonds_jit_enable; defaulting to enabled 
+11:18:59.934 [W] Failed to get value for melonds_jit_block_size; defaulting to 32 
+11:18:59.934 [W] Failed to get value for melonds_jit_branch_optimisations; defaulting to enabled 
+11:18:59.934 [W] Failed to get value for melonds_jit_literal_optimisations; defaulting to enabled 
+11:18:59.934 [W] Failed to get value for melonds_jit_fast_memory; defaulting to enabled 
+11:18:59.934 [W] Failed to get value for melonds_homebrew_readonly; defaulting to disabled 
+11:18:59.935 [W] Failed to get value for melonds_homebrew_sync_sdcard_to_host; defaulting to enabled 
+11:18:59.935 [W] Failed to get value for melonds_homebrew_sdcard; defaulting to disabled 
+11:18:59.935 [I] No homebrew SD card image found at "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/saves/024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?/melonDS DS/dldi_sd_card.bin"; will create an image. 
+11:18:59.935 [W] Failed to get value for melonds_dsi_sdcard_readonly; defaulting to disabled 
+11:18:59.937 [W] Failed to get value for melonds_dsi_sdcard_sync_sdcard_to_host; defaulting to enabled 
+11:18:59.937 [W] Failed to get value for melonds_dsi_sdcard; defaulting to enabled 
+11:18:59.937 [I] No DSi SD card image found at "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/saves/024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?/melonDS DS/dsi_sd_card.bin"; will create an image. 
+11:18:59.937 [W] Failed to get value for melonds_dsi_nand_path; defaulting to /auto 
+11:18:59.938 [W] Failed to get value for melonds_firmware_nds_path; defaulting to built-in firmware 
+11:18:59.938 [W] Failed to get value for melonds_firmware_dsi_path; defaulting to built-in firmware 
+11:18:59.938 [W] Failed to get value for melonds_firmware_language; defaulting to existing firmware value 
+11:18:59.938 [W] Failed to get value for melonds_firmware_favorite_color; defaulting to existing firmware value 
+11:18:59.938 [W] Failed to get value for melonds_firmware_enable_alarm; defaulting to existing firmware value 
+11:18:59.939 [W] Failed to get value for melonds_firmware_alarm_hour; defaulting to existing firmware value 
+11:18:59.939 [W] Failed to get value for melonds_firmware_alarm_minute; defaulting to existing firmware value 
+11:18:59.939 [W] Failed to get value for melonds_firmware_birth_month; defaulting to existing firmware value 
+11:18:59.939 [W] Failed to get value for melonds_firmware_birth_day; defaulting to existing firmware value 
+11:18:59.939 [W] Failed to get value for melonds_mic_input_active; defaulting to hold 
+11:18:59.940 [W] Failed to get value for melonds_mic_input; defaulting to silence 
+11:18:59.940 [W] Failed to get value for melonds_direct_network_interface; defaulting to auto 
+11:18:59.940 [W] Failed to get value for melonds_secondary_screen_scale; defaulting to 100 
+11:18:59.940 [W] Failed to get value for melonds_secondary_screen_filtering; defaulting to nearest 
+11:18:59.941 [W] Failed to get value for melonds_cursor_timeout; defaulting to 3 
+11:18:59.941 [W] Failed to get value for melonds_joystick_cursor_deadzone; defaulting to 0.05 
+11:18:59.941 [W] Failed to get value for melonds_joystick_cursor_maxspeed; defaulting to 3 
+11:18:59.941 [W] Failed to get value for melonds_joystick_cursor_response; defaulting to 2 
+11:18:59.942 [W] Failed to get value for melonds_joystick_cursor_speedup; defaulting to 200 
+11:18:59.942 [W] Failed to get value for melonds_hybrid_ratio; defaulting to 2 
+11:18:59.942 [W] Failed to get value for melonds_hybrid_small_screen; defaulting to both 
+11:18:59.942 [W] Failed to get value for melonds_screen_layout3; defaulting to top-bottom 
+11:18:59.942 [W] Failed to get value for melonds_screen_layout4; defaulting to top-bottom 
+11:18:59.943 [W] Failed to get value for melonds_screen_layout5; defaulting to top-bottom 
+11:18:59.943 [W] Failed to get value for melonds_screen_layout6; defaulting to top-bottom 
+11:18:59.943 [W] Failed to get value for melonds_screen_layout7; defaulting to top-bottom 
+11:18:59.943 [W] Failed to get value for melonds_screen_layout8; defaulting to top-bottom 
+11:18:59.943 [W] Failed to get value for melonds_opengl_filtering; defaulting to nearest 
+11:18:59.944 [W] Failed to get value for melonds_threaded_renderer; defaulting to enabled 
+11:18:59.944 [W] Failed to get value for melonds_render_mode; defaulting to software 
+11:18:59.944 [W] Failed to get value for melonds_opengl_resolution; defaulting to 1 
+11:18:59.944 [W] Failed to get value for melonds_opengl_better_polygons; defaulting to disabled 
+11:18:59.944 [W] Failed to get value for melonds_compute_hires_coordinates; defaulting to enabled 
+11:18:59.944 [D] bool MelonDsDs::CoreOptionVisibility::Update() 
+11:18:59.945 [D] Initialized software render state 
+11:18:59.946 [D] Initialized indirect-mode Wi-fi support 
+11:18:59.946 [D] Not loading native ARM BIOS files 
+11:18:59.946 [D] Installed built-in ARM7 and ARM9 NDS BIOS images 
+11:18:59.946 [I] No existing Wi-fi settings found at C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/melonDS DS/wfcsettings.bin 
+11:18:59.958 [W] [melonDS] !! bad ROM size 23007128 (expected 33554432) rounded to 33554432 
+11:18:59.959 [D] Parsed NDS ROM: "C:\Users\wxj85\Desktop\RetroTool\TestRoms\NDS\024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?.nds" 
+11:18:59.986 [D] [melonDS] Re-encrypting cart secure area 
+11:18:59.987 [D] [melonDS] NDSCart: Initialized Key1_KeyBuf to zero 
+11:18:59.987 [D] [melonDS] NDSCart: Initialized Key1_KeyBuf to zero 
+11:18:59.987 [D] [melonDS] Re-encrypted cart secure area 
+11:18:59.988 [I] [melonDS] Inserted cart with game code: AMCJ 
+11:18:59.988 [I] [melonDS] Inserted cart with ID: 00001FC2 
+11:18:59.988 [I] [melonDS] ROM entry: 02000000 00000005 
+11:18:59.988 [I] [melonDS] Ejected GBA cart 
+11:18:59.990 [D] Allocated 262144-byte SRAM buffer for loaded NDS ROM. 
+11:18:59.990 [I] No GBA SRAM was provided. 
+11:18:59.991 [I] No need to defer initialization, proceeding now 
+11:18:59.991 [D] void MelonDsDs::CoreState::StartConsole() 
+11:18:59.991 [D] [melonDS] Resetting JIT block cache... 
+11:18:59.992 [D] [melonDS] done resetting jit mem 
+11:18:59.999 [D] [melonDS] done resetting jit mem 
+11:19:00.004 [I] [melonDS] MAC: 00:08:BF:38:3D:0F 
+11:19:00.004 [D] [melonDS] FW: WIFI CRC16 = GOOD 
+11:19:00.004 [D] [melonDS] FW: AP1 CRC16 = GOOD 
+11:19:00.006 [D] [melonDS] FW: AP2 CRC16 = GOOD 
+11:19:00.006 [D] [melonDS] FW: AP3 CRC16 = GOOD 
+11:19:00.006 [D] [melonDS] FW: USER0 CRC16 = GOOD 
+11:19:00.006 [D] [melonDS] FW: USER1 CRC16 = GOOD 
+11:19:00.006 [D] Starting the RTC at 2026-12-23 11:19:00 AM (local time) 
+11:19:00.007 [D] [melonDS] remapping SWRAM 
+11:19:00.007 [D] [melonDS] NDSCart: Initialized Key1_KeyBuf to zero 
+11:19:00.007 [D] [melonDS] NDSCart: Initialized Key1_KeyBuf to zero 
+11:19:00.007 [I] [melonDS] Secure area decryption OK 
+11:19:00.009 [D] [melonDS] remapping DTCM 0 1000 ffffffff ffffffff 
+11:19:00.009 [D] [melonDS] PU: region 0 = 04000033 : enabled, start: 04000000 size: 19 
+11:19:00.010 [D] [melonDS] PU: region 0 = 04000033 : enabled, start: 04000000 size: 19 
+11:19:00.012 [D] [melonDS] PU: region 1 = 0200002B : enabled, start: 02000000 size: 15 
+11:19:00.013 [D] [melonDS] PU: region 1 = 0200002B : enabled, start: 02000000 size: 15 
+11:19:00.014 [D] [melonDS] PU: region 2 = 00000000 : disabled, start: 00000000 size: 00 
+11:19:00.016 [D] [melonDS] PU: region 2 = 00000000 : disabled, start: 00000000 size: 00 
+11:19:00.017 [D] [melonDS] PU: region 3 = 08000035 : enabled, start: 08000000 size: 1A 
+11:19:00.019 [D] [melonDS] PU: region 3 = 08000035 : enabled, start: 08000000 size: 1A 
+11:19:00.021 [D] [melonDS] PU: region 4 = 0300001B : enabled, start: 03000000 size: 0D 
+11:19:00.022 [D] [melonDS] PU: region 4 = 0300001B : enabled, start: 03000000 size: 0D 
+11:19:00.023 [D] [melonDS] PU: region 5 = 00000000 : disabled, start: 00000000 size: 00 
+11:19:00.025 [D] [melonDS] PU: region 5 = 00000000 : disabled, start: 00000000 size: 00 
+11:19:00.026 [D] [melonDS] PU: region 6 = FFFF001D : enabled, start: FFFF0000 size: 0E 
+11:19:00.028 [D] [melonDS] PU: region 6 = FFFF001D : enabled, start: FFFF0000 size: 0E 
+11:19:00.029 [D] [melonDS] PU: region 7 = 027FF017 : enabled, start: 027FF000 size: 0B 
+11:19:00.031 [D] [melonDS] PU: region 7 = 027FF017 : enabled, start: 027FF000 size: 0B 
+11:19:00.032 [D] [melonDS] remapping DTCM 3000000 3004000 0 fffff000 
+11:19:00.032 [I] [melonDS] Game is now booting 
+11:19:00.032 [D] Initialized direct boot for "024.椹噷璧涜溅DS(绠€)(姹?(寤栧皬寮?.nds" 
+11:19:00.032 [I] Started emulated console 
+11:19:00.033 [D] MelonDsDs::InputState::SetControllerPortDevice(0, RETRO_DEVICE_JOYPAD) 
+11:19:00.033 [D] void retro_get_system_av_info(retro_system_av_info*) 
+11:19:00.033 [D] retro_get_system_av_info finished 
+11:19:00.057 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:00.057 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:00.076 [D] Installed 262144-byte SRAM 
+11:19:00.077 [D] [melonDS] remapping DTCM ffffffff ffffffff 3000000 2ffc000 
+11:19:00.078 [D] [melonDS] PU: region 0 = 04000033 : enabled, start: 04000000 size: 19 
+11:19:00.080 [D] [melonDS] PU: region 1 = 0200002D : enabled, start: 02000000 size: 16 
+11:19:00.082 [D] [melonDS] PU: region 2 = 027E0021 : enabled, start: 027E0000 size: 10 
+11:19:00.082 [D] [melonDS] PU: region 3 = 08000035 : enabled, start: 08000000 size: 1A 
+11:19:00.084 [D] [melonDS] PU: region 4 = 027E001B : enabled, start: 027E0000 size: 0D 
+11:19:00.086 [D] [melonDS] PU: region 5 = 0100002F : enabled, start: 01000000 size: 17 
+11:19:00.087 [D] [melonDS] PU: region 6 = FFFF001D : enabled, start: FFFF0000 size: 0E 
+11:19:00.088 [D] [melonDS] PU: region 7 = 027FF017 : enabled, start: 027FF000 size: 0B 
+11:19:00.090 [D] [melonDS] remapping DTCM 27e0000 27e4000 ffffffff ffffffff 
+11:19:00.090 [D] [melonDS] unmapping 9 3800000 10000 1 0 
+11:19:00.091 [D] [melonDS] PU region 0: 04000000-07FFFFFF, user=00 priv=07, 15111011/05100011 
+11:19:00.091 [D] [melonDS] PU region 1: 02000000-027FFFFF, user=70 priv=77, 15111011/05100011 
+11:19:00.091 [D] [melonDS] PU region 2: 027E0000-027FFFFF, user=00 priv=00, 15111011/05100011 
+11:19:00.092 [D] [melonDS] PU region 3: 08000000-0FFFFFFF, user=00 priv=03, 15111011/05100011 
+11:19:00.092 [D] [melonDS] PU region 4: 027E0000-027E3FFF, user=00 priv=03, 15111011/05100011 
+11:19:00.092 [D] [melonDS] PU region 5: 01000000-01FFFFFF, user=00 priv=07, 15111011/05100011 
+11:19:00.092 [D] [melonDS] PU region 6: FFFF0000-FFFF7FFF, user=50 priv=55, 15111011/05100011 
+11:19:00.092 [D] [melonDS] PU region 7: 027FF000-027FFFFF, user=00 priv=03, 15111011/05100011 
+11:19:00.098 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:00.099 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:00.515 [D] [melonDS] PU: region 1 = 0200002B : enabled, start: 02000000 size: 15 
+11:19:00.515 [D] [melonDS] PU region 0: 04000000-07FFFFFF, user=00 priv=07, 15111011/05100011 
+11:19:00.515 [D] [melonDS] PU region 1: 02000000-023FFFFF, user=70 priv=77, 15111011/05100011 
+11:19:00.515 [D] [melonDS] PU region 2: 027E0000-027FFFFF, user=00 priv=00, 15111011/05100011 
+11:19:00.515 [D] [melonDS] PU region 3: 08000000-0FFFFFFF, user=00 priv=03, 15111011/05100011 
+11:19:00.515 [D] [melonDS] PU region 4: 027E0000-027E3FFF, user=00 priv=03, 15111011/05100011 
+11:19:00.516 [D] [melonDS] PU region 5: 01000000-01FFFFFF, user=00 priv=07, 15111011/05100011 
+11:19:00.516 [D] [melonDS] PU region 6: FFFF0000-FFFF7FFF, user=50 priv=55, 15111011/05100011 
+11:19:00.516 [D] [melonDS] PU region 7: 027FF000-027FFFFF, user=00 priv=03, 15111011/05100011 
+11:19:00.517 [D] [melonDS] PU: region 2 = 023E0021 : enabled, start: 023E0000 size: 10 
+11:19:00.517 [D] [melonDS] PU region 0: 04000000-07FFFFFF, user=00 priv=07, 15111011/05100011 
+11:19:00.517 [D] [melonDS] PU region 1: 02000000-023FFFFF, user=70 priv=77, 15111011/05100011 
+11:19:00.517 [D] [melonDS] PU region 2: 023E0000-023FFFFF, user=00 priv=00, 15111011/05100011 
+11:19:00.517 [D] [melonDS] PU region 3: 08000000-0FFFFFFF, user=00 priv=03, 15111011/05100011 
+11:19:00.517 [D] [melonDS] PU region 4: 027E0000-027E3FFF, user=00 priv=03, 15111011/05100011 
+11:19:00.518 [D] [melonDS] PU region 5: 01000000-01FFFFFF, user=00 priv=07, 15111011/05100011 
+11:19:00.518 [D] [melonDS] PU region 6: FFFF0000-FFFF7FFF, user=50 priv=55, 15111011/05100011 
+11:19:00.518 [D] [melonDS] PU region 7: 027FF000-027FFFFF, user=00 priv=03, 15111011/05100011 
+11:19:00.531 [D] [melonDS] unknown ARM9 IO write32 04001060 00000000 01FFFE54 
+11:19:00.531 [D] [melonDS] unknown ARM9 IO write32 04001064 00000000 01FFFE54 
+11:19:00.531 [D] [melonDS] unknown ARM9 IO write32 04001068 00000000 01FFFE54 
+11:19:00.549 [D] [melonDS] WIFI: ON 
+11:19:00.562 [D] [melonDS] wifi: TRX power OFF 
+11:19:00.563 [D] [melonDS] wifi: invalid channel values 0004C:00000 
+11:19:00.563 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:00.563 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:00.563 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:00.596 [D] [melonDS] WIFI: OFF 
+11:19:02.549 [D] Firmware flush timer expired, flushing data now 
+11:19:02.549 [D] Wi-Fi settings file at "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/melonDS DS/wfcsettings.bin" doesn't exist, creating it 
+11:19:02.549 [D] Flushed 2304-byte WFC settings to "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/melonDS DS/wfcsettings.bin" 
+11:19:05.094 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:05.094 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:10.092 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:10.092 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:15.101 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:15.101 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:19.684 [D] [melonDS] WIFI: ON 
+11:19:19.685 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:19.685 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:19.685 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:19.685 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:19.718 [D] [melonDS] WIFI: OFF 
+11:19:20.102 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:20.103 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:25.096 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:25.096 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:27.923 [D] [melonDS] WIFI: ON 
+11:19:27.924 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:27.924 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:27.939 [D] [melonDS] wifi: invalid channel values 0004B:0004F 
+11:19:27.940 [D] [melonDS] wifi: switching to channel 1 
+11:19:27.940 [D] [melonDS] wifi: TRX power ON 
+11:19:27.955 [D] [melonDS] received frame but bad channel 6 (expected 1) 
+11:19:27.988 [D] [melonDS] wifi: TRX power OFF 
+11:19:27.988 [D] [melonDS] wifi: switching to channel 1 
+11:19:27.989 [D] [melonDS] wifi: switching to channel 1 
+11:19:27.989 [D] [melonDS] wifi: TRX power ON 
+11:19:28.022 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.022 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.022 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.023 [D] [melonDS] wifi: TRX power ON 
+11:19:28.055 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.056 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.056 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.056 [D] [melonDS] wifi: TRX power ON 
+11:19:28.072 [D] [melonDS] received frame but bad channel 6 (expected 1) 
+11:19:28.089 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.089 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.090 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.104 [D] [melonDS] wifi: TRX power ON 
+11:19:28.139 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.139 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.139 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.140 [D] [melonDS] wifi: TRX power ON 
+11:19:28.172 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.173 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.173 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.173 [D] [melonDS] wifi: TRX power ON 
+11:19:28.189 [D] [melonDS] received frame but bad channel 6 (expected 1) 
+11:19:28.207 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.207 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.207 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.207 [D] [melonDS] wifi: TRX power ON 
+11:19:28.255 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.256 [D] [melonDS] wifi: switching to channel 1 
+11:19:28.256 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.256 [D] [melonDS] wifi: TRX power ON 
+11:19:28.274 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.290 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.290 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.290 [D] [melonDS] wifi: TRX power ON 
+11:19:28.307 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.307 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.307 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.322 [D] [melonDS] wifi: TRX power ON 
+11:19:28.324 [D] [melonDS] received frame but bad channel 6 (expected 3) 
+11:19:28.340 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.341 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.341 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.341 [D] [melonDS] wifi: TRX power ON 
+11:19:28.373 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.373 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.373 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.373 [D] [melonDS] wifi: TRX power ON 
+11:19:28.407 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.407 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.407 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.408 [D] [melonDS] wifi: TRX power ON 
+11:19:28.440 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.440 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.440 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.440 [D] [melonDS] wifi: TRX power ON 
+11:19:28.457 [D] [melonDS] received frame but bad channel 6 (expected 3) 
+11:19:28.473 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.473 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.473 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.473 [D] [melonDS] wifi: TRX power ON 
+11:19:28.507 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.507 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.508 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.508 [D] [melonDS] wifi: TRX power ON 
+11:19:28.540 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.540 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.541 [D] [melonDS] wifi: switching to channel 3 
+11:19:28.541 [D] [melonDS] wifi: TRX power ON 
+11:19:28.573 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.574 [D] [melonDS] wifi: invalid channel values 0004C:00076 
+11:19:28.574 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.574 [D] [melonDS] wifi: TRX power ON 
+11:19:28.591 [D] [melonDS] received frame but bad channel 6 (expected 5) 
+11:19:28.608 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.608 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.609 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.609 [D] [melonDS] wifi: TRX power ON 
+11:19:28.640 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.642 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.642 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.642 [D] [melonDS] wifi: TRX power ON 
+11:19:28.675 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.675 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.675 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.675 [D] [melonDS] wifi: TRX power ON 
+11:19:28.724 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.725 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.725 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.725 [D] [melonDS] wifi: TRX power ON 
+11:19:28.725 [D] [melonDS] received frame but bad channel 6 (expected 5) 
+11:19:28.757 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.757 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.757 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.758 [D] [melonDS] wifi: TRX power ON 
+11:19:28.791 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.792 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.792 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.792 [D] [melonDS] wifi: TRX power ON 
+11:19:28.825 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.825 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.825 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.825 [D] [melonDS] wifi: TRX power ON 
+11:19:28.857 [D] [melonDS] received frame but bad channel 6 (expected 5) 
+11:19:28.858 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.859 [D] [melonDS] wifi: switching to channel 5 
+11:19:28.859 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.859 [D] [melonDS] wifi: TRX power ON 
+11:19:28.908 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.908 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.909 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.909 [D] [melonDS] wifi: TRX power ON 
+11:19:28.941 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.941 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.941 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.941 [D] [melonDS] wifi: TRX power ON 
+11:19:28.975 [D] [melonDS] wifi: TRX power OFF 
+11:19:28.991 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.991 [D] [melonDS] wifi: switching to channel 7 
+11:19:28.991 [D] [melonDS] wifi: TRX power ON 
+11:19:28.992 [D] [melonDS] received frame but bad channel 6 (expected 7) 
+11:19:29.025 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.025 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.026 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.026 [D] [melonDS] wifi: TRX power ON 
+11:19:29.059 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.059 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.060 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.060 [D] [melonDS] wifi: TRX power ON 
+11:19:29.108 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.109 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.109 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.109 [D] [melonDS] wifi: TRX power ON 
+11:19:29.110 [D] [melonDS] received frame but bad channel 6 (expected 7) 
+11:19:29.142 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.142 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.143 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.143 [D] [melonDS] wifi: TRX power ON 
+11:19:29.176 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.192 [D] [melonDS] wifi: switching to channel 7 
+11:19:29.192 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.192 [D] [melonDS] wifi: TRX power ON 
+11:19:29.227 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.227 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.227 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.228 [D] [melonDS] wifi: TRX power ON 
+11:19:29.243 [D] [melonDS] received frame but bad channel 6 (expected 9) 
+11:19:29.259 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.259 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.259 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.260 [D] [melonDS] wifi: TRX power ON 
+11:19:29.292 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.293 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.293 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.293 [D] [melonDS] wifi: TRX power ON 
+11:19:29.326 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.326 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.326 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.327 [D] [melonDS] wifi: TRX power ON 
+11:19:29.360 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.360 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.361 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.361 [D] [melonDS] wifi: TRX power ON 
+11:19:29.377 [D] [melonDS] received frame but bad channel 6 (expected 9) 
+11:19:29.393 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.393 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.393 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.393 [D] [melonDS] wifi: TRX power ON 
+11:19:29.426 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.427 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.427 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.427 [D] [melonDS] wifi: TRX power ON 
+11:19:29.460 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.460 [D] [melonDS] wifi: switching to channel 9 
+11:19:29.460 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.460 [D] [melonDS] wifi: TRX power ON 
+11:19:29.495 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.495 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.495 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.496 [D] [melonDS] wifi: TRX power ON 
+11:19:29.511 [D] [melonDS] received frame but bad channel 6 (expected 11) 
+11:19:29.527 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.543 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.543 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.544 [D] [melonDS] wifi: TRX power ON 
+11:19:29.577 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.578 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.578 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.578 [D] [melonDS] wifi: TRX power ON 
+11:19:29.610 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.611 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.611 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.611 [D] [melonDS] wifi: TRX power ON 
+11:19:29.644 [D] [melonDS] received frame but bad channel 6 (expected 11) 
+11:19:29.645 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.646 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.646 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.646 [D] [melonDS] wifi: TRX power ON 
+11:19:29.693 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.693 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.694 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.694 [D] [melonDS] wifi: TRX power ON 
+11:19:29.728 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.728 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.728 [D] [melonDS] wifi: switching to channel 11 
+11:19:29.728 [D] [melonDS] wifi: TRX power ON 
+11:19:29.761 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.762 [D] [melonDS] wifi: invalid channel values 0004D:0003E 
+11:19:29.762 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.762 [D] [melonDS] wifi: TRX power ON 
+11:19:29.778 [D] [melonDS] received frame but bad channel 6 (expected 13) 
+11:19:29.794 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.795 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.795 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.795 [D] [melonDS] wifi: TRX power ON 
+11:19:29.828 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.828 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.829 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.829 [D] [melonDS] wifi: TRX power ON 
+11:19:29.862 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.862 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.862 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.862 [D] [melonDS] wifi: TRX power ON 
+11:19:29.895 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.895 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.895 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.896 [D] [melonDS] wifi: TRX power ON 
+11:19:29.896 [D] [melonDS] received frame but bad channel 6 (expected 13) 
+11:19:29.928 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.928 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.928 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.928 [D] [melonDS] wifi: TRX power ON 
+11:19:29.961 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.962 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.962 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.962 [D] [melonDS] wifi: TRX power ON 
+11:19:29.995 [D] [melonDS] wifi: TRX power OFF 
+11:19:29.995 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.996 [D] [melonDS] wifi: switching to channel 13 
+11:19:29.996 [D] [melonDS] wifi: TRX power ON 
+11:19:30.028 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.028 [D] [melonDS] wifi: switching to channel 13 
+11:19:30.028 [D] [melonDS] wifi: switching to channel 13 
+11:19:30.029 [D] [melonDS] wifi: TRX power ON 
+11:19:30.030 [D] [melonDS] received frame but bad channel 6 (expected 13) 
+11:19:30.046 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.062 [D] [melonDS] wifi: invalid channel values 0004B:00008 
+11:19:30.062 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.062 [D] [melonDS] wifi: TRX power ON 
+11:19:30.095 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.095 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.095 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.095 [D] [melonDS] wifi: TRX power ON 
+11:19:30.097 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:30.097 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:30.129 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.129 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.129 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.129 [D] [melonDS] wifi: TRX power ON 
+11:19:30.163 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.163 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.163 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.163 [D] [melonDS] wifi: TRX power ON 
+11:19:30.164 [D] [melonDS] received frame but bad channel 6 (expected 2) 
+11:19:30.197 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.198 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.198 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.198 [D] [melonDS] wifi: TRX power ON 
+11:19:30.230 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.231 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.231 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.231 [D] [melonDS] wifi: TRX power ON 
+11:19:30.263 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.280 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.280 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.280 [D] [melonDS] wifi: TRX power ON 
+11:19:30.297 [D] [melonDS] received frame but bad channel 6 (expected 2) 
+11:19:30.313 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.313 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.313 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.313 [D] [melonDS] wifi: TRX power ON 
+11:19:30.347 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.347 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.347 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.348 [D] [melonDS] wifi: TRX power ON 
+11:19:30.380 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.380 [D] [melonDS] wifi: switching to channel 2 
+11:19:30.380 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.381 [D] [melonDS] wifi: TRX power ON 
+11:19:30.414 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.430 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.430 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.431 [D] [melonDS] wifi: TRX power ON 
+11:19:30.431 [D] [melonDS] received frame but bad channel 6 (expected 4) 
+11:19:30.464 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.464 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.465 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.465 [D] [melonDS] wifi: TRX power ON 
+11:19:30.498 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.499 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.499 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.499 [D] [melonDS] wifi: TRX power ON 
+11:19:30.547 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.548 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.548 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.548 [D] [melonDS] wifi: TRX power ON 
+11:19:30.563 [D] [melonDS] received frame but bad channel 6 (expected 4) 
+11:19:30.581 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.582 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.582 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.582 [D] [melonDS] wifi: TRX power ON 
+11:19:30.615 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.630 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.631 [D] [melonDS] wifi: switching to channel 4 
+11:19:30.631 [D] [melonDS] wifi: TRX power ON 
+11:19:30.664 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.664 [D] [melonDS] wifi: invalid channel values 0004C:0005B 
+11:19:30.665 [D] [melonDS] wifi: switching to channel 6 
+11:19:30.665 [D] [melonDS] wifi: TRX power ON 
+11:19:30.698 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.698 [D] [melonDS] wifi: switching to channel 6 
+11:19:30.698 [D] [melonDS] wifi: switching to channel 6 
+11:19:30.699 [D] [melonDS] wifi: TRX power ON 
+11:19:30.731 [D] [melonDS] wifi: TRX power OFF 
+11:19:30.748 [D] [melonDS] wifi: switching to channel 6 
+11:19:30.748 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:30.750 [D] [melonDS] wifi: TRX power ON 
+11:19:30.750 [D] [melonDS] wifi: invalid channel values 0004C:0004F 
+11:19:30.751 [D] [melonDS] wifi: switching to channel 6 
+11:19:30.751 [D] [melonDS] wifi: TRX power ON 
+11:19:30.816 [D] [melonDS] wifiAP: client authenticated 
+11:19:30.817 [D] [melonDS] wifiAP: client associated 
+11:19:31.837 [D] [melonDS] slirp: response packet of 590 bytes, type 0800 
+11:19:31.852 [D] [melonDS] slirp: response packet of 590 bytes, type 0800 
+11:19:31.855 [D] [melonDS] slirp: response packet of 64 bytes, type 0806 
+11:19:31.953 [D] [melonDS] Slirp: register poll FD 2408 
+11:19:32.203 [D] [melonDS] slirp: response packet of 101 bytes, type 0800 
+11:19:32.205 [D] [melonDS] Slirp: register poll FD 2336 
+11:19:32.421 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:32.422 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:32.655 [D] [melonDS] slirp: response packet of 516 bytes, type 0800 
+11:19:32.655 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:32.656 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:32.656 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:32.659 [D] [melonDS] Slirp: register poll FD 2448 
+11:19:34.446 [D] [melonDS] Slirp: register poll FD 2436 
+11:19:34.729 [D] [melonDS] slirp: response packet of 96 bytes, type 0800 
+11:19:34.730 [D] [melonDS] Slirp: register poll FD 2456 
+11:19:34.997 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:34.998 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:35.097 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:35.097 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:35.262 [D] [melonDS] slirp: response packet of 1494 bytes, type 0800 
+11:19:35.262 [D] [melonDS] slirp: response packet of 338 bytes, type 0800 
+11:19:36.578 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:36.595 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:36.861 [D] [melonDS] slirp: response packet of 125 bytes, type 0800 
+11:19:36.862 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:37.263 [D] [melonDS] slirp: response packet of 361 bytes, type 0800 
+11:19:37.263 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:37.263 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:37.297 [D] [melonDS] Slirp: register poll FD 2452 
+11:19:37.580 [D] [melonDS] slirp: response packet of 117 bytes, type 0800 
+11:19:37.581 [D] [melonDS] Slirp: register poll FD 2212 
+11:19:37.814 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:37.831 [D] [melonDS] Slirp: register poll FD 2440 
+11:19:38.131 [D] [melonDS] slirp: response packet of 96 bytes, type 0800 
+11:19:38.132 [D] [melonDS] Slirp: register poll FD 2468 
+11:19:38.383 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:38.384 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:38.650 [D] [melonDS] slirp: response packet of 204 bytes, type 0800 
+11:19:38.652 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:38.653 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:39.288 [D] Firmware flush timer expired, flushing data now 
+11:19:39.288 [D] Flushed 2304-byte WFC settings to "C:/Users/wxj85/Desktop/RetroTool/wfc-profiles/autotest10-8eaba95b/bios/melonDS DS/wfcsettings.bin" 
+11:19:40.090 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:40.090 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:41.980 [D] [melonDS] slirp: response packet of 526 bytes, type 0800 
+11:19:41.980 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:41.981 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:41.999 [D] [melonDS] Slirp: register poll FD 2496 
+11:19:42.215 [D] [melonDS] Slirp: unregister poll FD 2408 
+11:19:42.280 [D] [melonDS] slirp: response packet of 100 bytes, type 0800 
+11:19:42.281 [D] [melonDS] Slirp: register poll FD 2324 
+11:19:42.482 [D] [melonDS] Slirp: unregister poll FD 2336 
+11:19:42.515 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:42.800 [D] [melonDS] slirp: response packet of 92 bytes, type 0800 
+11:19:42.819 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:43.067 [D] [melonDS] slirp: response packet of 225 bytes, type 0800 
+11:19:43.085 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:43.335 [D] [melonDS] slirp: response packet of 271 bytes, type 0800 
+11:19:43.353 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:43.602 [D] [melonDS] slirp: response packet of 271 bytes, type 0800 
+11:19:43.620 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:43.869 [D] [melonDS] slirp: response packet of 301 bytes, type 0800 
+11:19:43.871 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:43.887 [D] [melonDS] Slirp: register poll FD 2300 
+11:19:43.888 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:44.137 [D] [melonDS] slirp: response packet of 100 bytes, type 0800 
+11:19:44.138 [D] [melonDS] Slirp: register poll FD 2360 
+11:19:44.388 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:44.673 [D] [melonDS] slirp: response packet of 92 bytes, type 0800 
+11:19:44.692 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:44.740 [D] [melonDS] Slirp: unregister poll FD 2436 
+11:19:44.940 [D] [melonDS] slirp: response packet of 225 bytes, type 0800 
+11:19:44.958 [D] [melonDS] Slirp: register poll FD 2364 
+11:19:45.092 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:45.093 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:45.158 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:45.159 [D] [melonDS] Slirp: unregister poll FD 2324 
+11:19:46.830 [D] [melonDS] Slirp: register poll FD 2228 
+11:19:46.996 [D] [melonDS] Slirp: unregister poll FD 2456 
+11:19:47.112 [D] [melonDS] slirp: response packet of 114 bytes, type 0800 
+11:19:47.112 [D] [melonDS] Slirp: register poll FD 2276 
+11:19:47.345 [D] [melonDS] slirp: response packet of 70 bytes, type 0800 
+11:19:47.411 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:47.577 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:47.593 [D] [melonDS] Slirp: unregister poll FD 2452 
+11:19:48.145 [D] [melonDS] Slirp: unregister poll FD 2440 
+11:19:50.102 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:50.102 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:52.007 [D] [melonDS] Slirp: unregister poll FD 2468 
+11:19:52.291 [D] [melonDS] Slirp: unregister poll FD 2496 
+11:19:54.148 [D] [melonDS] Slirp: unregister poll FD 2300 
+11:19:54.268 [D] [melonDS] Slirp: register poll FD 2320 
+11:19:54.516 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:19:54.517 [D] [melonDS] Slirp: register poll FD 2504 
+11:19:54.768 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:54.769 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:54.771 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:55.018 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:19:55.104 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:19:55.104 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:19:57.126 [D] [melonDS] Slirp: unregister poll FD 2228 
+11:19:58.032 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:58.032 [D] [melonDS] Slirp: register poll FD 2468 
+11:19:58.281 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:58.281 [D] [melonDS] Slirp: unregister poll FD 2504 
+11:19:58.313 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:19:58.314 [D] [melonDS] Slirp: register poll FD 2512 
+11:19:58.546 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:58.547 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:58.778 [D] [melonDS] slirp: response packet of 278 bytes, type 0800 
+11:19:58.796 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:58.797 [D] [melonDS] Slirp: register poll FD 2324 
+11:19:59.061 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:19:59.062 [D] [melonDS] Slirp: register poll FD 2248 
+11:19:59.278 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:59.279 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:19:59.495 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:00.098 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:00.099 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:00.413 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:00.413 [D] [melonDS] Slirp: unregister poll FD 2512 
+11:20:02.504 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:02.504 [D] [melonDS] Slirp: register poll FD 1548 
+11:20:02.720 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:02.721 [D] [melonDS] Slirp: unregister poll FD 2248 
+11:20:02.771 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:02.771 [D] [melonDS] Slirp: register poll FD 2520 
+11:20:02.971 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:02.972 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:03.172 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:04.527 [D] [melonDS] Slirp: unregister poll FD 2320 
+11:20:05.097 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:05.097 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:06.185 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:06.186 [D] [melonDS] Slirp: register poll FD 2248 
+11:20:06.384 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:06.384 [D] [melonDS] Slirp: unregister poll FD 2520 
+11:20:07.974 [D] [melonDS] Slirp: register poll FD 2472 
+11:20:08.241 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:08.242 [D] [melonDS] Slirp: register poll FD 2244 
+11:20:08.324 [D] [melonDS] Slirp: unregister poll FD 2468 
+11:20:09.061 [D] [melonDS] Slirp: unregister poll FD 2324 
+11:20:09.463 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:09.464 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:09.696 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:10.099 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:10.099 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:12.700 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:12.700 [D] [melonDS] Slirp: register poll FD 2456 
+11:20:12.782 [D] [melonDS] Slirp: unregister poll FD 1548 
+11:20:12.934 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:12.934 [D] [melonDS] Slirp: unregister poll FD 2244 
+11:20:14.488 [D] [melonDS] Slirp: register poll FD 2404 
+11:20:15.091 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:15.091 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:16.363 [D] [melonDS] Slirp: register poll FD 2264 
+11:20:16.629 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:16.630 [D] [melonDS] Slirp: register poll FD 2440 
+11:20:16.862 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:16.863 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:18.251 [D] [melonDS] Slirp: unregister poll FD 2472 
+11:20:20.094 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:20.094 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:20.144 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:23.148 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:23.148 [D] [melonDS] Slirp: register poll FD 2256 
+11:20:23.379 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:23.379 [D] [melonDS] Slirp: unregister poll FD 2440 
+11:20:23.413 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:23.414 [D] [melonDS] Slirp: register poll FD 2564 
+11:20:23.662 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:23.663 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:24.549 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:25.103 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:25.103 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:26.640 [D] [melonDS] Slirp: unregister poll FD 2264 
+11:20:27.561 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:27.561 [D] [melonDS] Slirp: register poll FD 2272 
+11:20:27.794 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:27.794 [D] [melonDS] Slirp: unregister poll FD 2564 
+11:20:27.829 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:27.830 [D] [melonDS] Slirp: register poll FD 2564 
+11:20:29.083 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:29.084 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:29.334 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:30.105 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:30.105 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:32.346 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:32.347 [D] [melonDS] Slirp: register poll FD 2316 
+11:20:32.595 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:32.596 [D] [melonDS] Slirp: unregister poll FD 2564 
+11:20:32.611 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:32.612 [D] [melonDS] Slirp: register poll FD 1304 
+11:20:33.415 [D] [melonDS] Slirp: unregister poll FD 2256 
+11:20:33.845 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:33.846 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:34.079 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:35.114 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:35.114 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:37.089 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:37.089 [D] [melonDS] Slirp: register poll FD 2252 
+11:20:37.319 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:37.320 [D] [melonDS] Slirp: unregister poll FD 1304 
+11:20:37.352 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:37.354 [D] [melonDS] Slirp: register poll FD 2400 
+11:20:37.570 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:37.571 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:37.788 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:37.839 [D] [melonDS] Slirp: unregister poll FD 2272 
+11:20:40.116 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:40.116 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:40.801 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:40.802 [D] [melonDS] Slirp: register poll FD 2280 
+11:20:41.016 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:41.017 [D] [melonDS] Slirp: unregister poll FD 2400 
+11:20:41.051 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:41.051 [D] [melonDS] Slirp: register poll FD 2596 
+11:20:41.302 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:41.303 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:41.569 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:42.623 [D] [melonDS] Slirp: unregister poll FD 2316 
+11:20:44.582 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:44.582 [D] [melonDS] Slirp: register poll FD 2592 
+11:20:44.832 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:44.832 [D] [melonDS] Slirp: unregister poll FD 2596 
+11:20:44.865 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:44.866 [D] [melonDS] Slirp: register poll FD 2596 
+11:20:45.114 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:45.115 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:45.116 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:45.116 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:45.363 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:47.364 [D] [melonDS] Slirp: unregister poll FD 2252 
+11:20:48.370 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:48.371 [D] [melonDS] Slirp: register poll FD 2528 
+11:20:48.618 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:48.619 [D] [melonDS] Slirp: unregister poll FD 2596 
+11:20:48.652 [D] [melonDS] slirp: response packet of 112 bytes, type 0800 
+11:20:48.653 [D] [melonDS] Slirp: register poll FD 2588 
+11:20:48.887 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:48.888 [D] [melonDS] slirp: response packet of 60 bytes, type 0800 
+11:20:49.122 [D] [melonDS] slirp: response packet of 197 bytes, type 0800 
+11:20:50.109 [D] retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) 
+11:20:50.109 [D] retro_get_memory_data(RETRO_MEMORY_RTC) 
+11:20:51.062 [D] [melonDS] Slirp: unregister poll FD 2280 
