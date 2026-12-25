@@ -3,17 +3,23 @@ cores/
 system/
 saves/
 config/
+game/
 notes/
 _scratch/
 LinkV2/
+备用核心/
+MSX-bios/
+dist/
+历史版本/
 build/
 bin/
 obj/
 tools/bin/
+tools/obj/
 screenshots/*.png
+screenshots/*/
 screenshots/legacy/
 screenshots/_scratch/
-历史版本/**/*.exe
 
 # 真游戏测试 ROM/ISO 库：内容不入库，只保留说明和清单
 TestRoms/*
@@ -24,14 +30,24 @@ TestRoms/*
 *.exe
 *.dll
 *.pdb
+*.ilk
+*.obj
 *.bak
+*.bak-*
 *.user
 *.suo
 *.log
+*.tmp
+*.raw
 smoke-info.txt
 smoke-shot.png
 *-report.txt
 *.shot.png
+retro-tool*.exe
+
+# 仅本机/维护者资料，不进入公开仓库
+/AGENTS.md
+/config.yml
 
 # IDE
 .vs/

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.IO;
 using System.Threading;
@@ -27,14 +27,20 @@ namespace RetroTool
         public string OutputPath { get; private set; }
 
         private readonly bool _decryptMode;
+        private readonly string _initialInput;
 
         public CiaConvertForm() : this(false)
         {
         }
 
-        public CiaConvertForm(bool decryptMode)
+        public CiaConvertForm(bool decryptMode) : this(decryptMode, null)
+        {
+        }
+
+        public CiaConvertForm(bool decryptMode, string initialInput)
         {
             _decryptMode = decryptMode;
+            _initialInput = initialInput;
             Text = decryptMode ? "3DS：ROM 解密（.3ds / .cia → .cci）" : "3DS：CIA 转 CCI";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -108,6 +114,25 @@ namespace RetroTool
                 ? "说明：把加密的 3DS ROM（.3ds/.cia）解密并打包成 CCI（Azahar/Citra 可直接加载）。"
                 : "说明：把 CIA 转成解密后的 CCI（Azahar/Citra 可直接加载）。");
             Append("只对你自己的合法备份使用；工具在 tools\\3dsdec\\bin。");
+            Append("转换输出默认放在：程序目录\\game\\3DS\\CCI（可在 系统设置 → 3DS → 数据目录 修改）。");
+            if (!string.IsNullOrEmpty(_initialInput))
+            {
+                _txtIn.Text = _initialInput;
+                _txtOut.Text = DefaultOutputPath(_initialInput);
+            }
+        }
+
+        private static string DefaultOutputPath(string input)
+        {
+            try
+            {
+                return Path.Combine(PlatformData.OutputDir(PlatformData.ThreeDsId),
+                    Path.GetFileNameWithoutExtension(input) + ".cci");
+            }
+            catch
+            {
+                return Path.ChangeExtension(input, ".cci");
+            }
         }
 
         private void BrowseIn()
@@ -121,7 +146,7 @@ namespace RetroTool
                 _txtIn.Text = d.FileName;
                 if (string.IsNullOrEmpty(_txtOut.Text))
                 {
-                    _txtOut.Text = Path.ChangeExtension(d.FileName, ".cci");
+                    _txtOut.Text = DefaultOutputPath(d.FileName);
                 }
             }
         }
@@ -134,6 +159,14 @@ namespace RetroTool
                 d.FileName = string.IsNullOrEmpty(_txtIn.Text)
                     ? "game.cci"
                     : Path.GetFileNameWithoutExtension(_txtIn.Text) + ".cci";
+                try
+                {
+                    string dir = PlatformData.OutputDir(PlatformData.ThreeDsId);
+                    if (Directory.Exists(dir)) d.InitialDirectory = dir;
+                }
+                catch
+                {
+                }
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 _txtOut.Text = d.FileName;
             }

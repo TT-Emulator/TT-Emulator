@@ -40,8 +40,8 @@ namespace RetroTool
                 _chromeless = value;
                 Size client = ClientSize;
                 FormBorderStyle = value ? FormBorderStyle.None : FormBorderStyle.Sizable;
-                if (value) Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）" : "NDS 下屏（触摸）";
-                else Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）— RetroTool" : "NDS 下屏（触摸）— RetroTool";
+                if (value) Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）" : (_platform == RetroPlatform.WiiU ? "WiiU PAD（触摸）" : "NDS 下屏（触摸）");
+                else Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）— RetroTool" : (_platform == RetroPlatform.WiiU ? "WiiU PAD（触摸）— RetroTool" : "NDS 下屏（触摸）— RetroTool");
                 /* 保持客户区大小不变，避免切边框时画面跳动 */
                 ClientSize = client;
             }
@@ -134,7 +134,7 @@ namespace RetroTool
             _portrait = portrait;
             _portraitCw = portraitCw;
 
-            Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）— RetroTool" : "NDS 下屏（触摸）— RetroTool";
+            Text = _platform == RetroPlatform.ThreeDS ? "3DS 下屏（触摸）— RetroTool" : (_platform == RetroPlatform.WiiU ? "WiiU PAD（触摸）— RetroTool" : "NDS 下屏（触摸）— RetroTool");
             BackColor = Color.Black;
             MinimumSize = new Size(Dpi.S(160), Dpi.S(120));
             DoubleBuffered = true;
@@ -185,6 +185,10 @@ namespace RetroTool
                 Bitmap frame = _core.FrameBitmap;
                 if (frame == null || frame.Height < 2) return;
                 DrawFrameLocked(e.Graphics, frame, ClientSize.Width, ClientSize.Height, _border);
+            }
+            if (_platform == RetroPlatform.WiiU && _host != null && _dest.Width > 8)
+            {
+                _host.DrawWiiUPadTouchOverlay(e.Graphics, _dest);
             }
         }
 
@@ -347,6 +351,7 @@ namespace RetroTool
         private void Touch(Point p, bool down)
         {
             if (_core == null || !_core.HasGame) return;
+            if (_platform == RetroPlatform.WiiU && _host != null && _host.WiiUTouchpadHeld) return;
             Bitmap frame;
             int frameW, frameH;
             lock (_core.FrameLock)

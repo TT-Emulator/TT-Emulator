@@ -51,6 +51,121 @@ namespace RetroTool
         private const uint OPEN_EXISTING = 3;
 
         /// <summary>
+        /// 关掉蓝牙 DualSense 的麦克风（输出报告 0x32，[4]=0xFE）。
+        ///
+        /// 为什么必须做：手柄一旦被任何程序打开过麦克风，就会在**同一条 0x31 输入报告**里
+        /// 以 100 帧/秒夹带 Opus 音频帧（seq 低 4 位 = 2；普通输入帧 = 1）。SDL 2.30/2.32 的
+        /// DualSense 驱动不区分这两种帧，把 Opus 字节当成按键/摇杆/扳机，表现就是游戏里
+        /// “没人碰手柄却在不停乱按”。前端在打开手柄时先发一次关麦报告即可根治。
+        /// 核心真正要用麦克风时 DualSenseMic.Enable() 会再发 0xFF 打开，互不冲突。
+        /// </summary>
+        public static bool MuteMicrophone(out string log)
+        {
+            log = "";
+            Guid guid;
+            HidD_GetHidGuid(out guid);
+            IntPtr set = SetupDiGetClassDevs(ref guid, null, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+            if (set == new IntPtr(-1))
+            {
+                log = "枚举失败";
+                return false;
+            }
+            try
+            {
+                SP_DEVICE_INTERFACE_DATA did = new SP_DEVICE_INTERFACE_DATA();
+                did.cbSize = Marshal.SizeOf(did);
+                for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, i, ref did); i++)
+                {
+                    uint required = 0;
+                    SetupDiGetDeviceInterfaceDetail(set, ref did, IntPtr.Zero, 0, out required, IntPtr.Zero);
+                    if (required == 0) continue;
+                    IntPtr buf = Marshal.AllocHGlobal((int)required);
+                    try
+                    {
+                        Marshal.WriteInt32(buf, 8);
+                        if (!SetupDiGetDeviceInterfaceDetail(set, ref did, buf, required, out required, IntPtr.Zero)) continue;
+                        string path = Marshal.PtrToStringUni(new IntPtr(buf.ToInt64() + 4));
+                        if (string.IsNullOrEmpty(path)) continue;
+                        /* 0x32 关麦报告只适用于蓝牙；有线走 0x02 那一套，这里明确跳过。 */
+                        if (path.IndexOf("00001124", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        IntPtr h = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+                        if (h == new IntPtr(-1)) continue;
+                        try
+                        {
+                            HIDD_ATTRIBUTES attr = new HIDD_ATTRIBUTES();
+                            attr.Size = Marshal.SizeOf(attr);
+                            if (!HidD_GetAttributes(h, ref attr)) continue;
+                            if (attr.VendorID != 0x054C || (attr.ProductID != 0x0CE6 && attr.ProductID != 0x0DF2)) continue;
+
+                            byte[] r = new byte[142];
+                            r[0] = 0x32;
+                            r[1] = (byte)((_micSeq & 0x0F) << 4);
+                            _micSeq = (byte)((_micSeq + 1) & 0x0F);
+                            r[2] = 0x91;
+                            r[3] = 0x07;
+                            r[4] = 0xFE;            // 关麦
+                            r[5] = 64;              // audio_buffer_length
+                            r[10] = _micCounter;
+                            _micCounter = (byte)(_micCounter + 1);
+                            uint crc = BtCrc(r, 142 - 4);
+                            r[138] = (byte)(crc & 0xFF);
+                            r[139] = (byte)((crc >> 8) & 0xFF);
+                            r[140] = (byte)((crc >> 16) & 0xFF);
+                            r[141] = (byte)((crc >> 24) & 0xFF);
+                            uint written;
+                            if (!WriteFile(h, r, 142, out written, IntPtr.Zero))
+                            {
+                                log = "写关麦报告失败 err=" + Marshal.GetLastWin32Error();
+                                return false;
+                            }
+                            log = "已发送关麦报告 pid=0x" + attr.ProductID.ToString("X4") + " written=" + written;
+                            return true;
+                        }
+                        finally
+                        {
+                            CloseHandle(h);
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(buf);
+                    }
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(set);
+            }
+            log = "没有找到蓝牙 DualSense";
+            return false;
+        }
+
+        private static readonly uint[] CrcTable = BuildCrcTable();
+        private static byte _micSeq;
+        private static byte _micCounter;
+
+        private static uint[] BuildCrcTable()
+        {
+            uint[] t = new uint[256];
+            for (uint i = 0; i < 256; i++)
+            {
+                uint c = i;
+                for (int k = 0; k < 8; k++) c = ((c & 1) != 0) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+                t[i] = c;
+            }
+            return t;
+        }
+
+        private static uint BtCrc(byte[] report, int len)
+        {
+            uint crc = 0xFFFFFFFFu;
+            crc = (crc >> 8) ^ CrcTable[(crc ^ 0xA2u) & 0xFF];
+            for (int i = 0; i < len; i++) crc = (crc >> 8) ^ CrcTable[(crc ^ report[i]) & 0xFF];
+            return crc ^ 0xFFFFFFFFu;
+        }
+
+        /// <summary>
         /// 蓝牙 DualSense 默认只发 **0x01 兼容报告**（摇杆/按键有，触摸和六轴全是 0），
         /// 主机必须读一次 **feature report 0x05（标定数据）**，手柄才会切到 **0x31 扩展报告**。
         /// 切过去之后 SDL 就能正常看到触摸板/加速度/陀螺仪（实测：切换前 touchpads=0 accel=0 gyro=0，

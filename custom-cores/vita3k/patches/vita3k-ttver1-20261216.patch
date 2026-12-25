@@ -1,0 +1,3619 @@
+diff --git a/vita3k/gxm/include/gxm/state.h b/vita3k/gxm/include/gxm/state.h
+index 7b12b74f1051826767b34f78fb55bc52596e2730..c38059a0f52817bafb98590ae27300e87687d9b5 100644
+--- a/vita3k/gxm/include/gxm/state.h
++++ b/vita3k/gxm/include/gxm/state.h
+@@ -26,6 +26,8 @@
+ #include <thread>
+ #include <unordered_map>
+ #include <unordered_set>
++#include <utility>
++#include <vector>
+ 
+ struct EmuEnvState;
+ struct SceGxmContext;
+@@ -60,6 +62,10 @@ struct GxmState {
+     Queue<DisplayCallback> display_queue;
+     SceUID display_queue_thread;
+     std::thread display_host_thread;
++    /* RETROTOOL 即时存档诊断：std::thread::joinable() 对一个已经跑完但没 join 的线程仍然为真，
++       所以不能用它判断显示线程是否还活着（旧版 restart_display_queue 因此永远不会重启）。
++       由线程入口置 true、退出置 false。 */
++    std::atomic<bool> display_host_thread_alive{ false };
+ 
+     // global timestamp used by sync objects
+     std::atomic<uint32_t> global_timestamp{ 1 };
+@@ -67,6 +73,11 @@ struct GxmState {
+     uint32_t last_display_global = 0;
+ 
+     Ptr<uint32_t> notification_region;
++    /* RETROTOOL 即时存档：正在 sceGxmNotificationWait 里阻塞的 guest 线程。
++       读档后 GPU 命令队列是空的，没有人会再写这些通知值——不补完成的话线程会永远等下去
++       （实测重力眩晕：主线程读档后最后一条导入是 sceGxmNotificationWait，随后画面冻结）。 */
++    std::mutex notification_waiters_mutex;
++    std::vector<std::pair<uint32_t *, uint32_t>> notification_waiters;
+ 
+     std::mutex sync_objects_mutex;
+     std::unordered_set<SceGxmSyncObject *> sync_objects;
+@@ -81,6 +92,7 @@ struct GxmState {
+     void deinit() {
+         if (display_host_thread.joinable())
+             display_host_thread.join();
++        display_host_thread_alive.store(false, std::memory_order_relaxed);
+ 
+         {
+             const std::lock_guard<std::mutex> lock(sync_objects_mutex);
+@@ -94,6 +106,10 @@ struct GxmState {
+         global_timestamp = 1;
+         last_display_global = 0;
+         notification_region = Ptr<uint32_t>(0);
++        {
++            const std::lock_guard<std::mutex> lock(notification_waiters_mutex);
++            notification_waiters.clear();
++        }
+         immediate_contexts.clear();
+         last_immediate_context = 0;
+         deferred_contexts.clear();
+diff --git a/vita3k/kernel/include/kernel/sync_primitives.h b/vita3k/kernel/include/kernel/sync_primitives.h
+index 7b00a198dd9115344c1162186a881a83534b9188..e4379abad27c057fb9ab349d607e5452c4f26928 100644
+--- a/vita3k/kernel/include/kernel/sync_primitives.h
++++ b/vita3k/kernel/include/kernel/sync_primitives.h
+@@ -29,6 +29,12 @@
+ #include <string>
+ #include <variant>
+ 
++/* RETROTOOL 即时存档诊断：信号量 wait/signal 追踪（实现见 libretro_vita3k.cpp）。
++   只在读档后的短窗口内记录，默认关闭。op: 1=wait 返回 2=signal。 */
++namespace retrotoollive {
++void sem_op_trace(SceUID uid, int op, SceInt32 val_after, SceInt32 arg, SceUID thread_id);
++}
++
+ class SyncPrimitive : public KernelObject {
+ public:
+     // Returns the error for a name the guest can't use, or 0.
+@@ -281,6 +287,31 @@ public:
+     // Fills info with what the semaphore's info reports, or returns UNKNOWN_SEMA_ID if it was deleted.
+     SceInt32 info(SceKernelSemaInfo &info) const;
+ 
++    /* RETROTOOL 即时存档：读写当前计数。读档时线程被送回"存档时"的位置，如果计数还是
++       "现在"的值，双方就会互相等（实测 DrawThread 与主线程在信号量 105/106 上永久互锁）。
++       只改计数，不碰等待队列——队列里的等待着是同一次运行里的同一批线程。 */
++    SceInt32 savestate_get_val() const {
++        const auto guard = lock();
++        return val;
++    }
++    void savestate_set_val(SceInt32 v) {
++        const auto guard = lock();
++        val = v;
++    }
++    /* RETROTOOL 即时存档诊断：一行描述（计数 + 等待者队列，按队列顺序）。
++       读档后"谁在等、等多少、前面还有谁"决定了握手能不能接上，所以队列本身也要看。 */
++    std::string savestate_describe() const {
++        const auto guard = lock();
++        std::string s = "val=" + std::to_string(val)
++            + " waiters=" + std::to_string(waiters.size());
++        for (const auto &w : waiters) {
++            s += " t";
++            s += w.thread ? std::to_string(static_cast<int>(w.thread->id)) : "-1";
++            s += "(need" + std::to_string(w.entry.need_count) + ")";
++        }
++        return s;
++    }
++
+ private:
+     struct WaitEntry {
+         SceInt32 need_count;
+@@ -319,6 +350,20 @@ public:
+     // Gives the mutex to its next waiter if thread, which is ending, owns it.
+     void release_ended_owner(const ThreadState &thread);
+ 
++    /* RETROTOOL 即时存档诊断：持有者/计数 + 等待者队列（重锁/轻锁共用）。 */
++    std::string savestate_describe() const {
++        const auto guard = lock();
++        std::string s = "lock_count=" + std::to_string(lock_count)
++            + " owner=" + std::to_string(static_cast<int>(owner))
++            + " waiters=" + std::to_string(waiters.size());
++        for (const auto &w : waiters) {
++            s += " t";
++            s += w.thread ? std::to_string(static_cast<int>(w.thread->id)) : "-1";
++            s += "(cnt" + std::to_string(w.entry.lock_count) + ")";
++        }
++        return s;
++    }
++
+ protected:
+     struct WaitEntry {
+         SceInt32 lock_count;
+@@ -434,6 +479,30 @@ public:
+     // Drops the holds of thread, which is ending.
+     void release_ended_holder(const ThreadState &thread);
+ 
++    /* RETROTOOL 即时存档：读写当前标志位（理由同 Semaphore，只改数值不碰等待队列）。 */
++    SceUInt32 savestate_get_flags() const {
++        const auto guard = lock();
++        return flags;
++    }
++    void savestate_set_flags(SceUInt32 v) {
++        const auto guard = lock();
++        flags = v;
++    }
++    /* RETROTOOL 即时存档诊断：标志位 + 持有者 + 等待者队列。 */
++    std::string savestate_describe() const {
++        const auto guard = lock();
++        std::string s = "flags=" + std::to_string(flags)
++            + " holder=" + std::to_string(static_cast<int>(holder))
++            + " holds=" + std::to_string(holds)
++            + " waiters=" + std::to_string(waiters.size());
++        for (const auto &w : waiters) {
++            s += " t";
++            s += w.thread ? std::to_string(static_cast<int>(w.thread->id)) : "-1";
++            s += "(mode" + std::to_string(w.entry.wait_mode) + ",pat" + std::to_string(w.entry.pattern) + ")";
++        }
++        return s;
++    }
++
+ private:
+     struct WaitEntry {
+         SceUInt32 wait_mode;
+diff --git a/vita3k/kernel/src/sync_primitives.cpp b/vita3k/kernel/src/sync_primitives.cpp
+index a5a25d23fc337728b4e0f8b7c282b36ab4b31354..e1dd2c1924908111e2de270fdbc7e9364f5bda7d 100644
+--- a/vita3k/kernel/src/sync_primitives.cpp
++++ b/vita3k/kernel/src/sync_primitives.cpp
+@@ -970,7 +970,12 @@ SceInt32 Semaphore::wait(const ThreadStatePtr &thread, SceInt32 need_count, SceU
+             return SCE_KERNEL_OK;
+         return std::nullopt;
+     });
+-    return guest_result(r);
++    const SceInt32 res = guest_result(r);
++    const SceInt32 val_after = val;
++    if (guard.owns_lock())
++        guard.unlock();
++    retrotoollive::sem_op_trace(uid, 1, val_after, need_count, thread ? thread->id : 0);
++    return res;
+ }
+ 
+ SceInt32 Semaphore::poll(const ThreadStatePtr &thread, SceInt32 need_count) {
+@@ -992,7 +997,7 @@ bool Semaphore::try_take(const ThreadStatePtr &thread, SceInt32 need_count) {
+ }
+ 
+ SceInt32 Semaphore::signal(SceInt32 count) {
+-    const auto guard = lock();
++    auto guard = lock();
+     if (!guard)
+         return SCE_KERNEL_ERROR_UNKNOWN_SEMA_ID;
+ 
+@@ -1003,6 +1008,10 @@ SceInt32 Semaphore::signal(SceInt32 count) {
+     }
+     val += count;
+     serve();
++    const SceInt32 val_after = val;
++    if (guard.owns_lock())
++        guard.unlock();
++    retrotoollive::sem_op_trace(uid, 2, val_after, count, 0);
+ 
+     return SCE_KERNEL_OK;
+ }
+diff --git a/vita3k/libretro/CMakeLists.txt b/vita3k/libretro/CMakeLists.txt
+index b4ab0b8cb08577188a05468d0808454fc68ffb9e..06c24888c726ea00ac60169d21cb0a6becdb7939 100644
+--- a/vita3k/libretro/CMakeLists.txt
++++ b/vita3k/libretro/CMakeLists.txt
+@@ -3,6 +3,7 @@ add_library(vita3k_libretro SHARED
+ 	${CMAKE_CURRENT_SOURCE_DIR}/../interface.cpp
+ 	libretro_vita3k.cpp
+ 	libretro_input.cpp
++	libretro_mic.cpp
+ 	libretro_installer.cpp
+ 	libretro_lazy_pkg.cpp
+ 	libretro_load_overlay.cpp
+diff --git a/vita3k/libretro/libretro_input.cpp b/vita3k/libretro/libretro_input.cpp
+index 2e56aa9de7f6984ad56d846bc9ba2d75efcc4c03..08228312f268ff4e17a4554123ff7a51ae0214c1 100644
+--- a/vita3k/libretro/libretro_input.cpp
++++ b/vita3k/libretro/libretro_input.cpp
+@@ -19,6 +19,8 @@
+ #include "libretro_state.h"
+ 
+ #include <ctrl/ctrl.h>
++#include <ctrl/state.h>
++#include <emuenv/state.h>
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -234,4 +236,52 @@ void libretro_poll_input() {
+         inp.gyro_y = gy;
+         inp.gyro_z = gz;
+     }
++
++    // VITA3K_INPUT_TRACE=1: what the Vita side actually receives (touch + 6 axis),
++    // every 30 polls - the ground truth for "the pad's input arrived".
++    static const bool input_trace = std::getenv("VITA3K_INPUT_TRACE") != nullptr;
++
++    // Overlay（Vita3K 自己的系统对话框：读档/存档确认、错误框…）的触摸是另一条通路：
++    // 独立版由 SDL 前端写 emuenv.ctrl.overlay_mouse；libretro 版原来没人写 → 对话框只能
++    // 用十字键/○×，鼠标/触摸板点在 OK/取消上没反应（用户实测）。这里用 libretro 的 POINTER
++    // （= 前端的触摸）喂进去，坐标换算与独立版一致：归一化 0..1 × (960,544) 虚拟视口。
++    if (libretro.emuenv) {
++        auto &overlay_mouse = libretro.emuenv->ctrl.overlay_mouse;
++        const int16_t ptr_x = libretro.input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
++        const int16_t ptr_y = libretro.input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
++        const int16_t ptr_down = libretro.input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED);
++        const float norm_x = (static_cast<float>(ptr_x) + 0x7FFF) / (2.0f * 0x7FFF);
++        const float norm_y = (static_cast<float>(ptr_y) + 0x7FFF) / (2.0f * 0x7FFF);
++        overlay_mouse.x.store(norm_x * 960.0f, std::memory_order_relaxed);
++        overlay_mouse.y.store(norm_y * 544.0f, std::memory_order_relaxed);
++        overlay_mouse.pressed.store(ptr_down != 0, std::memory_order_relaxed);
++
++        /* 诊断：按下/松开的边沿各记一行，验证"点击是否到了 overlay"（VITA3K_INPUT_TRACE=1 时）。
++           注意：前端日志回调只解 %s（把可变参数当 char*），所以这里先 snprintf 成字符串再传 %s，
++           直接把 float 传进可变参数会被当成指针解，有崩溃风险。 */
++        static bool s_overlay_last_down = false;
++        const bool overlay_down = ptr_down != 0;
++        if (input_trace && overlay_down != s_overlay_last_down) {
++            char line[96];
++            std::snprintf(line, sizeof(line), "overlay touch: %s x=%.1f y=%.1f",
++                overlay_down ? "down" : "up", norm_x * 960.0f, norm_y * 544.0f);
++            lr_log(RETRO_LOG_INFO, "%s\n", line);
++        }
++        s_overlay_last_down = overlay_down;
++    }
++
++    // VITA3K_INPUT_TRACE=1: what the Vita side actually receives (touch + 6 axis),
++    // every 30 polls - the ground truth for "the pad's input arrived".
++    if (input_trace) {
++        static std::atomic<uint32_t> polls{ 0 };
++        if (++polls % 30 == 0) {
++            const auto &f = inp.front_touch[0];
++            const auto &b = inp.back_touch[0];
++            lr_log(RETRO_LOG_INFO,
++                "input: front=%u back=%u f0=(%d,%d) b0=(%d,%d) accel=(%.2f,%.2f,%.2f) gyro=(%.2f,%.2f,%.2f) buttons=0x%llx\n",
++                inp.front_touch_count, inp.back_touch_count, f.x, f.y, b.x, b.y,
++                inp.accel_x, inp.accel_y, inp.accel_z, inp.gyro_x, inp.gyro_y, inp.gyro_z,
++                static_cast<unsigned long long>(port_data[0].buttons));
++        }
++    }
+ }
+diff --git a/vita3k/libretro/libretro_vita3k.cpp b/vita3k/libretro/libretro_vita3k.cpp
+index ceb0d26c5ec9fcfaab6312fcce975ac3b43e7dc3..ba046361674c0c18955496ddbc31e27757d929ae 100644
+--- a/vita3k/libretro/libretro_vita3k.cpp
++++ b/vita3k/libretro/libretro_vita3k.cpp
+@@ -16,6 +16,14 @@
+ // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ #include "libretro_state.h"
++#include "libretro_mic.h"
++#include <mem/state.h>
++#include <cpu/common.h>
++#include <cpu/functions.h>
++#include <cpu/impl/interface.h>
++#include <cpu/state.h>
++#include <kernel/state.h>
++#include <kernel/thread/thread_state.h>
+ #include "libretro_core_options.h"
+ #include "libretro_text.h"
+ #include "libretro_input.h"
+@@ -29,6 +37,8 @@
+ #include "libretro_load_overlay.h"
+ 
+ #include <app/functions.h>
++#include <fstream>
++#include <cstdlib>
+ #include <camera/camera.h>
+ #include <audio/impl/libretro_audio.h>
+ #include <config/functions.h>
+@@ -70,6 +80,7 @@
+ #include <SDL3/SDL_hints.h>
+ 
+ #include <miniz.h>
++#include <chrono>
+ 
+ #include <algorithm>
+ #include <string_view>
+@@ -106,6 +117,28 @@ static bool perform_core_reset();
+ static bool present_vulkan_frame(uint64_t run_index, bool trace_this_tick);
+ static bool load_job_active();
+ 
++/* RETROTOOL 即时存档诊断用的两个探针（实现分别在 module_parent.cpp / 本文件末尾附近）。
++   只读档/存档时打开，正常游玩零开销。 */
++namespace retrotoollive {
++void set_import_trace(bool on);
++std::string import_recent(SceUID thread_id);
++void sem_trace_begin(int window_ms);
++void sem_trace_pump();
++int complete_notification_waits(EmuEnvState &emuenv);
++uint64_t audioout_take_calls();
++uint32_t audioout_last_rms_milli();
++/* 2026-12-03 21:xx：显示队列 guest 线程被读档截断后会在 1–3 秒内退出（dormant），
++   retro_run 里周期性检查并重建（实现在 SceGxm.cpp）。 */
++int revive_display_queue(EmuEnvState &emuenv, int *recreated = nullptr);
++}
++std::atomic<int32_t> &retrotoollive_last_display_add_thread();
++std::atomic<int64_t> &retrotoollive_notif_catchup_deadline_ms();
++
++/* RETROTOOL M1a：patcher 槽位 pin（实现在 SceGxm.cpp；见那里的登记表注释）。
++   mark_epoch 在存档成功后把"当前 live 的槽位"钉住；restore 在读档写完页后恢复其 refcount。 */
++void retrotoollive_pin_mark_epoch(EmuEnvState &emuenv);
++void retrotoollive_pin_restore_refcounts(EmuEnvState &emuenv);
++
+ // The renderer made while the content is prepared (Vulkan), to draw the load
+ // progress with Vita3K's overlays before there is an emulator: it becomes the
+ // emulator's renderer in finish_load, its overlays the emulator's (sco8487)
+@@ -817,6 +850,11 @@ static void lr_trace(const char *tag, const char *fmt = nullptr, ...) {
+ }
+ 
+ #ifdef _WIN32
++/* ★ 在 VEH 里绝对不能调加载器 API（GetModuleHandleEx 要拿加载器锁，异常上下文里会死锁/崩溃）。
++   所以模块基址在安装处理函数时就解析好，处理函数里只做纯算术。 */
++static uintptr_t g_lr_dll_base = 0;
++static constexpr uintptr_t LR_DLL_WINDOW = 96ull << 20; /* 诊断用的粗窗口：~96 MB */
++
+ static LONG CALLBACK lr_vectored_exception_handler(EXCEPTION_POINTERS *ep) {
+     if (!ep || !ep->ExceptionRecord)
+         return EXCEPTION_CONTINUE_SEARCH;
+@@ -849,6 +887,64 @@ static LONG CALLBACK lr_vectored_exception_handler(EXCEPTION_POINTERS *ep) {
+         p0,
+         p1);
+ 
++    /* 只对真正致命的异常补充诊断（0x40010006 是调试输出，量很大，跳过）。
++       回答三个问题：① 故障地址是否落在 guest 4 GiB 块内；② 出错模块内的偏移；
++       ③ 一个"穷人版调用栈"（扫描栈上落在本 DLL 窗口内的返回地址）。
++       只打前 3 次，避免异常风暴刷日志。 */
++    if (code == 0xC0000005 || code == 0xC00000FD || code == 0xC0000409) {
++        static int s_fatal_logged = 0;
++        if (s_fatal_logged >= 3)
++            return EXCEPTION_CONTINUE_SEARCH;
++        s_fatal_logged++;
++
++        const unsigned long tid = static_cast<unsigned long>(GetCurrentThreadId());
++
++        const char *fault_kind = "outside";
++        unsigned long long fault_guest = 0;
++        unsigned long long page_state = 0, page_protect = 0;
++        uint8_t *gbase = (libretro.emuenv && libretro.emuenv->mem.memory)
++            ? libretro.emuenv->mem.memory.get()
++            : nullptr;
++        if (gbase && p1 >= reinterpret_cast<unsigned long long>(gbase)
++            && p1 < reinterpret_cast<unsigned long long>(gbase) + (4ull << 30)) {
++            fault_kind = "guest";
++            fault_guest = p1 - reinterpret_cast<unsigned long long>(gbase);
++            MEMORY_BASIC_INFORMATION mbi{};
++            if (VirtualQuery(reinterpret_cast<const void *>(p1), &mbi, sizeof(mbi)))
++                page_state = mbi.State, page_protect = mbi.Protect;
++        }
++
++        const unsigned long long mod_rva = (g_lr_dll_base && rip >= g_lr_dll_base) ? rip - g_lr_dll_base : 0;
++        lr_log(RETRO_LOG_WARN,
++            "veh.fatal: tid=%lu code=0x%08lX addr=%s+0x%llX state=0x%llX protect=0x%llX dll_rva=0x%llX p0=%llu\n",
++            tid, code, fault_kind, fault_guest, page_state, page_protect, mod_rva, p0);
++
++        /* 穷人版调用栈：栈上落在本 DLL 窗口内的值，当候选返回地址 */
++        if (rsp && g_lr_dll_base) {
++            char frames[640] = {};
++            size_t used = 0;
++            int shown = 0;
++            for (int i = 0; i < 200 && shown < 10; i++) {
++                const unsigned long long slot = rsp + static_cast<unsigned long long>(i) * 8;
++                MEMORY_BASIC_INFORMATION mbi{};
++                if (!VirtualQuery(reinterpret_cast<const void *>(slot), &mbi, sizeof(mbi))
++                    || mbi.State != MEM_COMMIT)
++                    continue;
++                unsigned long long val = 0;
++                memcpy(&val, reinterpret_cast<const void *>(slot), sizeof(val));
++                if (val < g_lr_dll_base || val >= g_lr_dll_base + LR_DLL_WINDOW)
++                    continue;
++                const int n = snprintf(frames + used, sizeof(frames) - used, "%s0x%llx",
++                    shown ? " " : "", val - g_lr_dll_base);
++                if (n <= 0 || used + static_cast<size_t>(n) + 1 >= sizeof(frames))
++                    break;
++                used += static_cast<size_t>(n);
++                shown++;
++            }
++            lr_log(RETRO_LOG_WARN, "veh.fatal: stack_candidates=%s\n", frames[0] ? frames : "(none)");
++        }
++    }
++
+     return EXCEPTION_CONTINUE_SEARCH;
+ }
+ 
+@@ -856,10 +952,93 @@ static void lr_install_vectored_exception_handler() {
+     if (g_lr_vectored_exception_handler_handle)
+         return;
+ 
++    /* 在自己的代码地址上解析自身模块基址（此时不在异常上下文里，安全） */
++    HMODULE self = nullptr;
++    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
++                               | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++            reinterpret_cast<LPCWSTR>(&lr_vectored_exception_handler), &self)
++        && self) {
++        g_lr_dll_base = reinterpret_cast<uintptr_t>(self);
++    }
++
+     g_lr_vectored_exception_handler_handle = AddVectoredExceptionHandler(1, lr_vectored_exception_handler);
+-    lr_trace("veh.install", "handle=%p", g_lr_vectored_exception_handler_handle);
++    lr_trace("veh.install", "handle=%p dll_base=%p", g_lr_vectored_exception_handler_handle,
++        reinterpret_cast<void *>(g_lr_dll_base));
++}
++
++/* RETROTOOL 诊断：0xC0000409（ucrtbase abort）不经过 VEH，只能靠 terminate 处理器
++   拿到"是什么异常导致 abort"。装了之后 `veh.fatal` 抓不到的崩溃也能定位。 */
++namespace {
++void lr_dump_stack_candidates(const char *tag) {
++    unsigned long long rsp = 0;
++#if defined(_M_X64) || defined(__x86_64__)
++    rsp = reinterpret_cast<unsigned long long>(_AddressOfReturnAddress());
++#endif
++    if (!rsp || !g_lr_dll_base) {
++        lr_log(RETRO_LOG_WARN, "%s: no stack to scan\n", tag);
++        return;
++    }
++    char frames[640] = {};
++    size_t used = 0;
++    int shown = 0;
++    for (int i = 0; i < 200 && shown < 12; i++) {
++        const unsigned long long slot = rsp + static_cast<unsigned long long>(i) * 8;
++        MEMORY_BASIC_INFORMATION mbi{};
++        if (!VirtualQuery(reinterpret_cast<const void *>(slot), &mbi, sizeof(mbi))
++            || mbi.State != MEM_COMMIT)
++            continue;
++        unsigned long long val = 0;
++        memcpy(&val, reinterpret_cast<const void *>(slot), sizeof(val));
++        if (val < g_lr_dll_base || val >= g_lr_dll_base + LR_DLL_WINDOW)
++            continue;
++        const int n = snprintf(frames + used, sizeof(frames) - used, "%s0x%llx",
++            shown ? " " : "", val - g_lr_dll_base);
++        if (n <= 0 || used + static_cast<size_t>(n) + 1 >= sizeof(frames))
++            break;
++        used += static_cast<size_t>(n);
++        shown++;
++    }
++    lr_log(RETRO_LOG_WARN, "%s: stack_candidates=%s\n", tag, frames[0] ? frames : "(none)");
++}
++
++void lr_terminate_handler() {
++    lr_log(RETRO_LOG_WARN, "terminate: tid=%lu\n", static_cast<unsigned long>(GetCurrentThreadId()));
++    if (auto e = std::current_exception()) {
++        try {
++            std::rethrow_exception(e);
++        } catch (const std::exception &ex) {
++            lr_log(RETRO_LOG_WARN, "terminate: what=%s\n", ex.what());
++        } catch (...) {
++            lr_log(RETRO_LOG_WARN, "terminate: non-std exception\n");
++        }
++    } else {
++        lr_log(RETRO_LOG_WARN, "terminate: no active exception (noexcept violation or joinable thread destroyed)\n");
++    }
++    lr_dump_stack_candidates("terminate");
++    std::abort();
+ }
+ 
++void lr_invalid_parameter_handler(const wchar_t *expr, const wchar_t *func, const wchar_t *file,
++    unsigned int line, uintptr_t) {
++    char eb[256] = {}, fb[256] = {};
++    if (expr) WideCharToMultiByte(CP_UTF8, 0, expr, -1, eb, sizeof(eb), nullptr, nullptr);
++    if (func) WideCharToMultiByte(CP_UTF8, 0, func, -1, fb, sizeof(fb), nullptr, nullptr);
++    lr_log(RETRO_LOG_WARN, "invalid_parameter: func=%s expr=%s line=%u\n", fb, eb, line);
++    lr_dump_stack_candidates("invalid_parameter");
++    std::abort();
++}
++} // namespace
++
++static void lr_install_crash_diagnostics() {
++    std::set_terminate(lr_terminate_handler);
++#ifndef NDEBUG
++#else
++    _set_invalid_parameter_handler(lr_invalid_parameter_handler);
++#endif
++    lr_trace("crashdiag.install", "terminate handler installed");
++}
++
++
+ static void lr_remove_vectored_exception_handler() {
+     if (!g_lr_vectored_exception_handler_handle)
+         return;
+@@ -868,6 +1047,8 @@ static void lr_remove_vectored_exception_handler() {
+     lr_trace("veh.remove", "handle=%p", g_lr_vectored_exception_handler_handle);
+     g_lr_vectored_exception_handler_handle = nullptr;
+ }
++#else
++static void lr_install_crash_diagnostics() {}
+ #endif
+ 
+ static void libretro_init_paths() {
+@@ -1349,6 +1530,9 @@ static void context_reset_opengl() {
+ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_state, vk::Image surface,
+     vk::Format surface_format, const void *pixels, uint32_t pitch, uint32_t ox, uint32_t oy, uint32_t w, uint32_t h);
+ 
++// counts failed frames and asks the frontend to restart once the device is gone
++static void note_presentation_failure(const char *what);
++
+ // The game's start image (sce_sys/pic0.png), as upstream's
+ // prepare_game_launch_overlay sets it up: the render thread shows it until the
+ // game's first frame. Vulkan only, the only renderer the core draws Vita3K's
+@@ -1430,6 +1614,11 @@ static void context_reset_finalize() {
+             while (libretro.render_thread_running.load()) {
+                 if (!emuenv.renderer)
+                     break;
++                /* A Vulkan or VMA failure in one frame used to unwind out of
++                   this thread, where nobody catches it: std::terminate and the
++                   whole process as 0xC0000409 (the VEH sees 0xE06D7363). The
++                   message is what we need; the crash is not. */
++                try {
+                 emuenv.renderer->should_display = false;
+                 renderer::process_batches(*emuenv.renderer, emuenv.renderer->features, emuenv.mem, emuenv.cfg);
+ 
+@@ -1474,6 +1663,15 @@ static void context_reset_finalize() {
+                                 static_cast<uint32_t>(frame.image_size.x), static_cast<uint32_t>(frame.image_size.y));
+                     }
+                 }
++                } catch (const std::exception &e) {
++                    // a lost device lands here every frame; note_ asks for a
++                    // restart once it has seen a few of them
++                    note_presentation_failure(e.what());
++                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
++                } catch (...) {
++                    note_presentation_failure("render thread: unknown exception");
++                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
++                }
+             }
+         });
+     }
+@@ -1550,15 +1748,62 @@ static struct {
+     std::array<vk::Framebuffer, 3> overlay_framebuffers;
+ } s_present;
+ 
++// Debug frames (VITA3K_DUMP_SURFACE=<frame index>): the game's surface as
++// the game left it, and the image this hands to retro_run, written out side
++// by side. Their own buffers on purpose: the presentation's staging buffer
++// is reused for CPU frames of any size, which is what crashed the first
++// version of this, and these are mapped for the whole dump frame.
++static struct {
++    vkutil::Buffer surface;
++    vkutil::Buffer presented;
++} s_dump;
++
+ // Render thread: the surface's [offset, offset + size) into a free image of
+ // s_present (or, without a surface, the RGBA8 frame at pixels, pitch in
+ // pixels), Vita3K's overlays over it when any is shown (the system dialogs,
+ // trophy and shader notices: upstream's render_frame draws them over the frame
+ // in the same place), and that published to retro_run. Without a surface
+ // (before the game's first frame) the overlays are drawn over black.
+-static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_state, vk::Image surface,
++static void libretro_copy_frame_for_presentation_impl(renderer::vulkan::VKState &vk_state, vk::Image surface,
+     vk::Format surface_format, const void *pixels, uint32_t pitch, uint32_t ox, uint32_t oy, uint32_t w, uint32_t h) {
++    lr_log(RETRO_LOG_INFO, "present-src: fmt=%d w=%u h=%u ox=%u oy=%u pixels=%d\n", (int)surface_format, w, h, ox, oy, pixels ? 1 : 0);
+     vk_state.update_overlays();
++    static int s_frame_count = 0;
++    static int s_dump_at = -1;
++    static int s_dump_every = 0;
++    static int s_dump_count = 1;
++    static int s_dumped = 0;
++    ++s_frame_count;
++    if (s_dump_at < 0) {
++        const char *env = std::getenv("VITA3K_DUMP_SURFACE");
++        const char *every = std::getenv("VITA3K_DUMP_EVERY");
++        const char *count = std::getenv("VITA3K_DUMP_COUNT");
++        s_dump_at = env ? std::atoi(env) : 0;
++        s_dump_every = every ? std::atoi(every) : 0;
++        s_dump_count = count ? std::atoi(count) : 1;
++        lr_log(RETRO_LOG_INFO, "dump: VITA3K_DUMP_SURFACE=%d every=%d count=%d present=%d\n", s_dump_at,
++            s_dump_every, s_dump_count, std::getenv("VITA3K_DUMP_PRESENT") ? 1 : 0);
++    }
++    const bool dump_due = s_dump_at > 0 && s_dumped < s_dump_count
++        && s_frame_count >= s_dump_at
++        && (s_dump_every <= 0 ? s_frame_count == s_dump_at
++                              : (s_frame_count - s_dump_at) % s_dump_every == 0);
++    const bool dump_surface = dump_due && surface && w > 0 && h > 0 && w <= 4096 && h <= 4096;
++    const bool dump_present = dump_surface && std::getenv("VITA3K_DUMP_PRESENT");
++    if (dump_surface) {
++        const vk::DeviceSize dump_size = static_cast<vk::DeviceSize>(w) * h * 4;
++        const auto ensure = [&](vkutil::Buffer &buffer) {
++            if (buffer.buffer && buffer.size >= dump_size)
++                return;
++            // its move assignment does not free the buffer it replaces
++            buffer.destroy();
++            buffer = vkutil::Buffer(dump_size);
++            buffer.init_buffer(vk::BufferUsageFlagBits::eTransferDst, vkutil::vma_mapped_alloc);
++        };
++        ensure(s_dump.surface);
++        if (dump_present)
++            ensure(s_dump.presented);
++    }
+     bool has_overlays = false;
+     if (vk_state.overlay_manager) {
+         vk_state.overlay_manager->lock_shared();
+@@ -1645,6 +1890,15 @@ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_s
+         ? vk::ArrayProxy<const vk::ImageMemoryBarrier>(before_all)
+         : vk::ArrayProxy<const vk::ImageMemoryBarrier>(before_all[0]);
+     cmd.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, before);
++    if (dump_surface) {
++        const vk::BufferImageCopy dump_region{
++            .bufferOffset = 0, .bufferRowLength = 0, .bufferImageHeight = 0,
++            .imageSubresource = { vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
++            .imageOffset = { static_cast<int32_t>(ox), static_cast<int32_t>(oy), 0 },
++            .imageExtent = { w, h, 1 },
++        };
++        cmd.copyImageToBuffer(surface, vk::ImageLayout::eGeneral, s_dump.surface.buffer, dump_region);
++    }
+     if (surface && surface_format == vk::Format::eR8G8B8A8Srgb) {
+         // a game drawing with gamma correction has an sRGB surface. Upstream
+         // shows it through a UNORM view, its bytes as they are; a blit would
+@@ -1720,6 +1974,15 @@ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_s
+         .image = image.image, .subresourceRange = range };
+     cmd.pipelineBarrier(has_overlays ? vk::PipelineStageFlagBits::eColorAttachmentOutput : vk::PipelineStageFlagBits::eTransfer,
+         vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, after);
++    if (dump_present) {
++        const vk::BufferImageCopy present_region{
++            .bufferOffset = 0, .bufferRowLength = 0, .bufferImageHeight = 0,
++            .imageSubresource = { vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
++            .imageOffset = { 0, 0, 0 },
++            .imageExtent = { w, h, 1 },
++        };
++        cmd.copyImageToBuffer(image.image, vk::ImageLayout::eGeneral, s_dump.presented.buffer, present_region);
++    }
+     cmd.end();
+ 
+     vk::SubmitInfo submit{};
+@@ -1729,6 +1992,60 @@ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_s
+     // command buffer is recorded anew
+     (void)vk_state.device.waitForFences(s_present.fence, VK_TRUE, std::numeric_limits<uint64_t>::max());
+     vk_state.device.resetFences(s_present.fence);
++    if (dump_surface) {
++        try {
++            const vk::DeviceSize bytes = static_cast<vk::DeviceSize>(w) * h * 4;
++            const auto write_out = [&](vkutil::Buffer &buffer, const char *what) {
++                const vma::AllocationInfo info = vk_state.allocator.getAllocationInfo(buffer.allocation);
++                const vk::MappedMemoryRange mapped{ .memory = info.deviceMemory, .offset = info.offset,
++                    .size = VK_WHOLE_SIZE };
++                vk_state.device.invalidateMappedMemoryRanges(mapped);
++                const std::string path = std::string(what) + "_dump_" + std::to_string(s_frame_count) + ".raw";
++                std::ofstream out(path, std::ios::binary);
++                out.write(static_cast<const char *>(buffer.mapped_data), static_cast<std::streamsize>(bytes));
++            };
++            write_out(s_dump.surface, "surface");
++            if (dump_present)
++                write_out(s_dump.presented, "present");
++            // the whole frame's colours, and what its alpha is: an alpha of 0
++            // or 1 all over would make a compositing bug show as a white veil
++            const auto stats = [&](const void *data, const char *what) {
++                const auto *px = static_cast<const uint8_t *>(data);
++                std::array<int, 4> lo{ 255, 255, 255, 255 }, hi{ 0, 0, 0, 0 };
++                std::array<int64_t, 4> sum{ 0, 0, 0, 0 };
++                int64_t zero_alpha = 0, opaque = 0;
++                const int64_t pixels = static_cast<int64_t>(w) * h;
++                for (int64_t i = 0; i < pixels; ++i) {
++                    for (int c = 0; c < 4; ++c) {
++                        const int v = px[i * 4 + c];
++                        lo[c] = std::min(lo[c], v);
++                        hi[c] = std::max(hi[c], v);
++                        sum[c] += v;
++                    }
++                    zero_alpha += px[i * 4 + 3] == 0;
++                    opaque += px[i * 4 + 3] == 255;
++                }
++                lr_log(RETRO_LOG_INFO, "dump: %s frame=%d r=%d..%d/%lld g=%d..%d/%lld b=%d..%d/%lld a=%d..%d/%lld zero_a=%lld opaque=%lld\n",
++                    what, s_frame_count, lo[0], hi[0], (long long)(sum[0] / pixels), lo[1], hi[1], (long long)(sum[1] / pixels),
++                    lo[2], hi[2], (long long)(sum[2] / pixels), lo[3], hi[3], (long long)(sum[3] / pixels),
++                    (long long)zero_alpha, (long long)opaque);
++                for (int k = 0; k < 4; ++k) {
++                    const int64_t at = (static_cast<int64_t>(h) * (k + 1) / 5) * w + (w * (k + 1) / 5);
++                    const auto *p = px + at * 4;
++                    lr_log(RETRO_LOG_INFO, "dump: %s frame=%d [%d,%d]=(%u,%u,%u,%u)\n", what, s_frame_count,
++                        static_cast<int>(at % w), static_cast<int>(at / w), p[0], p[1], p[2], p[3]);
++                }
++            };
++            stats(s_dump.surface.mapped_data, "surface");
++            if (dump_present)
++                stats(s_dump.presented.mapped_data, "present");
++            std::ofstream meta("surface_dump.txt", std::ios::app);
++            meta << w << " " << h << " fmt=" << static_cast<int>(surface_format) << " ox=" << ox << " oy=" << oy
++                 << " frame=" << s_frame_count << "\n";
++            ++s_dumped;
++        } catch (...) {
++        }
++    }
+ 
+     std::lock_guard<std::mutex> lock(libretro.rendered_frame_mutex);
+     s_present.published = target;
+@@ -1740,6 +2057,54 @@ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_s
+     libretro.has_new_frame = true;
+ }
+ 
++// A lost device (a driver error, a GPU fault) makes every later Vulkan call
++// fail, so the render thread can only spin and the picture freezes. Three
++// failed frames in a row are worth a restart request: the frontend then saves
++// and reopens the content, on OpenGL.
++static std::atomic<int> s_presentation_failures{ 0 };
++static std::atomic<bool> s_shutdown_requested{ false };
++
++static void note_presentation_failure(const char *what) {
++    static std::atomic<int> logged{ 0 };
++    if (logged++ < 16)
++        lr_log(RETRO_LOG_ERROR, "present: %s\n", what);
++    if (++s_presentation_failures < 3 || s_shutdown_requested.exchange(true))
++        return;
++    lr_log(RETRO_LOG_ERROR, "present: the device is gone after %d failed frames, asking the frontend to restart\n",
++        s_presentation_failures.load());
++    // what the GPU tripped on, from VK_EXT_device_fault (fault type, address, shader PC)
++    libretro_log_device_fault();
++    if (libretro.environ_cb)
++        libretro.environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++}
++
++// One frame's presentation. Its work happens on the render thread, where a
++// Vulkan/VMA failure would otherwise reach nobody and end the process as
++// 0xC0000409 (the VEH in this file saw an uncaught 0xE06D7363 there); the
++// message is worth keeping, the crash is not.
++static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_state, vk::Image surface,
++    vk::Format surface_format, const void *pixels, uint32_t pitch, uint32_t ox, uint32_t oy, uint32_t w, uint32_t h) {
++    try {
++        // VITA3K_FORCE_SHUTDOWN_AFTER=<seconds>: test hook for the recovery
++        // path below (a real device loss cannot be timed on purpose)
++        if (const char *force = std::getenv("VITA3K_FORCE_SHUTDOWN_AFTER")) {
++            static const auto started = std::chrono::steady_clock::now();
++            static const double after = std::atof(force);
++            if (after > 0 && std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() > after
++                && s_presentation_failures.load() < 3) {
++                note_presentation_failure("forced by VITA3K_FORCE_SHUTDOWN_AFTER");
++                return;
++            }
++        }
++        libretro_copy_frame_for_presentation_impl(vk_state, surface, surface_format, pixels, pitch, ox, oy, w, h);
++        s_presentation_failures = 0;
++    } catch (const std::exception &e) {
++        note_presentation_failure(e.what());
++    } catch (...) {
++        note_presentation_failure("unknown exception in the frame copy");
++    }
++}
++
+ static void libretro_free_presentation_images(renderer::vulkan::VKState *vk_state) {
+     if (vk_state)
+         vk_state->device.waitIdle();
+@@ -1761,6 +2126,10 @@ static void libretro_free_presentation_images(renderer::vulkan::VKState *vk_stat
+         image = vkutil::Image();
+     s_present.staging.destroy();
+     s_present.staging = vkutil::Buffer();
++    s_dump.surface.destroy();
++    s_dump.surface = vkutil::Buffer();
++    s_dump.presented.destroy();
++    s_dump.presented = vkutil::Buffer();
+     if (vk_state && s_present.pool) {
+         vk_state->device.destroyFence(s_present.fence);
+         vk_state->device.destroyCommandPool(s_present.pool);
+@@ -2413,7 +2782,7 @@ RETRO_API void retro_get_system_info(struct retro_system_info *info) {
+     info->library_name = "Vita3K";
+     // Upstream Vita3K's version and build number, as its builds are named
+     // ("v0.2.1 4123"), and the upstream commit (upstream.version)
+-    static const std::string version = fmt::format("{} {} {}", app_version, app_number, app_hash);
++    static const std::string version = fmt::format("{} {} {}-ttver1-20261216", app_version, app_number, app_hash);
+     info->library_version = version.c_str();
+     info->valid_extensions = "vpk|zip|pkg|bin|pup";
+     info->need_fullpath = true;
+@@ -2468,6 +2837,9 @@ static bool frontend_signal_stack_saved = false;
+ #endif
+ 
+ RETRO_API void retro_init(void) {
++    /* 询问一次前端麦克风接口：可用性写日志，便于确认 SceAudioIn 的桥接通路 */
++    LibretroMic::Available();
++
+ #ifndef _WIN32
+     frontend_signal_stack_saved = sigaltstack(nullptr, &frontend_signal_stack) == 0;
+ #endif
+@@ -2486,6 +2858,8 @@ RETRO_API void retro_init(void) {
+     libretro_init_paths();
+ #ifdef _WIN32
+     lr_install_vectored_exception_handler();
++    /* 0xC0000409（abort）不经过 VEH，靠 terminate 处理器定位 */
++    lr_install_crash_diagnostics();
+ #endif
+     libretro_init_input_descriptors();
+     libretro_setup_controller_info();
+@@ -3378,6 +3752,22 @@ static bool present_vulkan_frame(uint64_t run_index, bool trace_this_tick) {
+     return true;
+ }
+ 
++/* 读前端核心选项：用于"前端→核心"传参。环境变量不可靠——MSVC 运行时会缓存环境副本，
++   核心 DLL 载入后再 SetEnvironmentVariable 就看不到了。 */
++static std::string lr_get_var(const char *key) {
++    if (!libretro.environ_cb || !key)
++        return {};
++    retro_variable var{};
++    var.key = key;
++    var.value = nullptr;
++    if (libretro.environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++        return std::string(var.value);
++    return {};
++}
++// 内核状态探针的帧级钩子（恢复后延时对比），定义见下方「内核状态探针」一节
++static void lr_kstate_tick();
++static bool lr_kstate_enabled();
++
+ RETRO_API void retro_run(void) {
+     if (s_job.active) {
+         run_load_job();
+@@ -3399,6 +3789,271 @@ RETRO_API void retro_run(void) {
+             libretro.render_thread ? 1 : 0);
+     }
+ 
++    /* 存档可行性探针（RETROTOOL_MEM_PROBE=1）：每 5 秒统计"已提交页数"，估算快照体积。
++       4 GiB 只是地址空间；真正的存档只需已提交页。 */
++    lr_kstate_tick();
++    /* RETROTOOL 2026-12-03 21:xx：读档把显示回调截断在中间后，guest 侧 SceGxmDisplayQueue 线程
++       会在 1–3 秒内 dormant/退出；宿主显示线程虽然活着，但在等一个没人再消费的队列 →
++       画面永久冻结（20:24 实测；m1a 三轮同现象）。每 30 帧查一次，死了就重建 guest 线程。
++       只在队列没被 abort（游戏没在关 GXM）时做，避免和 sceGxmTerminate 抢。 */
++    static const bool revive_loop = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_REVIVE_DISPLAY");
++        return v && v[0] == '1';
++    }();
++    if (revive_loop && (run_index % 30) == 0) {
++        auto &gxm_rt = libretro.emuenv->gxm;
++        if (gxm_rt.display_queue_thread > 0 && !gxm_rt.display_queue.is_aborted()) {
++            if (retrotoollive::revive_display_queue(*libretro.emuenv, nullptr) == 1)
++                lr_log(RETRO_LOG_INFO, "RETROTOOL display revive: revived from retro_run at run=%llu\n",
++                    static_cast<unsigned long long>(run_index));
++        }
++    }
++    /* 音频诊断（读档后 BGM 消失排查）：每秒打一次"输出调用次数 + RMS"。
++       calls/s 掉到 0 = 游戏不再送音频；calls/s 正常但 rms≈0 = 送的是静音。 */
++    if (lr_kstate_enabled() && (run_index % 60) == 0) {
++        const uint64_t ac = retrotoollive::audioout_take_calls();
++        lr_log(RETRO_LOG_INFO, "audiostat: calls/s=%llu rms=%u/1000\n",
++            static_cast<unsigned long long>(ac), retrotoollive::audioout_last_rms_milli());
++    }
++    /* 注意（2026-12-03 00:10 实测）：这里曾经做过"读档后 4 秒内每 250ms 补完成 GPU 通知等待"
++       的兜底，结果主线程在 +1.4s 被放行后 abort、随后宿主 0xC0000005。原因是它把
++       "渲染器还没写"的通知值直接写成目标值，主线程以为这一帧已完成就往下走。
++       已回退：通知等待只在**恢复那一刻**补完成（unserialize 里的 complete_notification_waits），
++       不在恢复之后反复插手。 */
++    if (run_index % 300 == 0 && getenv("RETROTOOL_MEM_PROBE")) {
++        auto &mem_state = libretro.emuenv->mem;
++        size_t set_bits = 0;
++        for (uint32_t w : mem_state.allocator.words)
++            set_bits += static_cast<size_t>(__popcnt(w));
++        /* 位图只是"预留/已分配"，真正要写盘的是**已提交**的页：
++           直接问系统这块 4 GiB 预留区里哪些页是 MEM_COMMIT。 */
++        uint64_t committed_bytes = 0;
++        uint8_t *base = mem_state.memory.get();
++        uint8_t *cur = base;
++        uint8_t *end = base + (4ull << 30);
++        while (cur < end) {
++            MEMORY_BASIC_INFORMATION mbi;
++            if (VirtualQuery(cur, &mbi, sizeof(mbi)) == 0)
++                break;
++            uint8_t *region_end = static_cast<uint8_t *>(mbi.BaseAddress) + mbi.RegionSize;
++            if (mbi.State == MEM_COMMIT)
++                committed_bytes += mbi.RegionSize;
++            cur = region_end > cur ? region_end : cur + 0x1000;
++        }
++        lr_log(RETRO_LOG_INFO, "memprobe: bitmap_pages=%zu(%.0f MB) committed=%.1f MB\n",
++            set_bits, (set_bits * 4096.0) / (1024.0 * 1024.0), committed_bytes / (1024.0 * 1024.0));
++    }
++    /* 存档压缩率探针（RETROTOOL_MEM_COMPRESS=1）：抽样统计零页比例与压缩率。
++       抽样步长 1/64 页，避免把整个 535 MB 全扫全压（会拖慢/撑爆内存）。 */
++    if (run_index % 300 == 0 && getenv("RETROTOOL_MEM_COMPRESS")) {
++        auto &mem_state = libretro.emuenv->mem;
++        uint8_t *base = mem_state.memory.get();
++        uint8_t *end = base + (4ull << 30);
++        const size_t STRIDE = 64;
++        size_t committed_pages = 0, sampled = 0, zero_sampled = 0;
++        std::vector<uint8_t> sample;
++        sample.reserve((640u << 20) / STRIDE);
++
++        uint8_t *cur = base;
++        while (cur < end) {
++            MEMORY_BASIC_INFORMATION mbi;
++            if (VirtualQuery(cur, &mbi, sizeof(mbi)) == 0)
++                break;
++            uint8_t *region_end = static_cast<uint8_t *>(mbi.BaseAddress) + mbi.RegionSize;
++            if (mbi.State == MEM_COMMIT) {
++                for (uint8_t *p = cur; p + 0x1000 <= region_end; p += 0x1000) {
++                    committed_pages++;
++                    if ((committed_pages % STRIDE) != 0)
++                        continue;
++                    sampled++;
++                    bool all_zero = true;
++                    for (size_t i = 0; i < 0x1000; i += 8) {
++                        if (*reinterpret_cast<uint64_t *>(p + i) != 0) { all_zero = false; break; }
++                    }
++                    if (all_zero) { zero_sampled++; continue; }   // 零页不用进样本
++                    sample.insert(sample.end(), p, p + 0x1000);
++                }
++            }
++            cur = region_end > cur ? region_end : cur + 0x1000;
++        }
++
++        const double raw_mb = committed_pages * 4096.0 / 1048576.0;
++        const double zero_pct = sampled ? (100.0 * zero_sampled / sampled) : 0.0;
++        lr_log(RETRO_LOG_INFO, "memcompress: committed=%.0f MB  zero=%.1f%%  sample=%.1f MB\n",
++            raw_mb, zero_pct, sample.size() / 1048576.0);
++        if (!sample.empty()) {
++            mz_ulong src_len = static_cast<mz_ulong>(sample.size());
++            mz_ulong dst_len = mz_compressBound(src_len);
++            std::vector<uint8_t> out(dst_len);
++            const auto t0 = std::chrono::steady_clock::now();
++            int rc = mz_compress2(out.data(), &dst_len, sample.data(), src_len, 1);
++            const double ms = std::chrono::duration<double, std::milli>(
++                std::chrono::steady_clock::now() - t0).count();
++            if (rc == MZ_OK && dst_len) {
++                const double ratio = static_cast<double>(src_len) / dst_len;
++                /* 非零页总量 = committed × (1 - zero%)；按该比例估算整份压缩后体积 */
++                const double nonzero_mb = raw_mb * (1.0 - zero_pct / 100.0);
++                lr_log(RETRO_LOG_INFO,
++                    "memcompress: level1 %0.1f MB -> %.1f MB (x%.2f) in %.0f ms; est_full=%.0f MB (nonzero %.0f MB / %.2f)\n",
++                    src_len / 1048576.0, dst_len / 1048576.0, ratio, ms,
++                    nonzero_mb / ratio, nonzero_mb, ratio);
++            }
++        }
++    }
++    /* ---- 倒带可行性标定（分帧扫描版） ----
++       目的：给出"这个游戏能不能开倒带"的实测判据，并避免卡顿。
++       做法：每帧只扫 4 MB（约 1–2 ms），累积约 1 秒完成一次"样本"；
++             样本之间隔 5 秒，相邻样本比较页校验和得到**稳态脏页率**；
++             关键帧体积 = 非零内容按抽样压缩比折算。
++       判定：预估 10 秒倒带窗口 = 关键帧 + 2 个增量；<= 阈值则可用。
++       结果同时写 notes\rewind-calib.txt（路径可用 RETROTOOL_CALIB_OUT 覆盖）供前端读取。 */
++    {
++        struct CalibState {
++            bool active = false;
++            bool scanning = false;
++            uint8_t *cursor = nullptr;
++            size_t busy_frames = 0;
++            uint64_t last_finish = 0;
++            int samples = 0;
++            size_t committed = 0, nonzero = 0, zero = 0;
++            std::vector<uint32_t> hashes;
++            std::vector<uint32_t> prev_hash;
++            std::vector<uint8_t> used;
++            std::vector<uint8_t> prev_used;
++            std::vector<uint8_t> sample;
++            double ratio = 2.0;
++        };
++        static CalibState calib;
++        /* 每帧重新判断：前端是在"载入过程中"才把环境变量设上的，
++           如果只判断一次（载入期已经跑过帧），就会永远认为标定关闭。 */
++        if ((run_index % 300) == 0) {
++            static int logged = 0;
++            if (logged < 3) {
++                logged++;
++                std::string v = lr_get_var("retrotoollive_rewind_calib");
++                std::string o = lr_get_var("retrotoollive_calib_out");
++                lr_log(RETRO_LOG_INFO, "calibvar: flag=%s out=%s\n",
++                    v.empty() ? "(empty)" : v.c_str(), o.empty() ? "(empty)" : o.c_str());
++            }
++        }
++        calib.active = !lr_get_var("retrotoollive_rewind_calib").empty();
++
++        if (calib.active && libretro.emuenv && run_index > 120) {
++            const size_t MAX_SAMPLE_BYTES = 2u << 20;   // 压缩抽样上限 2 MB
++            if (!calib.scanning && (calib.last_finish == 0 || run_index - calib.last_finish >= 300)) {
++                calib.scanning = true;
++                calib.cursor = libretro.emuenv->mem.memory.get();
++                calib.committed = calib.nonzero = calib.zero = 0;
++                calib.hashes.clear();
++                calib.used.clear();
++                calib.sample.clear();
++                calib.busy_frames = 0;
++            }
++            if (calib.scanning) {
++                uint8_t *base = libretro.emuenv->mem.memory.get();
++                uint8_t *end = base + (4ull << 30);
++                size_t budget = 4u << 20;   // 每帧最多扫 4 MB
++                calib.busy_frames++;
++                while (calib.cursor < end) {
++                    MEMORY_BASIC_INFORMATION mbi;
++                    if (VirtualQuery(calib.cursor, &mbi, sizeof(mbi)) == 0) { calib.cursor = end; break; }
++                    uint8_t *region_end = static_cast<uint8_t *>(mbi.BaseAddress) + mbi.RegionSize;
++                    const DWORD prot = mbi.Protect & 0xFF;
++                    const bool readable = (prot == PAGE_READONLY) || (prot == PAGE_READWRITE) ||
++                                          (prot == PAGE_EXECUTE_READ) || (prot == PAGE_EXECUTE_READWRITE) ||
++                                          (prot == PAGE_WRITECOPY) || (prot == PAGE_EXECUTE_WRITECOPY);
++                    if (mbi.State != MEM_COMMIT || !readable) {
++                        /* 未映射/不可读的页不属于快照内容，直接跳过，不占预算 */
++                        calib.cursor = region_end > calib.cursor ? region_end : calib.cursor + 0x1000;
++                        continue;
++                    }
++                    uint8_t *p = calib.cursor;
++                    while (p + 0x1000 <= region_end && budget >= 0x1000) {
++                        budget -= 0x1000;
++                        calib.committed++;
++                        bool all_zero = true;
++                        for (size_t i = 0; i < 0x1000; i += 8) {
++                            if (*reinterpret_cast<uint64_t *>(p + i) != 0) { all_zero = false; break; }
++                        }
++                        if (all_zero) {
++                            calib.zero++;
++                            calib.hashes.push_back(0);
++                            calib.used.push_back(0);
++                        } else {
++                            calib.nonzero++;
++                            calib.used.push_back(1);
++                            calib.hashes.push_back(static_cast<uint32_t>(mz_crc32(0, p, 0x1000)));
++                            if (calib.sample.size() < MAX_SAMPLE_BYTES && (calib.nonzero % 64) == 0)
++                                calib.sample.insert(calib.sample.end(), p, p + 0x1000);
++                        }
++                        p += 0x1000;
++                    }
++                    calib.cursor = p;   // 预算用完就停在页边界，下一帧接着扫（不能跳到区域末尾）
++                    if (budget < 0x1000) break;
++                }
++
++                if (calib.cursor >= end) {
++                    /* 一次样本扫完：算脏页、压缩比、10 秒预估 */
++                    size_t changed = 0;
++                    if (!calib.prev_hash.empty() && calib.prev_hash.size() == calib.hashes.size()) {
++                        for (size_t i = 0; i < calib.hashes.size(); i++) {
++                            if (calib.used[i] && calib.prev_used[i] && calib.hashes[i] != calib.prev_hash[i])
++                                changed++;
++                        }
++                    }
++                    if (!calib.sample.empty()) {
++                        mz_ulong src_len = static_cast<mz_ulong>(calib.sample.size());
++                        mz_ulong dst_len = mz_compressBound(src_len);
++                        std::vector<uint8_t> out(dst_len);
++                        if (mz_compress2(out.data(), &dst_len, calib.sample.data(), src_len, 1) == MZ_OK && dst_len)
++                            calib.ratio = static_cast<double>(src_len) / dst_len;
++                    }
++                    const double nonzero_mb = calib.nonzero * 4096.0 / 1048576.0;
++                    const double changed_mb = changed * 4096.0 / 1048576.0;
++                    const double keyframe_mb = nonzero_mb / (calib.ratio > 0.1 ? calib.ratio : 2.0);
++                    const double delta5_mb = changed_mb / (calib.ratio > 0.1 ? calib.ratio : 2.0);
++                    const double est10 = keyframe_mb + 2.0 * delta5_mb;
++                    const double threshold = 256.0;
++                    lr_log(RETRO_LOG_INFO,
++                        "rewindcalib: #%d committed=%.0fMB nonzero=%.0fMB zero=%.1f%% changed=%zu(%.1fMB) ratio=%.2f frames=%zu => keyframe=%.0fMB delta5=%.1fMB est10=%.0fMB %s\n",
++                        calib.samples, calib.committed * 4096.0 / 1048576.0, nonzero_mb,
++                        calib.committed ? 100.0 * calib.zero / calib.committed : 0.0,
++                        changed, changed_mb, calib.ratio, calib.busy_frames,
++                        keyframe_mb, delta5_mb, est10, est10 <= threshold ? "ENABLE" : "DISABLE");
++
++                    /* 结果落盘：前端读这个文件决定是否给用户开倒带 */
++                    {
++                        std::string path = lr_get_var("retrotoollive_calib_out");
++                        if (path.empty()) {
++                            const char *env_out = getenv("RETROTOOL_CALIB_OUT");
++                            path = env_out ? env_out : "rewind-calib.txt";
++                        }
++                        std::ofstream f(path, std::ios::trunc);
++                        if (f.is_open()) {
++                            f << "samples=" << calib.samples << "\n"
++                              << "committed_mb=" << (calib.committed * 4096.0 / 1048576.0) << "\n"
++                              << "nonzero_mb=" << nonzero_mb << "\n"
++                              << "zero_pct=" << (calib.committed ? 100.0 * calib.zero / calib.committed : 0.0) << "\n"
++                              << "changed_pages=" << changed << "\n"
++                              << "changed_mb=" << changed_mb << "\n"
++                              << "ratio=" << calib.ratio << "\n"
++                              << "keyframe_mb=" << keyframe_mb << "\n"
++                              << "delta5_mb=" << delta5_mb << "\n"
++                              << "est10s_mb=" << est10 << "\n"
++                              << "threshold_mb=" << threshold << "\n"
++                              << "rewind=" << (est10 <= threshold ? "enable" : "disable") << "\n";
++                        }
++                    }
++
++                    calib.prev_hash.swap(calib.hashes);
++                    calib.prev_used.swap(calib.used);
++                    calib.samples++;
++                    calib.last_finish = run_index;
++                    calib.scanning = false;
++                }
++            }
++        }
++    }
+     // the trophy list, every few seconds of play
+     if (libretro.app_started && run_index % 180 == 0)
+         refresh_trophy_options(*libretro.emuenv);
+@@ -3442,11 +4097,16 @@ RETRO_API void retro_run(void) {
+     if (libretro.app_started)
+         libretro_vblank_tick(emuenv);
+ 
++    static double s_pb_ms = 0.0, s_pres_ms = 0.0;
++    static int s_timing_frames = 0;
++    auto t_pb0 = std::chrono::steady_clock::now();
+     if (libretro.active_context != RETRO_HW_CONTEXT_VULKAN
+         && libretro.renderer_ready && emuenv.renderer) {
+         emuenv.renderer->should_display = false;
+         renderer::process_batches(*emuenv.renderer, emuenv.renderer->features, emuenv.mem, emuenv.cfg);
+     }
++    auto t_pb1 = std::chrono::steady_clock::now();
++    s_pb_ms += std::chrono::duration<double, std::milli>(t_pb1 - t_pb0).count();
+ 
+     auto &vkp = libretro.vk_presentation;
+     const auto *vulkan = vkp.vulkan;
+@@ -3559,6 +4219,10 @@ RETRO_API void retro_run(void) {
+                     static_cast<float>(width), static_cast<float>(height), fbo);
+         }
+ 
++        auto t_pr1 = std::chrono::steady_clock::now();
++        s_pres_ms += std::chrono::duration<double, std::milli>(t_pr1 - t_pb1).count();
++        if (++s_timing_frames % 120 == 0)
++            lr_log(RETRO_LOG_INFO, "timing: process_batches=%.2fms present=%.2fms\n", s_pb_ms / 120.0, s_pres_ms / 120.0), s_pb_ms = 0.0, s_pres_ms = 0.0;
+         report_frame_size(width, height);
+         libretro.video_cb(RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
+     } else {
+@@ -3924,22 +4588,1302 @@ static void read_core_options() {
+     });
+ }
+ 
++/* ================= 即时存档（实验版 v2：页清单 + 位图 + 非零页数据） =================
++   只覆盖"客户机内存"，不含 CPU 上下文/内核对象/GPU 状态——实测只靠它恢复会导致画面冻结或死锁
++   （见 handover/3.26）。v2 相比 v1 的改进：
++     · 记录**全部已提交页的地址**（页清单），恢复时能把这些页正确处理；
++     · 位图标记哪些页有数据（非零页），其余页恢复时**清 0**——v1 漏了这一步，会残留"未来"内容。
++   格式：Header + N×uint32(addr) + bitmap[(N+7)/8] + M×4096(非零页数据)
++*/
++/* RETROTOOL 即时存档：读档后重置"设备侧"的宿主状态。
++   定义在 modules/SceAudiodec/SceAudiodecUser.cpp 里（那边能拿到 AudiodecState；
++   libretro 层没有 modules 的头文件搜索路径，所以这里只做声明）。 */
++namespace retrotoollive {
++void reset_audio_decoders(EmuEnvState &emuenv);
++int restart_display_queue(EmuEnvState &emuenv, int *pending = nullptr);
++int complete_notification_waits(EmuEnvState &emuenv);int force_complete_sync_objects(EmuEnvState &emuenv);
++/* 2026-12-03 22:50：读档后清掉 context 缓存的 program 绑定（实现在 SceGxm.cpp）。 */
++int clear_context_programs(EmuEnvState &emuenv);
++/* 2026-12-03 21:xx：显示回调运行标志 / 读档后复活显示队列（实现在 SceGxm.cpp）。 */
++std::atomic<bool> &display_callback_busy();
++int revive_display_queue(EmuEnvState &emuenv, int *recreated);
++}
++
++struct LrStateHeader {
++    uint32_t magic;
++    uint32_t version;
++    uint32_t page_count;     /* 已提交页总数 */
++    uint32_t data_count;     /* 其中带数据的页数 */
++    uint32_t context_count;  /* guest 线程上下文数 */
++    uint32_t reserved;
++};
++/* 每个 guest 线程一份 CPU 上下文（寄存器组）。只恢复内存不恢复上下文时，
++   实测画面会冻结（paint→0.4/s）或直接死锁。 */
++struct LrContextEntry {
++    uint32_t thread_id;
++    uint32_t status;
++    CPUContext ctx;
++};
++static constexpr uint32_t LR_STATE_MAGIC = 0x52544C33; // 'RT' 'L' '3'
++static constexpr uint32_t LR_STATE_VERSION = 3;
++
++/* 内核对象数值段（v3 的追加段，对象数存在 header->reserved 里，老存档读出来是 0 → 不恢复）。
++   为什么需要：读档把线程送回"存档时"的位置，但信号量计数还是"现在"的值，双方会永久互锁
++   （实测重力眩晕 DrawThread 卡在信号量 105、主线程卡在 106，画面就此冻结）。
++   第一版只恢复"快照里存在、现场也存在"的对象数值，不做增删——增删会让等待队列里的线程悬空。 */
++struct LrObjectEntry {
++    int32_t uid;
++    uint32_t kind;  /* 1=信号量 2=事件标志 */
++    uint32_t value; /* 信号量：计数；事件标志：标志位 */
++    uint32_t pad;
++};
++static constexpr uint32_t LR_OBJ_SEMAPHORE = 1;
++static constexpr uint32_t LR_OBJ_EVENT_FLAG = 2;
++
++/* 文件位置段（v3 的尾部追加段，带 magic；老存档没有这一段就跳过）。
++   为什么需要：BGM/视频是流式读取，**读位置在宿主 FILE\* 里**，不在 guest 内存里。
++   读档把 guest 状态退回存档点，但文件还停在"现在"的位置 → 流对不上 → 实测 BGM 彻底消失。
++   做法：存档时记下每个打开文件的 tell()，读档时 seek 回去。
++   放在数据末端而不是 header 里，是为了不破坏 v3 存档的兼容性。 */
++struct LrFileTrailer {
++    uint32_t magic;
++    uint32_t count;
++};
++struct LrFileEntry {
++    int32_t fd;
++    uint32_t pad;
++    int64_t offset;
++};
++static constexpr uint32_t LR_FILE_MAGIC = 0x52544631; // 'RTF1'
++
++static void lr_state_collect_objects(std::vector<LrObjectEntry> &out) {
++    auto &objects = libretro.emuenv->kernel.objects;
++    objects.for_each<Semaphore>([&out](Semaphore &sem) {
++        out.push_back({ static_cast<int32_t>(sem.uid), LR_OBJ_SEMAPHORE,
++            static_cast<uint32_t>(sem.savestate_get_val()), 0 });
++    });
++    objects.for_each<EventFlag>([&out](EventFlag &ef) {
++        out.push_back({ static_cast<int32_t>(ef.uid), LR_OBJ_EVENT_FLAG, ef.savestate_get_flags(), 0 });
++    });
++}
++
++static size_t lr_state_apply_objects(const LrObjectEntry *entries, size_t count,
++    size_t &sem_count, size_t &ef_count, size_t &missing) {
++    auto &objects = libretro.emuenv->kernel.objects;
++    sem_count = ef_count = missing = 0;
++    for (size_t i = 0; i < count; i++) {
++        if (entries[i].kind == LR_OBJ_SEMAPHORE) {
++            if (auto sem = objects.find<Semaphore>(static_cast<SceUID>(entries[i].uid))) {
++                sem->savestate_set_val(static_cast<SceInt32>(entries[i].value));
++                sem_count++;
++            } else {
++                missing++;
++            }
++        } else if (entries[i].kind == LR_OBJ_EVENT_FLAG) {
++            if (auto ef = objects.find<EventFlag>(static_cast<SceUID>(entries[i].uid))) {
++                ef->savestate_set_flags(entries[i].value);
++                ef_count++;
++            } else {
++                missing++;
++            }
++        }
++    }
++    return sem_count + ef_count;
++}
++
++static bool lr_state_pages_available() {
++    if (!libretro.emuenv)
++        return false;
++    /* 恢复（读档）在 guest 线程运行时必然死锁——尚未实现"暂停→恢复→继续"。
++       所以默认**对外不暴露即时存档**，避免用户存了档却读不回来。
++       开发者可用核心选项 retrotoollive_state_experiment=1 打开实验。 */
++    if (lr_get_var("retrotoollive_state_experiment").empty())
++        return false;
++    /* 恢复要靠"分配名字"把设备/渲染相关的页排除掉（见 lr_keep_list）。名字表为空说明
++       PAGE_NAME_TRACKING 没开，此时恢复会把 GPU 内存一起回滚 → 读档必然冻结。
++       宁可对外不支持，也不要交付一个必然冻结的即时存档。 */
++    if (libretro.emuenv->mem.page_name_map.empty()) {
++        static std::atomic<bool> warned{ false };
++        if (!warned.exchange(true))
++            lr_log(RETRO_LOG_WARN,
++                "state: page_name_map is empty (PAGE_NAME_TRACKING off) -> save states disabled\n");
++        return false;
++    }
++    return !libretro.emuenv->mem.use_page_table;
++}
++
++template <typename Fn>
++static void lr_state_for_each_page(Fn &&fn) {
++    auto &mem_state = libretro.emuenv->mem;
++    uint8_t *base = mem_state.memory.get();
++    uint8_t *end = base + (4ull << 30);
++    uint8_t *cur = base;
++    while (cur < end) {
++        MEMORY_BASIC_INFORMATION mbi;
++        if (VirtualQuery(cur, &mbi, sizeof(mbi)) == 0)
++            break;
++        uint8_t *region_end = static_cast<uint8_t *>(mbi.BaseAddress) + mbi.RegionSize;
++        const DWORD prot = mbi.Protect & 0xFF;
++        const bool readable = (prot == PAGE_READONLY) || (prot == PAGE_READWRITE) ||
++                              (prot == PAGE_EXECUTE_READ) || (prot == PAGE_EXECUTE_READWRITE) ||
++                              (prot == PAGE_WRITECOPY) || (prot == PAGE_EXECUTE_WRITECOPY);
++        if (mbi.State == MEM_COMMIT && readable) {
++            for (uint8_t *p = cur; p + 0x1000 <= region_end; p += 0x1000) {
++                const uint32_t addr = static_cast<uint32_t>(p - base);
++                if (!fn(addr, p))
++                    return;
++            }
++        }
++        cur = region_end > cur ? region_end : cur + 0x1000;
++    }
++}
++
++static bool lr_page_is_zero(const uint8_t *p) {
++    for (size_t i = 0; i < 0x1000; i += 8) {
++        if (*reinterpret_cast<const uint64_t *>(p + i) != 0)
++            return false;
++    }
++    return true;
++}
++
++/* ===== 内核状态探针（诊断用：设环境变量 RETROTOOL_KSTATE=1 打开） =====
++   3.26 的结论是「恢复只写回 guest RAM + CPU 上下文不够，内核对象状态没进快照」。
++   在动手做内核对象序列化之前，先把「到底要对齐什么」量出来：dump 每个 guest 线程的
++   id / status / waitType / waitId / pc，保存时留一份，恢复时和现场逐线程对比。
++   对比结果里的 waitChanged 就是「同一个线程等待的内核对象变了」的数量——这正是恢复
++   必须对账（而不是简单写寄存器）的部分。 */
++struct LrThreadSnap {
++    SceUID id;
++    uint32_t status;
++    uint32_t wait_type;
++    SceUID wait_id;
++    uint32_t pc;
++    uint32_t lr;
++    uint32_t sp;
++    int priority;
++    uint32_t exit_status;
++    char name[32];
++};
++
++/* 诊断开关：环境变量 RETROTOOL_KSTATE=1 或核心选项 retrotoollive_kstate
++   （前端菜单"PSV 即时存档（实验）"会下发）。每秒最多查一次，避免热路径里反复分配字符串。 */
++static bool lr_kstate_enabled() {
++    static std::atomic<bool> cached{ false };
++    static std::atomic<uint64_t> checked_at{ 0 };
++    const uint64_t now = GetTickCount64();
++    if (now - checked_at.load(std::memory_order_relaxed) > 1000) {
++        checked_at.store(now, std::memory_order_relaxed);
++        const bool on = std::getenv("RETROTOOL_KSTATE") != nullptr
++            || !lr_get_var("retrotoollive_kstate").empty();
++        if (cached.exchange(on, std::memory_order_relaxed) != on)
++            retrotoollive::set_import_trace(on);
++    }
++    return cached.load(std::memory_order_relaxed);
++}
++
++/* 控制实验开关：恢复时只统计、不真正写 guest 内存 */
++static bool lr_state_nowrite() {
++    static const bool on = std::getenv("RETROTOOL_STATE_NOWRITE") != nullptr;
++    return on;
++}
++
++/* 实验开关：恢复时不把"存档时为全零"的页清 0（只写回有数据的页） */
++static bool lr_state_noclear() {
++    static const bool on = std::getenv("RETROTOOL_STATE_NOCLEAR") != nullptr;
++    return on;
++}
++
++/* 取某个页的分配名字（诊断用）。
++   注意：alloc() 只在**分配的首页**记名字，所以对没有名字的页向上找最近的有名页，
++   近似表示"它属于哪块分配"。mem_name() 内部不判空，这里自己查表。 */
++static const char *lr_page_name(uint32_t addr) {
++    if (!libretro.emuenv)
++        return "?";
++    auto &m = libretro.emuenv->mem.page_name_map;
++    if (m.empty())
++        return "?";
++    auto it = m.upper_bound(static_cast<int>(addr / 0x1000));
++    if (it == m.begin())
++        return "?";
++    --it;
++    return it->second.c_str();
++}
++
++/* 实验开关：按分配名字过滤"哪些页参与恢复"。
++   RETROTOOL_STATE_KEEP=a,b,c  → 名字命中任一项的页**不恢复**（保持"现在"的内容）
++   RETROTOOL_STATE_ONLY=a,b,c  → **只有**名字命中任一项的页才恢复
++   例：KEEP=gpu_mem,fragment_usse,sceGxm —— 不把渲染管线状态回滚到存档时刻。 */
++static std::vector<std::string> lr_parse_name_list(const char *v) {
++    std::vector<std::string> out;
++    if (!v)
++        return out;
++    const std::string s(v);
++    size_t pos = 0;
++    while (pos <= s.size()) {
++        const size_t comma = s.find(',', pos);
++        const std::string item = s.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
++        if (!item.empty())
++            out.push_back(item);
++        if (comma == std::string::npos)
++            break;
++        pos = comma + 1;
++    }
++    return out;
++}
++
++/* 设备/渲染相关的分配名：这些页**默认不参与回滚**。
++   理由：GPU 内存（gpu_mem）、着色器微码（fragment_usse）、Gxm 同步对象与显示队列 entry
++   都属于"设备状态"；宿主侧的渲染器/显示线程永远是"现在"的，把这些页回滚到存档时刻会让
++   guest 与渲染器对不上账——实测 VitaPong 读档后画面冻结（6 次里 4 次），
++   保留它们之后 6/6 正常，且球轨迹逐秒吻合存档点。
++
++   `SceLibcMalloc` 同理但原因不同：guest 的 libc 堆里放着**解码器的输出缓冲**，
++   宿主侧的 FFmpeg 上下文持有指向这些缓冲的指针。把堆回滚掉，解码器就拿着
++   "已经不存在"的缓冲去解码——实测重力眩晕读档后 abort（崩溃点 aac_decode_frame_int）。
++   加进来之后不再崩（进程能跑完整轮）。
++   代价：游戏自己 malloc 出来的数据不会被回滚（实测这部分只占差异页的少数）。
++
++   RETROTOOL_STATE_KEEP 可覆盖这份默认值，RETROTOOL_STATE_ONLY 可反过来说"只恢复这些"。 */
++static const std::vector<std::string> &lr_keep_list() {
++    static const std::vector<std::string> v = [] {
++        if (const char *env = std::getenv("RETROTOOL_STATE_KEEP"))
++            return lr_parse_name_list(env);
++        /* 2026-12-02 23:50 补：重力眩晕读档后 8ms abort，定位到只是 449 页被回滚，
++           其中 421 页是设备页——名字是 `Sgx::CDevice VDM Ring Buffer`、`Sgx::RenderTarget`、
++           `Sgx::CDevice Fragment Ring Buffer`、`Sgx::CDevice Context Memory`、
++           `SceGxmNotificationRegion`，跟旧名单里的 `gpu_mem`/`fragment_usse`/`sceGxm`（小写）
++           一个都对不上。这些是渲染管线的命令环/渲染目标/通知区，宿主渲染器的读写指针
++           永远是"现在"的，回滚它们等于把命令流退回去 → 游戏下一帧就 abort。
++           所以按分配名前缀补全：`Sgx::`（索尼图形子系统的全部设备分配）、`SceGxm`（大写）。
++
++           2026-12-03 00:35：**`SceLibcMalloc` 不在名单里**（heap 一起回滚）。
++           只回滚 globals 而 keep 住 heap 时，主线程读档后 2ms 就 abort——游戏的帧账本在 heap、
++           帧计数器在 globals，半截状态必然对不上（region 的 now 0xe27 vs 存档 0xbfc）。
++           heap 一起回滚 + 解码器冲刷（默认开，见 flush_decoders）之后读档才能继续玩。
++           同时 `SceGxmNotificationRegion`（大写）不回滚，让通知计数器与游戏计数器在存档点对齐。
++
++           2026-12-03 06:50（用户手动测试反馈）：
++           - 第一点：读档后画面出现**横向黄色条纹**（随镜头角度、动态时频繁）→ 定位到
++             `Sgx Buffer Allocator Memory`（注意是 "Sgx " 带空格，不是 "Sgx::"）**没被旧名单命中**、
++             被回滚了。它是 GXM 缓冲分配器的账本（每个 buffer 的地址/大小/owner），
++             回滚它 = 顶点/纹理缓冲的大小和偏移与渲染器对不上 → 渲染出条纹；
++             第二次读档后上半屏变蓝 + 0.3s 后崩溃（RVA 0x77F354 =
++             `export_sceGxmReserveVertexDefaultUniformBuffer`，读到 null 的 program）。
++           - 修法：keep 前缀 `Sgx::` 放宽成 `Sgx`，把 `Sgx Buffer Allocator Memory` 一起保住；
++             VRAM/RenderTarget/命令环/上下文内存本来就已经被 `Sgx::` 覆盖。
++           2026-12-03 22:10：**`Sgx Buffer Allocator Memory` 必须回滚**（keep 前缀回到 `Sgx::`）。
++           今天用同一套自动化（同会话 save@100 / load@112、@124）做了三组对照：
++           - 默认（`Sgx`，保住 ABM）：r0 +11 s 宿主崩在 `gxmSetUniformBuffers+0x61`；
++             r1 +2.3 s 崩在同一函数；新局直接读旧档 11 ms 后就开始 Invalid read 并崩。
++           - `RETROTOOL_STATE_UNKEEP="Sgx Buffer Allocator Memory"`（回滚 ABM）：2/2 轮跑满 151 s、
++             exit=0、读档后画面在动、audiostat rms 14–42；没有任何 veh.fatal。
++           解释：ABM 是 GXM 缓冲分配器的账本（地址/大小/owner）。保住它 = 账本说"现在"、
++           缓冲内容却回到存档点 → guest 拿到的 buffer 描述与内容不一致 → 设置 uniform 时读越界。
++           回滚它 = guest 侧自洽，代价是渲染器缓存的 buffer 尺寸仍是"现在"的 → 贴图异常
++           （这正是用户 01:08 版看到"不冻不崩、只有贴图异常"的原因）。
++           下一步（贴图异常）：读档后失效渲染器 surface/texture 缓存，让它按恢复后的 guest 内存重建。 */
++        return lr_parse_name_list("gpu_mem,fragment_usse,sceGxm,Sgx::");
++    }();
++    return v;
++}
++
++static const std::vector<std::string> &lr_only_list() {
++    static const std::vector<std::string> v = lr_parse_name_list(std::getenv("RETROTOOL_STATE_ONLY"));
++    return v;
++}
++
++/* 实验开关：命中 keep 名单但这些名字的页仍然回滚（用来验证"某块设备内存到底该不该 keep"）。
++   例：RETROTOOL_STATE_UNKEEP="Sgx::CDevice Host Buffer Memory"。 */
++static const std::vector<std::string> &lr_unkeep_list() {
++    static const std::vector<std::string> v = lr_parse_name_list(std::getenv("RETROTOOL_STATE_UNKEEP"));
++    return v;
++}
++
++static bool lr_name_hits(uint32_t addr, const std::vector<std::string> &list) {
++    if (list.empty())
++        return false;
++    const char *name = lr_page_name(addr);
++    if (!name || !*name)
++        return false;
++    for (auto &item : list) {
++        if (std::strstr(name, item.c_str()))
++            return true;
++    }
++    return false;
++}
++
++/* RETROTOOL 诊断：把 guest 地址归属的分配名暴露给其他模块（SceGxm 的崩溃守卫用）。 */
++const char *page_name_for_addr(uint32_t addr) {
++    return lr_page_name(addr);
++}
++
++/* RETROTOOL 诊断：按分配名汇总"存档里各分配占多少页 / 其中多少会被 keep 保护"。
++   用来检查有没有设备/渲染相关的分配漏在回滚范围里（条纹/崩溃排查）。
++   只在 kstate 打开时调用，按页数从大到小最多打 40 行。 */
++static void lr_dump_alloc_summary() {
++    if (!lr_kstate_enabled() || !libretro.emuenv)
++        return;
++    std::map<std::string, std::pair<size_t, size_t>> stats; // name -> (total, kept)
++    const auto &keep = lr_keep_list();
++    lr_state_for_each_page([&](uint32_t addr, uint8_t *) {
++        const char *name = lr_page_name(addr);
++        auto &s = stats[name ? std::string(name) : std::string("?")];
++        s.first++;
++        if (lr_name_hits(addr, keep))
++            s.second++;
++        return true;
++    });
++    std::vector<std::pair<std::string, std::pair<size_t, size_t>>> rows(stats.begin(), stats.end());
++    std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
++        return a.second.first > b.second.first;
++    });
++    lr_log(RETRO_LOG_INFO, "kstate[save]: alloc summary (%zu names)\n", rows.size());
++    for (size_t i = 0; i < rows.size() && i < 120; i++)
++        lr_log(RETRO_LOG_INFO, "kstate[save]:   alloc pages=%-6zu kept=%-6zu %s\n",
++            rows[i].second.first, rows[i].second.second, rows[i].first.c_str());
++}
++
++/* 实验开关：只跳过 [LO,HI) 地址段里的页（十六进制），用来二分定位冻结来源。
++   两个都未设置时为 0，不影响正常恢复。 */static bool lr_state_skip_range(uint32_t addr) {
++    static const uint32_t lo = [] {
++        const char *s = std::getenv("RETROTOOL_STATE_SKIP_LO");
++        return s ? static_cast<uint32_t>(std::strtoul(s, nullptr, 16)) : 0u;
++    }();
++    static const uint32_t hi = [] {
++        const char *s = std::getenv("RETROTOOL_STATE_SKIP_HI");
++        return s ? static_cast<uint32_t>(std::strtoul(s, nullptr, 16)) : 0u;
++    }();
++    return hi > lo && addr >= lo && addr < hi;
++}
++
++static const char *lr_status_name(uint32_t status) {
++    switch (status) {
++    case SCE_KERNEL_THREAD_STATUS_RUNNING: return "running";
++    case SCE_KERNEL_THREAD_STATUS_READY: return "ready";
++    case SCE_KERNEL_THREAD_STATUS_WAITING: return "waiting";
++    case SCE_KERNEL_THREAD_STATUS_DORMANT: return "dormant";
++    case SCE_KERNEL_THREAD_STATUS_SUSPENDED: return "suspended";
++    case SCE_KERNEL_THREAD_STATUS_DELETED: return "deleted";
++    default: return "?";
++    }
++}
++
++static std::vector<LrThreadSnap> lr_capture_thread_snaps() {
++    std::vector<LrThreadSnap> out;
++    if (!libretro.emuenv)
++        return out;
++    /* 先只拷贝 shared_ptr，出了 kernel.mutex 再逐个问 info()——info() 要拿线程自己的锁，
++       在线程被暂停时不会互相等；但避免 kernel.mutex → thread.mutex 的顺序争议。 */
++    std::vector<ThreadStatePtr> list;
++    {
++        auto &kernel = libretro.emuenv->kernel;
++        const std::lock_guard<std::mutex> lock(kernel.mutex);
++        list.reserve(kernel.threads.size());
++        for (auto &kv : kernel.threads)
++            if (kv.second)
++                list.push_back(kv.second);
++    }
++    out.reserve(list.size());
++    for (auto &th : list) {
++        if (!th->cpu || !th->cpu->cpu)
++            continue;
++        const SceKernelThreadInfo info = th->info();
++        LrThreadSnap s{};
++        s.id = th->id;
++        s.status = info.status;
++        s.wait_type = info.waitType;
++        s.wait_id = info.waitId;
++        s.pc = th->cpu->cpu->get_pc();
++        s.lr = read_lr(*th->cpu);
++        s.sp = read_sp(*th->cpu);        s.priority = info.currentPriority;
++        s.exit_status = static_cast<uint32_t>(info.exitStatus);
++        strncpy(s.name, info.name, sizeof(s.name) - 1);
++        out.push_back(s);
++    }
++    return out;
++}
++
++static void lr_dump_thread_snaps(const char *tag, const std::vector<LrThreadSnap> &snaps) {
++    if (!lr_kstate_enabled())
++        return;
++    int running = 0, waiting = 0, dormant = 0, other = 0;
++    for (auto &s : snaps) {
++        switch (s.status) {
++        case SCE_KERNEL_THREAD_STATUS_RUNNING: running++; break;
++        case SCE_KERNEL_THREAD_STATUS_READY: running++; break;
++        case SCE_KERNEL_THREAD_STATUS_WAITING: waiting++; break;
++        case SCE_KERNEL_THREAD_STATUS_DORMANT: dormant++; break;
++        default: other++; break;
++        }
++    }
++    lr_log(RETRO_LOG_INFO,
++        "kstate[%s]: threads=%zu running=%d waiting=%d dormant=%d other=%d\n",
++        tag, snaps.size(), running, waiting, dormant, other);
++    for (auto &s : snaps) {
++        lr_log(RETRO_LOG_INFO,
++            "kstate[%s]:   id=%d name=%s status=%s(0x%x) wait=0x%x/id=%d pc=0x%08x lr=0x%08x sp=0x%08x prio=%d exit=0x%08x\n",
++            tag, static_cast<int>(s.id), s.name, lr_status_name(s.status), s.status,
++            s.wait_type, static_cast<int>(s.wait_id), s.pc, s.lr, s.sp, s.priority, s.exit_status);
++        const std::string recent = retrotoollive::import_recent(s.id);
++        if (!recent.empty())
++            lr_log(RETRO_LOG_INFO, "kstate[%s]:     recent[%d]=%s\n", tag, static_cast<int>(s.id), recent.c_str());
++    }
++}
++
++/* 把「保存时」和「现在」两份线程状态逐 id 对比，只打差异。 */
++static void lr_diff_thread_snaps(const char *tag, const std::vector<LrThreadSnap> &saved) {
++    if (!lr_kstate_enabled())
++        return;
++    const auto now = lr_capture_thread_snaps();
++    int same = 0, status_changed = 0, wait_changed = 0, added = 0, gone = 0;
++    for (auto &n : now) {
++        const LrThreadSnap *match = nullptr;
++        for (auto &s : saved) {
++            if (s.id == n.id) {
++                match = &s;
++                break;
++            }
++        }
++        if (!match) {
++            added++;
++            lr_log(RETRO_LOG_WARN,
++                "kstate[%s]: + id=%d status=%s wait=0x%x/id=%d pc=0x%08x (not in snapshot)\n",
++                tag, static_cast<int>(n.id), lr_status_name(n.status), n.wait_type,
++                static_cast<int>(n.wait_id), n.pc);
++            continue;
++        }
++        const bool status_same = match->status == n.status;
++        const bool wait_same = (match->wait_type == n.wait_type) && (match->wait_id == n.wait_id);
++        if (status_same && wait_same) {
++            same++;
++            continue;
++        }
++        if (!status_same)
++            status_changed++;
++        if (!wait_same)
++            wait_changed++;
++        lr_log(RETRO_LOG_WARN,
++            "kstate[%s]: * id=%d name=%s saved{%s wait=0x%x/id=%d pc=0x%08x lr=0x%08x sp=0x%08x} now{%s wait=0x%x/id=%d pc=0x%08x lr=0x%08x sp=0x%08x exit=0x%08x}\n",
++            tag, static_cast<int>(n.id), n.name,
++            lr_status_name(match->status), match->wait_type, static_cast<int>(match->wait_id), match->pc,
++            match->lr, match->sp,
++            lr_status_name(n.status), n.wait_type, static_cast<int>(n.wait_id), n.pc, n.lr, n.sp, n.exit_status);
++        const std::string recent = retrotoollive::import_recent(n.id);
++        if (!recent.empty())
++            lr_log(RETRO_LOG_INFO, "kstate[%s]:     recent[%d]=%s\n", tag, static_cast<int>(n.id), recent.c_str());
++    }
++    for (auto &s : saved) {
++        bool found = false;
++        for (auto &n : now) {
++            if (n.id == s.id) {
++                found = true;
++                break;
++            }
++        }
++        if (!found) {
++            gone++;
++            lr_log(RETRO_LOG_WARN, "kstate[%s]: - id=%d status=%s (gone since snapshot)\n",
++                tag, static_cast<int>(s.id), lr_status_name(s.status));
++        }
++    }
++    lr_log(RETRO_LOG_INFO,
++        "kstate[%s]: same=%d statusChanged=%d waitChanged=%d added=%d gone=%d total=%zu\n",
++        tag, same, status_changed, wait_changed, added, gone, now.size());
++}
++
++/* 保存时刻的线程状态快照，供恢复时对比 */
++static std::vector<LrThreadSnap> g_kstate_saved;
++/* 恢复完成后延迟若干帧再对比一次（看看线程有没有真的继续跑） */
++static std::atomic<int> g_kstate_diff_countdown{ 0 };
++
++/* RETROTOOL 即时存档诊断：内核同步对象的"数值 + 等待队列"。
++   存档时打一份、读档前后各打一份，用来判断"握手断在哪条边"：
++   - 存档时谁在等哪个信号量、计数是多少；
++   - 读档后同一批对象变成什么样（谁不在了、谁多出来了）。
++   for_each 持对象表锁，describe() 持对象锁（和 find_if 同序，不会反向）。 */
++static void lr_dump_objects(const char *tag) {
++    if (!lr_kstate_enabled() || !libretro.emuenv)
++        return;
++    auto &objects = libretro.emuenv->kernel.objects;
++    objects.for_each<Semaphore>([&](Semaphore &sem) {
++        lr_log(RETRO_LOG_INFO, "kstate[%s]: obj sem id=%d name=%s %s\n",
++            tag, static_cast<int>(sem.uid), sem.name.c_str(), sem.savestate_describe().c_str());
++    });
++    objects.for_each<EventFlag>([&](EventFlag &ef) {
++        lr_log(RETRO_LOG_INFO, "kstate[%s]: obj evf id=%d name=%s %s\n",
++            tag, static_cast<int>(ef.uid), ef.name.c_str(), ef.savestate_describe().c_str());
++    });
++}
++
++/* ===== 信号量 wait/signal 追踪（读档后短窗口） =====
++   读档后画面冻结的最后一层是"游戏自己的信号量握手断了"（见 3.26 §23:00）。
++   光看线程状态只能知道"DrawThread 在等 105"，看不到"谁该发、发没发"。
++   这里在恢复后 1.5 秒内记录每个信号量的 wait 返回与 signal，帧内攒在内存里、
++   之后每帧刷几行，避免在关键窗口里做磁盘 I/O。 */
++namespace retrotoollive {
++static std::mutex g_sem_trace_mutex;
++static std::vector<std::string> g_sem_trace_lines;
++static std::atomic<bool> g_sem_trace_collect{ false };
++static std::chrono::steady_clock::time_point g_sem_trace_deadline;
++static std::chrono::steady_clock::time_point g_sem_trace_start;
++static size_t g_sem_trace_cursor = 0;
++static constexpr size_t LR_SEM_TRACE_MAX = 600;
++
++void sem_trace_begin(int window_ms) {
++    {
++        const std::lock_guard<std::mutex> lock(g_sem_trace_mutex);
++        g_sem_trace_lines.clear();
++        g_sem_trace_cursor = 0;
++    }
++    g_sem_trace_start = std::chrono::steady_clock::now();
++    g_sem_trace_deadline = g_sem_trace_start + std::chrono::milliseconds(window_ms);
++    g_sem_trace_collect.store(true, std::memory_order_relaxed);
++}
++
++void sem_op_trace(SceUID uid, int op, SceInt32 val_after, SceInt32 arg, SceUID thread_id) {
++    if (!g_sem_trace_collect.load(std::memory_order_relaxed))
++        return;
++    const auto now = std::chrono::steady_clock::now();
++    if (now > g_sem_trace_deadline) {
++        g_sem_trace_collect.store(false, std::memory_order_relaxed);
++        return;
++    }
++    const int ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++        now - g_sem_trace_start).count());
++    const std::lock_guard<std::mutex> lock(g_sem_trace_mutex);
++    if (g_sem_trace_lines.size() < LR_SEM_TRACE_MAX) {
++        g_sem_trace_lines.push_back(fmt::format("semtrace: +{}ms {} id={} val={} arg={} tid={}",
++            ms, op == 2 ? "SIGNAL" : "WAITRET", static_cast<int>(uid), val_after, arg,
++            static_cast<int>(thread_id)));
++    }
++}
++
++/* 由 retro_run 每帧调用：收集窗口结束后把攒下的行慢慢刷进日志。 */
++void sem_trace_pump() {
++    /* 窗口到点后主动停止收集：如果之后没有新的信号量操作，收集标志会一直是 true，
++       下面的 flush 就永远不会执行（第一版踩过，日志里一行 semtrace 都没有）。 */
++    if (g_sem_trace_collect.load(std::memory_order_relaxed)
++        && std::chrono::steady_clock::now() > g_sem_trace_deadline)
++        g_sem_trace_collect.store(false, std::memory_order_relaxed);
++    if (g_sem_trace_collect.load(std::memory_order_relaxed))
++        return;
++    std::lock_guard<std::mutex> lock(g_sem_trace_mutex);
++    int lines = 0;
++    while (g_sem_trace_cursor < g_sem_trace_lines.size() && lines < 8) {
++        lr_log(RETRO_LOG_INFO, "%s\n", g_sem_trace_lines[g_sem_trace_cursor++].c_str());
++        lines++;
++    }
++}
++} // namespace retrotoollive
++
++static void lr_kstate_tick() {
++    if (!lr_kstate_enabled())
++        return;
++    retrotoollive::sem_trace_pump();
++    const int left = g_kstate_diff_countdown.load(std::memory_order_relaxed);
++    if (left <= 0)
++        return;
++    g_kstate_diff_countdown.store(left - 1, std::memory_order_relaxed);
++    if (left == 1) {
++        lr_diff_thread_snaps("after-1s", g_kstate_saved);
++        lr_dump_objects("after-1s");
++    }
++}
++
++/* ===== 暂停所有 guest 线程 =====
++   Vita3K 里每个 guest 线程都是独立 host 线程，跑在 ThreadState::run_loop 的 JIT 循环里。
++   kernel.pause_threads() 给每个线程置 holds.pause 并 stop(cpu)，线程在下一个块边界自己
++   走进 wait_while_held() 停住（status 从 running 变成 suspended），此时寄存器和 PC 才稳定。
++   不暂停就直接 save_context()，等于和运行中的线程抢同一个 CPUState：实测保存会卡死
++   （见 handover/3.26 §12:32）。
++   返回 parked 的线程数；超时返回 false（调用方负责 resume）。 */
++static bool lr_wait_guests_parked(int timeout_ms, int &total, int &parked, int &waited_ms) {
++    auto &kernel = libretro.emuenv->kernel;
++    const auto start = std::chrono::steady_clock::now();
++    const auto deadline = start + std::chrono::milliseconds(timeout_ms);
++    for (;;) {
++        total = 0;
++        parked = 0;
++        {
++            const std::lock_guard<std::mutex> lock(kernel.mutex);
++            for (auto &kv : kernel.threads) {
++                auto &th = kv.second;
++                if (!th)
++                    continue;
++                total++;
++                if (th->get_status() != ThreadStatus::running)
++                    parked++;
++            }
++        }
++        const auto now = std::chrono::steady_clock::now();
++        if (parked == total) {
++            waited_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
++            return true;
++        }
++        if (now >= deadline) {
++            waited_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++}
++
++/* 暂停 guest 线程；already 为 true 表示此前就是暂停状态（不是我们暂停的，不要替别人恢复）。
++   注意：Vita3K 的 holds.pause 故意不让 status 变成 suspended（Holds::shown() 只看 debugger/vm），
++   所以"status != running"只能等到本来就在 wait/dormant 的线程。等不满不再中止——继续快照，
++   把停住比例写进日志；真正卡死的线程（在 host 侧内核调用里阻塞）寄存器本来就是静止的。 */
++static bool lr_pause_guests(bool &already, int &total, int &parked, int &waited_ms) {
++    auto &kernel = libretro.emuenv->kernel;
++    already = kernel.is_threads_paused();
++    if (!already)
++        kernel.pause_threads();
++    /* 2026-12-03 01:15：超时 1000ms → 300ms。
++       实测重力眩晕每次都卡在 20/22（SoundTick / DrawThread 在 HLE 调用里，永远不会变成
++       "not running"），等满 1 秒纯属浪费——存档/读档各白等 1 秒。300ms 足够让其余线程
++       走到块边界；等不到也照样继续（早先的实测已经证明不等满也能正确快照）。 */
++    return lr_wait_guests_parked(300, total, parked, waited_ms);
++}
++
++static void lr_resume_guests(bool already) {
++    if (!already && libretro.emuenv)
++        libretro.emuenv->kernel.resume_threads();
++}
++
+ RETRO_API size_t retro_serialize_size(void) {
+-    return 0; // Save states not supported
++    if (!lr_state_pages_available())
++        return 0;
++    size_t pages = 0, data_pages = 0;
++    lr_state_for_each_page([&](uint32_t, uint8_t *host) {
++        pages++;
++        if (!lr_page_is_zero(host))
++            data_pages++;
++        return true;
++    });
++    size_t ctx = 0;
++    for (auto &kv : libretro.emuenv->kernel.threads) {
++        if (kv.second && kv.second->cpu && kv.second->cpu->cpu)
++            ctx++;
++    }
++    std::vector<LrObjectEntry> objects;
++    lr_state_collect_objects(objects);
++    return sizeof(LrStateHeader) + ctx * sizeof(LrContextEntry)
++        + objects.size() * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++        + (pages + 7) / 8 + data_pages * 0x1000
++        + sizeof(LrFileTrailer) + libretro.emuenv->io.std_files.size() * sizeof(LrFileEntry);
+ }
+ 
+ RETRO_API bool retro_serialize(void *data, size_t size) {
+-    (void)data;
+-    (void)size;
+-    return false;
++    if (!lr_state_pages_available() || !data || size < sizeof(LrStateHeader))
++        return false;
++
++    /* ★ 挑一个"显示队列空闲"的时刻再存档。
++       Vita3K 的显示回调是通过 display_thread->run_guest_function() 从**宿主线程**进入 guest
++       runloop 的（PPSSPP 作者把这条列为 savestate 的头号雷区）。如果存档正好落在这段嵌套
++       runloop 里，回滚内存后回调返回垃圾，SceGxmDisplayQueue 线程会异常退出（实测
++       now{dormant exit=0x04da9739}）→ 显示管线断掉 → DrawThread 永远等信号 → 画面永久冻结。
++       这个线程只在跑回调时才是 running，所以"等到它不是 running"就等价于"回调已结束"。 */
++    {
++        auto &kernel = libretro.emuenv->kernel;
++        auto &gxm = libretro.emuenv->gxm;
++        const auto wait_start = std::chrono::steady_clock::now();
++        int waited_ms = 0;
++        if (gxm.display_queue_thread > 0) {
++            auto dq = kernel.get_thread(gxm.display_queue_thread);
++            if (dq) {
++                while (dq->get_status() == ThreadStatus::running) {
++                    if (std::chrono::duration_cast<std::chrono::milliseconds>(
++                            std::chrono::steady_clock::now() - wait_start).count() > 300)
++                        break;
++                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++                }
++                waited_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                    std::chrono::steady_clock::now() - wait_start).count());
++            }
++        }
++        /* 一律记录（含 0ms）：用来确认 display_queue_thread 到底有没有取到，
++           以及这次存档是不是恰好落在显示回调里。 */
++        if (lr_kstate_enabled())
++            lr_log(RETRO_LOG_INFO, "serialize: display_queue_thread=%d idle_wait=%dms dispQueueLen=%zu hostAlive=%d\n",
++                static_cast<int>(gxm.display_queue_thread), waited_ms,
++                gxm.display_queue.size(), gxm.display_host_thread_alive.load() ? 1 : 0);
++
++        /* ★ 2026-12-03 21:xx：上面那个判据不够——回调阻塞在 vsync 的 HLE 等待里时线程状态是
++           waiting，不是 running，于是 idle_wait=0ms 被当成"空闲"，存档点其实还在回调内部。
++           读档后回调返回垃圾、线程 41 退出、画面永久冻结（20:24 实测）。
++           这里用显式标志再等一次，最多 300ms；等不到就记录 busy=1 并照常存档。
++           RETROTOOL_STATE_CBWAIT=0 可关掉。 */
++        static const bool wait_cb = [] {
++            const char *v = std::getenv("RETROTOOL_STATE_CBWAIT");
++            return v && v[0] == '1';
++        }();
++        int cb_waited_ms = 0;
++        bool cb_busy = false;
++        if (wait_cb) {
++            auto &busy = retrotoollive::display_callback_busy();
++            const auto t_cb = std::chrono::steady_clock::now();
++            while (busy.load(std::memory_order_relaxed)) {
++                if (std::chrono::duration_cast<std::chrono::milliseconds>(
++                        std::chrono::steady_clock::now() - t_cb).count() > 300) {
++                    cb_busy = true;
++                    break;
++                }
++                std::this_thread::sleep_for(std::chrono::milliseconds(1));
++            }
++            cb_waited_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                std::chrono::steady_clock::now() - t_cb).count());
++        }
++        if (lr_kstate_enabled())
++            lr_log(RETRO_LOG_INFO, "serialize: display_callback idle_wait=%dms busy=%d\n",
++                cb_waited_ms, cb_busy ? 1 : 0);
++
++        /* ★ 再等"提交这一帧的线程"进入等待，让存档点落在帧与帧之间。
++           实测存档点常常正好落在渲染线程正在画那一帧的中间（DrawThread=running）：
++           读档后它从半帧处继续，guest 侧的环形缓冲/命令清单与宿主渲染器对不上，
++           表现是渲染器 abort 或画面不动。等它交完这一帧去等下一帧（waiting）再拍快照，
++           状态是闭合的。最多等 300ms，等不到就照常存档（并记录 waited）。
++           可用 RETROTOOL_STATE_SAVEWAIT=0 关掉做对照。 */
++        static const bool wait_add_thread = [] {
++            const char *v = std::getenv("RETROTOOL_STATE_SAVEWAIT");
++            return !(v && v[0] == '0');
++        }();
++        const int32_t add_tid = retrotoollive_last_display_add_thread().load(std::memory_order_relaxed);
++        int add_waited_ms = 0;
++        if (wait_add_thread && add_tid > 0) {
++            if (auto at = kernel.get_thread(static_cast<SceUID>(add_tid))) {
++                const auto t_add = std::chrono::steady_clock::now();
++                while (at->get_status() == ThreadStatus::running) {
++                    if (std::chrono::duration_cast<std::chrono::milliseconds>(
++                            std::chrono::steady_clock::now() - t_add).count() > 300)
++                        break;
++                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++                }
++                add_waited_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                    std::chrono::steady_clock::now() - t_add).count());
++            }
++        }
++        if (lr_kstate_enabled())
++            lr_log(RETRO_LOG_INFO, "serialize: display_add_thread=%d add_wait=%dms\n", add_tid, add_waited_ms);
++
++        /* ★ 2026-12-03 10:20：再等"异步工作线程"空闲再拍快照。
++           为什么：12-03 的复测里读档后 2–12 秒必崩，崩在 guest 的**模型流式加载线程**
++           （CreateModelQueue0，pc 0x81155bf6，写 0x37b23146 这种野地址）。
++           这说明存档点落在"宿主侧还有在飞的 I/O/音频操作"中间：FIOS/sndx 的宿主队列状态
++           不进快照，读档后 guest 侧的 FIOS 账本（已回滚）和宿主队列（现在）对不上，
++           读回来的模型数据是错的 → 野指针。
++           做法：等到名字前缀是 SceFios / sndx，或名字是 SoundTick / SceGxmDisplayQueue
++           的线程都不在 running，最多 800ms；等不到照常存档并记录。
++           可用 RETROTOOL_STATE_QUIETWAIT=0 关闭。 */
++        static const bool wait_quiet = [] {
++            const char *v = std::getenv("RETROTOOL_STATE_QUIETWAIT");
++            return !(v && v[0] == '0');
++        }();
++        int quiet_waited_ms = 0;
++        bool quiet_ok = false;
++        if (wait_quiet) {
++            auto is_async_worker = [](const std::string &n) {
++                return n.rfind("SceFios", 0) == 0 || n.rfind("sndx_", 0) == 0
++                    || n == "SoundTick" || n == "SceGxmDisplayQueue" || n == "FIOS2Driver::UserCallback";
++            };
++            const auto t_q = std::chrono::steady_clock::now();
++            for (;;) {
++                bool busy = false;
++                {
++                    const std::lock_guard<std::mutex> lock(kernel.mutex);
++                    for (auto &kv : kernel.threads) {
++                        auto &th = kv.second;
++                        if (!th || th->get_status() != ThreadStatus::running)
++                            continue;
++                        if (is_async_worker(th->name))
++                            busy = true;
++                    }
++                }
++                quiet_waited_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
++                    std::chrono::steady_clock::now() - t_q).count());
++                if (!busy) {
++                    quiet_ok = true;
++                    break;
++                }
++                if (quiet_waited_ms > 800)
++                    break;
++                std::this_thread::sleep_for(std::chrono::milliseconds(1));
++            }
++        }
++        if (lr_kstate_enabled())
++            lr_log(RETRO_LOG_INFO, "serialize: quiet_wait=%dms quiet=%d\n", quiet_waited_ms, quiet_ok ? 1 : 0);
++    }
++
++    /* 保存也必须在 guest 线程静止时做：save_context() 读的是运行中的 JIT 寄存器组，
++       与正在跑的线程并发会卡死（不暂停时实测无 SAVE 日志、进程还在出画面）。 */
++    const auto t0 = std::chrono::steady_clock::now();
++    bool already = false;
++    int total = 0, parked = 0, wait_ms = 0;
++    const bool all_parked = lr_pause_guests(already, total, parked, wait_ms);
++    if (!all_parked)
++        lr_log(RETRO_LOG_WARN, "serialize: only %d/%d guest threads stopped in %dms, saving anyway\n",
++            parked, total, wait_ms);
++    const auto t_parked = std::chrono::steady_clock::now();
++    if (lr_kstate_enabled()) {
++        g_kstate_saved = lr_capture_thread_snaps();
++        lr_dump_thread_snaps("save", g_kstate_saved);
++        lr_dump_objects("save");
++        lr_dump_alloc_summary();
++    }
++
++    auto *out = static_cast<uint8_t *>(data);
++    bool ok = false;
++    size_t pages = 0, data_pages = 0, ctx_count = 0, need = 0;
++    do {
++        lr_state_for_each_page([&](uint32_t, uint8_t *host) {
++            pages++;
++            if (!lr_page_is_zero(host))
++                data_pages++;
++            return true;
++        });
++        for (auto &kv : libretro.emuenv->kernel.threads) {
++            if (kv.second && kv.second->cpu && kv.second->cpu->cpu)
++                ctx_count++;
++        }
++        const size_t bitmap_bytes = (pages + 7) / 8;
++        /* 内核对象数值段：先用完整长度算；缓冲不够就把这一段丢掉（宁可少恢复对象，
++           也不要在存档过程中失败——前端是按 retro_serialize_size() 一次分配的）。 */
++        std::vector<LrObjectEntry> objects;
++        lr_state_collect_objects(objects);
++        const size_t files_now = libretro.emuenv->io.std_files.size();
++        auto compute_need = [&](size_t obj_count, size_t file_count) {
++            return sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++                + obj_count * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++                + bitmap_bytes + data_pages * 0x1000
++                + sizeof(LrFileTrailer) + file_count * sizeof(LrFileEntry);
++        };
++        need = compute_need(objects.size(), files_now);
++        if (size < need) {
++            objects.clear();
++            need = compute_need(0, files_now);
++        }
++        if (size < need) {
++            need = compute_need(0, 0);
++        }
++        if (size < need)
++            break;
++
++        auto *header = reinterpret_cast<LrStateHeader *>(out);
++        header->magic = LR_STATE_MAGIC;
++        header->version = LR_STATE_VERSION;
++        header->page_count = static_cast<uint32_t>(pages);
++        header->data_count = static_cast<uint32_t>(data_pages);
++        header->context_count = static_cast<uint32_t>(ctx_count);
++        header->reserved = static_cast<uint32_t>(objects.size());
++
++        /* 先写各 guest 线程的 CPU 上下文 */
++        auto *ctx_base = reinterpret_cast<LrContextEntry *>(out + sizeof(LrStateHeader));
++        size_t ci = 0;
++        for (auto &kv : libretro.emuenv->kernel.threads) {
++            auto &th = kv.second;
++            if (!th || !th->cpu || !th->cpu->cpu)
++                continue;
++            ctx_base[ci].thread_id = static_cast<uint32_t>(th->id);
++            ctx_base[ci].status = static_cast<uint32_t>(th->get_status());
++            ctx_base[ci].ctx = th->cpu->cpu->save_context();
++            ci++;
++        }
++
++        /* 紧跟上下文之后写内核对象数值段 */
++        auto *obj_base = reinterpret_cast<LrObjectEntry *>(
++            out + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry));
++        for (size_t i = 0; i < objects.size(); i++)
++            obj_base[i] = objects[i];
++
++        uint8_t *addr_base = out + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++            + objects.size() * sizeof(LrObjectEntry);
++        uint8_t *bitmap = addr_base + pages * sizeof(uint32_t);
++        memset(bitmap, 0, bitmap_bytes);
++        uint8_t *data_base = bitmap + bitmap_bytes;
++        size_t i = 0, di = 0;
++        lr_state_for_each_page([&](uint32_t addr, uint8_t *host) {
++            reinterpret_cast<uint32_t *>(addr_base)[i] = addr;
++            if (!lr_page_is_zero(host)) {
++                bitmap[i / 8] |= static_cast<uint8_t>(1u << (i % 8));
++                memcpy(data_base + di * 0x1000, host, 0x1000);
++                di++;
++            }
++            i++;
++            return true;
++        });
++        ok = (i == pages && di == data_pages);
++
++        /* 文件位置段（尾部）：每个打开文件的宿主侧读位置。缓冲不够就只写能放下的部分。 */
++        uint8_t *files_base = data_base + data_pages * 0x1000;
++        auto *trailer = reinterpret_cast<LrFileTrailer *>(files_base);
++        trailer->magic = LR_FILE_MAGIC;
++        trailer->count = 0;
++        auto *file_entries = reinterpret_cast<LrFileEntry *>(files_base + sizeof(LrFileTrailer));
++        size_t file_count = 0;
++        for (auto &kv : libretro.emuenv->io.std_files) {
++            if (reinterpret_cast<uint8_t *>(file_entries + file_count + 1) > out + size)
++                break;
++            const SceOff off = kv.second.tell();
++            if (off < 0)
++                continue;
++            file_entries[file_count].fd = static_cast<int32_t>(kv.first);
++            file_entries[file_count].pad = 0;
++            file_entries[file_count].offset = static_cast<int64_t>(off);
++            file_count++;
++        }
++        trailer->count = static_cast<uint32_t>(file_count);
++    } while (false);
++
++    /* M1a：存档成功才钉槽位（失败时不要把池子越钉越多）。此时 guest 线程仍在暂停闸门里。 */
++    if (ok && libretro.emuenv)
++        retrotoollive_pin_mark_epoch(*libretro.emuenv);
++
++    const auto t_copied = std::chrono::steady_clock::now();
++    lr_resume_guests(already);
++    const int pause_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(t_parked - t0).count());
++    const int save_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(t_copied - t_parked).count());
++    const int total_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::steady_clock::now() - t0).count());
++    lr_log(RETRO_LOG_INFO,
++        "serialize: ok=%d parked=%d/%d park=%dms save=%dms total=%dms pages=%zu data=%zu ctx=%zu bytes=%zu\n",
++        ok ? 1 : 0, parked, total, pause_ms, save_ms, total_ms, pages, data_pages, ctx_count, need);
++    return ok;
+ }
+ 
+ RETRO_API bool retro_unserialize(const void *data, size_t size) {
+-    (void)data;
+-    (void)size;
+-    return false;
+-}
++    if (!lr_state_pages_available() || !data || size < sizeof(LrStateHeader))
++        return false;
++    const auto *in = static_cast<const uint8_t *>(data);
++    const auto *header = reinterpret_cast<const LrStateHeader *>(in);
++    if (header->magic != LR_STATE_MAGIC || header->version != LR_STATE_VERSION)
++        return false;
++    const size_t pages = header->page_count;
++    const size_t data_pages = header->data_count;
++    const size_t ctx_count = header->context_count;
++    const size_t obj_count = header->reserved; /* 老存档为 0 */
++    const size_t bitmap_bytes = (pages + 7) / 8;
++    const size_t need = sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++        + obj_count * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++        + bitmap_bytes + data_pages * 0x1000;
++    if (size < need)
++        return false;
++
++    /* ★ 恢复必须在 guest 线程静止时进行。Vita3K 的 pause_threads() 会把线程停在安全点，
++       但 holds.pause 不体现在 status 上（Holds::shown() 只看 debugger/vm），所以拿
++       "status != running" 当停住判据永远等不满；等不到也继续——仍显示 running 的线程
++       如果卡在 host 侧内核调用里，它本来就不执行 guest 代码。 */
++    bool already = false;
++    int total = 0, parked = 0, wait_ms = 0;
++    const auto t0 = std::chrono::steady_clock::now();
++    const bool all_parked = lr_pause_guests(already, total, parked, wait_ms);
++    if (!all_parked) {
++        lr_log(RETRO_LOG_WARN, "unserialize: only %d/%d guest threads stopped in %dms, restoring anyway\n",
++            parked, total, wait_ms);
++        {
++            const std::lock_guard<std::mutex> lock(libretro.emuenv->kernel.mutex);
++            for (auto &kv : libretro.emuenv->kernel.threads) {
++                auto &th = kv.second;
++                if (!th || th->get_status() != ThreadStatus::running)
++                    continue;
++                const uint32_t pc = (th->cpu && th->cpu->cpu) ? th->cpu->cpu->get_pc() : 0;
++                lr_log(RETRO_LOG_WARN, "unserialize: thread still running id=%d pc=0x%08x\n",
++                    static_cast<int>(th->id), pc);
++            }
++        }
++    }
++    if (libretro.emuenv->renderer)
++        libretro.emuenv->renderer->paused.store(true, std::memory_order_relaxed);
++    lr_diff_thread_snaps("load-before", g_kstate_saved);
++    lr_dump_objects("load-before");
++
++    const uint8_t *obj_base = in + sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry);
++    const uint8_t *addr_base = obj_base + obj_count * sizeof(LrObjectEntry);
++    const uint8_t *bitmap = addr_base + pages * sizeof(uint32_t);
++    const uint8_t *data_base = bitmap + bitmap_bytes;
++    uint8_t *base = libretro.emuenv->mem.memory.get();
++    size_t restored = 0, cleared = 0, skipped = 0, unchanged = 0, guarded = 0, kept = 0, di = 0;
++    std::vector<uint32_t> changed_pages; /* 诊断：被回滚的页地址，用来定位冻结来源 */
++    const bool kstate = lr_kstate_enabled();
++    if (kstate)
++        changed_pages.reserve(8192);
++
++    /* ★ 保护区：活着的 guest 线程的栈 / TLS 属于"现在"的状态。
++       把它们的页回滚到存档时刻，等于把正在使用中的栈帧清掉——实测后果是该线程当场退出
++       （VitaPong：id=41 从 waiting 变 dormant，且 skipWait=3 说明一个寄存器都没写过，
++       所以根因在"写内存"而不是"写寄存器"）。这些页一律不恢复。 */
++    std::vector<std::pair<uint32_t, uint32_t>> guards;
++    {
++        const std::lock_guard<std::mutex> lock(libretro.emuenv->kernel.mutex);
++        for (auto &kv : libretro.emuenv->kernel.threads) {
++            auto &th = kv.second;
++            if (!th)
++                continue;
++            const Address s = th->stack.get();
++            if (s && th->stack_size > 0)
++                guards.emplace_back(s, s + static_cast<uint32_t>(th->stack_size));
++            const Address t = th->tls.get();
++            if (t && libretro.emuenv->kernel.tls_msize)
++                guards.emplace_back(t, t + libretro.emuenv->kernel.tls_msize);
++        }
++    }
++    auto in_guard = [&guards](uint32_t addr) {
++        for (auto &g : guards) {
++            if (addr >= g.first && addr < g.second)
++                return true;
++        }
++        return false;
++    };
+ 
++    /* 按 VirtualAlloc 区域批量改保护：逐页 VirtualProtect 会对 20+ 个线程做一次
++       TLB shootdown，实测 13.6 万页要 18 秒。这里做成"每区域两次"，并且内容相同的
++       页直接跳过（存档到现在没动过的页占绝大多数）。 */
++    static const uint8_t zero_page[0x1000] = {};
++    auto is_readable_prot = [](DWORD prot) {
++        return prot == PAGE_READONLY || prot == PAGE_READWRITE ||
++               prot == PAGE_EXECUTE_READ || prot == PAGE_EXECUTE_READWRITE ||
++               prot == PAGE_WRITECOPY || prot == PAGE_EXECUTE_WRITECOPY;
++    };
++    uint8_t *region_begin = nullptr;
++    uint8_t *region_end = nullptr;
++    DWORD region_prot = 0;
++    bool region_ok = false;
++    uint8_t *run_begin = nullptr;
++    uint8_t *run_end = nullptr;
++    std::vector<std::pair<uint8_t *, const uint8_t *>> pending;
++    pending.reserve(8192);
++    auto flush_region = [&]() {
++        if (!pending.empty() && VirtualProtect(run_begin, static_cast<SIZE_T>(run_end - run_begin),
++                                               PAGE_READWRITE, &region_prot)) {
++            for (auto &p : pending)
++                memcpy(p.first, p.second, 0x1000);
++            DWORD ignored = 0;
++            VirtualProtect(run_begin, static_cast<SIZE_T>(run_end - run_begin), region_prot, &ignored);
++        } else {
++            skipped += pending.size();
++        }
++        pending.clear();
++        run_begin = nullptr;
++        run_end = nullptr;
++    };
++    /* ★ 写两遍。实测失败模式是"写内存期间某个 guest 线程从内核等待里醒来、跑了宿主代码并把
++       '现在'的数据又写回来"，导致内存半新半旧、游戏冻结（4 次重复里 2 次）。第二遍只重写
++       那些在第一遍之后又被改掉的页（memcmp 直接跳过其余页），成本很低，但把竞态窗口压小。 */
++    for (size_t i = 0; i < pages; i++) {
++        const uint32_t addr = reinterpret_cast<const uint32_t *>(addr_base)[i];
++        const bool has_data = (bitmap[i / 8] >> (i % 8)) & 1u;
++        const uint8_t *src = has_data ? (data_base + di * 0x1000) : zero_page;
++        if (has_data)
++            di++;
++        if (addr > (4u << 30) - 0x1000) { skipped++; continue; }
++        if (in_guard(addr)) { guarded++; continue; }
++        uint8_t *host = base + addr;
++        if (host < region_begin || host >= region_end) {
++            flush_region();
++            MEMORY_BASIC_INFORMATION mbi;
++            if (VirtualQuery(host, &mbi, sizeof(mbi)) == 0) {
++                region_begin = region_end = nullptr;
++                region_ok = false;
++                skipped++;
++                continue;
++            }
++            region_begin = static_cast<uint8_t *>(mbi.BaseAddress);
++            region_end = region_begin + mbi.RegionSize;
++            region_prot = mbi.Protect & 0xFF;
++            region_ok = (mbi.State == MEM_COMMIT) && is_readable_prot(region_prot);
++        }
++        if (!region_ok) { skipped++; continue; }
++        if (!has_data && lr_state_noclear()) { skipped++; continue; }
++        if (lr_state_skip_range(addr)) { skipped++; continue; }
++        if (lr_name_hits(addr, lr_keep_list()) && !lr_name_hits(addr, lr_unkeep_list())) { kept++; continue; }
++        if (!lr_only_list().empty() && !lr_name_hits(addr, lr_only_list())) { kept++; continue; }
++        if (memcmp(host, src, 0x1000) == 0) { unchanged++; continue; }
++        if (has_data) restored++; else cleared++;
++        if (kstate)
++            changed_pages.push_back(addr);
++        /* 控制实验：RETROTOOL_STATE_NOWRITE=1 只统计不写页，用来区分
++           "写内存导致线程死" 与 "暂停/渲染器开关导致线程死"。 */
++        if (lr_state_nowrite())
++            continue;
++        if (!run_begin)
++            run_begin = host;
++        run_end = host + 0x1000;
++        pending.emplace_back(host, src);
++    }
++    flush_region();
++    /* 诊断：把被回滚的页按连续地址合并成区间打出来（带分配名字）。
++       VitaPong 只有几百页，一眼能看出改动落在哪一块，是定位"哪一块导致冻结"的入口。 */
++    if (lr_kstate_enabled() && !changed_pages.empty()) {
++        std::sort(changed_pages.begin(), changed_pages.end());
++        std::vector<std::pair<uint32_t, uint32_t>> ranges;
++        uint32_t lo = changed_pages[0], hi = lo + 0x1000;
++        for (size_t i = 1; i < changed_pages.size(); i++) {
++            const uint32_t a = changed_pages[i];
++            if (a == hi) {
++                hi = a + 0x1000;
++            } else {
++                ranges.emplace_back(lo, hi);
++                lo = a;
++                hi = a + 0x1000;
++            }
++        }
++        ranges.emplace_back(lo, hi);
++        lr_log(RETRO_LOG_INFO, "kstate[restore-pages]: %zu pages in %zu ranges\n",
++            changed_pages.size(), ranges.size());
++        for (size_t i = 0; i < ranges.size() && i < 40; i++) {
++            lr_log(RETRO_LOG_INFO, "kstate[restore-pages]:   %08x..%08x  (%zu pages)  name=%s\n",
++                ranges[i].first, ranges[i].second,
++                static_cast<size_t>((ranges[i].second - ranges[i].first) / 0x1000),
++                lr_page_name(ranges[i].first));
++        }
++        if (ranges.size() > 40)
++            lr_log(RETRO_LOG_INFO, "kstate[restore-pages]:   ... %zu more ranges\n", ranges.size() - 40);
++    }
++    /* 恢复 CPU 上下文（在内存写回之后，保证代码/栈和寄存器一致）。
++       ★ 只恢复"停在 guest 代码安全点"的线程（status=running，实际是 pause 闸门停住的）。
++       对**正在内核里阻塞**的线程（status=waiting：信号量/事件/延时/回调…）绝对不能写寄存器：
++       它此刻的 host 栈帧不是快照那一刻的那个帧，硬塞进去的寄存器会让它从错误的栈位置返回，
++       实测后果是该 guest 线程直接退出（VitaPong 的 id=41 从 waiting 变 dormant）并连带冻结。
++       这类线程的正确恢复方式是"它等的对象状态被恢复"——见下一步的内核对象快照。 */
++    size_t ctx_restored = 0, ctx_skip_wait = 0, ctx_skip_dormant = 0;
++    const auto *ctx_in = reinterpret_cast<const LrContextEntry *>(in + sizeof(LrStateHeader));
++    for (size_t i = 0; i < ctx_count; i++) {
++        auto it = libretro.emuenv->kernel.threads.find(static_cast<SceUID>(ctx_in[i].thread_id));
++        if (it == libretro.emuenv->kernel.threads.end())
++            continue;
++        auto &th = it->second;
++        if (!th || !th->cpu || !th->cpu->cpu)
++            continue;
++        const ThreadStatus st = th->get_status();
++        if (st == ThreadStatus::waiting) {
++            ctx_skip_wait++;
++            continue;
++        }
++        if (st == ThreadStatus::dormant || st == ThreadStatus::deleted) {
++            ctx_skip_dormant++;
++            continue;
++        }
++        th->cpu->cpu->load_context(ctx_in[i].ctx);
++        ctx_restored++;
++    }
++    /* 内核对象数值：在内存与上下文之后、解除暂停之前应用。
++       只改"快照里存在且现场也存在"的对象数值，不做增删（增删会让等待队列里的线程悬空）。 */
++    size_t sem_applied = 0, ef_applied = 0, obj_missing = 0;
++    if (obj_count > 0)
++        lr_state_apply_objects(reinterpret_cast<const LrObjectEntry *>(obj_base), obj_count,
++            sem_applied, ef_applied, obj_missing);
++    /* M1a：把被 pin 的 patcher 槽位的 reference_count 恢复到存档值（≥1）。
++       这些对象在 keep 住的 patcher buffer 里，页回滚不会动它们；不恢复的话，
++       存档后游戏 Release 过的对象 refcount 已是 0，恢复后再次 Release 会下溢。 */
++    if (libretro.emuenv)
++        retrotoollive_pin_restore_refcounts(*libretro.emuenv);
++    /* 文件位置段（尾部，可选）：把每个打开文件 seek 回存档时的位置。
++       这是 BGM/视频流能续上的关键——文件的读位置在宿主 FILE* 里，不在 guest 内存里。
++       2026-12-03 10:20：加 RETROTOOL_STATE_FILEPOS=0 可关掉，做"它到底帮了还是害了"的 A/B
++       （FIOS 自己也在 guest 侧维护读位置，两边都改可能反而错位）。 */
++    static const bool restore_filepos = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_FILEPOS");
++        return !(v && v[0] == '0');
++    }();
++    size_t files_restored = 0, files_total = 0;
++    if (restore_filepos) {
++        const size_t base_need = sizeof(LrStateHeader) + ctx_count * sizeof(LrContextEntry)
++            + obj_count * sizeof(LrObjectEntry) + pages * sizeof(uint32_t)
++            + bitmap_bytes + data_pages * 0x1000;
++        if (size >= base_need + sizeof(LrFileTrailer)) {
++            const auto *trailer = reinterpret_cast<const LrFileTrailer *>(in + base_need);
++            if (trailer->magic == LR_FILE_MAGIC) {
++                const auto *entries = reinterpret_cast<const LrFileEntry *>(
++                    in + base_need + sizeof(LrFileTrailer));
++                for (uint32_t i = 0; i < trailer->count; i++) {
++                    files_total++;
++                    auto it = libretro.emuenv->io.std_files.find(static_cast<SceUID>(entries[i].fd));
++                    if (it == libretro.emuenv->io.std_files.end())
++                        continue;
++                    if (entries[i].offset < 0)
++                        continue;
++                    if (it->second.seek(static_cast<SceOff>(entries[i].offset), SCE_SEEK_SET))
++                        files_restored++;
++                }
++            }
++        }
++    }
++    /* 显示队列重新开张：读档后它的宿主线程可能已经因为队列排空而永久退出了
++       （display_entry_thread 遇空队列直接 break，全仓没有重启点）。 */
++    /* ★ 先做平 GPU 同步记账：显示线程阻塞在 wishlist(obj, ts) 上，而我们回滚内存把
++       timestamp_current 退回去了，那个 ts 永远达不到 → 线程活着但不动 → 画面冻结。
++       必须在"重启队列"之前做，否则重启出来的线程照样立刻卡在同一个 wishlist 上。 */
++    /* RETROTOOL 2026-12-03 22:50：context 内存是 keep 的（代表"现在"），它缓存的 program 绑定
++       可能是存档之后才创建、随后被释放的对象（22:49 守卫日志：vp magic=0x0 rd=0）。清空，
++       让游戏下一帧重新 sceGxmSetVertexProgram/FragmentProgram。RETROTOOL_STATE_CLEARCTX=0 可对照。 */
++    static const bool clear_ctx_progs = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_CLEARCTX");
++        return !(v && v[0] == '0');
++    }();
++    const int ctx_progs_cleared = clear_ctx_progs ? retrotoollive::clear_context_programs(*libretro.emuenv) : 0;
++    const int syncs_done = retrotoollive::force_complete_sync_objects(*libretro.emuenv);
++    /* 挂起的 sceGxmNotificationWait 也要补完成：读档后渲染队列是空的，没人会再写通知值。
++       实测重力眩晕主线程读档后最后一条导入就是 sceGxmNotificationWait，随后永久阻塞。 */
++    const int notif_done = retrotoollive::complete_notification_waits(*libretro.emuenv);
++    int disp_pending = 0;
++    /* RETROTOOL 2026-12-03 21:xx：guest 侧 SceGxmDisplayQueue 线程被截断后 dormant/deleted，
++       宿主线程重启也没用（它捕获的是死线程）。REVIVE=1 时先重建 guest 线程再重启宿主线程。 */
++    static const bool revive_display = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_REVIVE_DISPLAY");
++        return v && v[0] == '1';
++    }();
++    int disp_recreated = 0;
++    const int disp_revive = revive_display ? retrotoollive::revive_display_queue(*libretro.emuenv, &disp_recreated) : 0;
++    const int queue_restart = retrotoollive::restart_display_queue(*libretro.emuenv, &disp_pending);
++    if (libretro.emuenv->renderer)
++        libretro.emuenv->renderer->paused.store(false, std::memory_order_relaxed);
++    /* 设备侧宿主状态重置：解码器不回滚，让 guest 用恢复后的码流重新喂它。
++       必须在解除暂停之前做（此时 guest 线程都还停着，不会有并发解码）。
++       ★ 2026-12-03 00:35 起**默认打开**：heap 一起回滚后，宿主 FFmpeg 解码器持有指向 guest
++       heap 的裸指针（输出缓冲），不冲刷会 `aac_decode_frame_int` abort（3.26 §21:15）。
++       实测 heap 回滚 + 冲刷 = 重力眩晕读档后能继续操作。
++       代价：BGM 可能从存档点重新开始/短暂静音（3.26 §22:50）。
++       关掉用 RETROTOOL_STATE_FLUSH=0，做对照实验。 */
++    static const bool flush_decoders = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_FLUSH");
++        return !(v && v[0] == '0');
++    }();
++    if (flush_decoders && restored + cleared > 100)
++        retrotoollive::reset_audio_decoders(*libretro.emuenv);
++    /* ★ 恢复后 3 秒内，sceGxmNotificationWait 一律按"已完成"放行。
++       这段窗口是从"恢复之后才进入"的通知等待里救人的：见 SceGxm.cpp 里 notif-catchup 的说明。
++       在解除暂停之前设，保证第一个等待就被覆盖。 */
++    {
++        const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
++                                   std::chrono::steady_clock::now().time_since_epoch())
++                                   .count();
++        retrotoollive_notif_catchup_deadline_ms().store(now_ms + 3000, std::memory_order_relaxed);
++    }
++    lr_resume_guests(already);
++    /* 恢复后延迟 60 帧（约 1 秒）再对比一次线程状态：线程如果都还活着并在跑，
++       状态应该和「保存时」趋于一致；如果全卡在 waiting 就是 3.26 记的「画面冻结」。 */
++    if (lr_kstate_enabled() && !g_kstate_saved.empty())
++        g_kstate_diff_countdown.store(60);
++    const int total_ms = static_cast<int>(
++        std::chrono::duration_cast<std::chrono::milliseconds>(
++            std::chrono::steady_clock::now() - t0).count());
++    lr_log(RETRO_LOG_INFO,
++        "unserialize: restored=%zu cleared=%zu skipped=%zu guarded=%zu keptByName=%zu unchanged=%zu ctx=%zu/%zu(skipWait=%zu skipDormant=%zu) objs=%zu/%zu(sem=%zu ef=%zu missing=%zu) files=%zu/%zu syncs=%d notif=%d dispQueue=%d(pending=%d hostAlive=%d) revive=%d(recreated=%d) ctxprog=%d parked=%d/%d total=%dms (paused restore)\n",
++        restored, cleared, skipped, guarded, kept, unchanged,
++        ctx_restored, ctx_count, ctx_skip_wait, ctx_skip_dormant,
++        sem_applied + ef_applied, obj_count, sem_applied, ef_applied, obj_missing,
++        files_restored, files_total,
++        syncs_done, notif_done, queue_restart, disp_pending,
++        libretro.emuenv->gxm.display_host_thread_alive.load() ? 1 : 0,
++        disp_revive, disp_recreated, ctx_progs_cleared,
++        parked, total, total_ms);
++    /* 读档后的信号量握手追踪（3 秒窗口；只在 kstate 打开时记录）。 */
++    if (lr_kstate_enabled())
++        retrotoollive::sem_trace_begin(3000);
++    return restored + cleared > 0;
++}
+ RETRO_API void retro_reset(void) {
+     // while the content is prepared there is nothing to reset yet
+     if (s_job.active) {
+diff --git a/vita3k/mem/src/mem.cpp b/vita3k/mem/src/mem.cpp
+index cc72fc03eed7800d0e957ad976108f1fea438fff..d3b9f14f44fc72ac839a8847c63a4ec3759b9fed 100644
+--- a/vita3k/mem/src/mem.cpp
++++ b/vita3k/mem/src/mem.cpp
+@@ -40,6 +40,8 @@ constexpr uint32_t STANDARD_PAGE_SIZE = KiB(4);
+ constexpr size_t TOTAL_MEM_SIZE = GiB(4);
+ constexpr bool LOG_PROTECT = false;
+ #ifdef NDEBUG
++// 2026-12-04：PSV 即时存档暂停开发，恢复 Release 也不做页名跟踪（原先为诊断临时打开）。
++// 页名只被存档/读档与守卫日志使用；关掉后 alloc/free 不再维护 map+string，回到上游行为。
+ constexpr bool PAGE_NAME_TRACKING = false;
+ #else
+ constexpr bool PAGE_NAME_TRACKING = true;
+diff --git a/vita3k/modules/SceAudio/SceAudio.cpp b/vita3k/modules/SceAudio/SceAudio.cpp
+index 2e2f23b96a08beccdc8a93cd5342518905adf552..259107f7197c9b7fd949dbe1e51e59da3899f5be 100644
+--- a/vita3k/modules/SceAudio/SceAudio.cpp
++++ b/vita3k/modules/SceAudio/SceAudio.cpp
+@@ -23,8 +23,25 @@
+ #include <util/lock_and_find.h>
+ #include <util/tracy.h>
+ 
++#include <atomic>
++#include <cmath>
++#include <cstdint>
++
+ TRACY_MODULE_NAME(SceAudio);
+ 
++/* RETROTOOL 即时存档诊断：读档后 BGM 消失，先量"游戏到底还在不在送声音"。
++   retro_run 每秒取一次：调用次数 + 最近一次输出缓冲的 RMS（0..1000）。 */
++namespace retrotoollive {
++static std::atomic<uint64_t> g_audioout_calls{ 0 };
++static std::atomic<uint32_t> g_audioout_rms_milli{ 0 };
++uint64_t audioout_take_calls() {
++    return g_audioout_calls.exchange(0, std::memory_order_relaxed);
++}
++uint32_t audioout_last_rms_milli() {
++    return g_audioout_rms_milli.load(std::memory_order_relaxed);
++}
++} // namespace retrotoollive
++
+ enum SceAudioOutMode {
+     SCE_AUDIO_OUT_MODE_MONO = 0,
+     SCE_AUDIO_OUT_MODE_STEREO = 1
+@@ -207,6 +224,20 @@ EXPORT(int, sceAudioOutOutput, int port, const void *buf) {
+     }
+     // is it really useful to update the thread status?
+     thread->begin_host_wait();
++    /* RETROTOOL 诊断：记录调用次数与这一帧的 RMS（静音 = 0）。只读，不改行为。 */
++    if (buf && prt->len_bytes > 0) {
++        const int16_t *samples = static_cast<const int16_t *>(buf);
++        const size_t n = static_cast<size_t>(prt->len_bytes) / 2;
++        double sum = 0;
++        for (size_t i = 0; i < n; i++) {
++            const double v = samples[i] / 32768.0;
++            sum += v * v;
++        }
++        retrotoollive::g_audioout_calls.fetch_add(1, std::memory_order_relaxed);
++        retrotoollive::g_audioout_rms_milli.store(
++            static_cast<uint32_t>(std::sqrt(sum / std::max<size_t>(1, n)) * 1000.0),
++            std::memory_order_relaxed);
++    }
+     emuenv.audio.audio_output(*prt, buf);
+     thread->end_host_wait();
+ 
+diff --git a/vita3k/modules/SceAudioIn/SceAudioIn.cpp b/vita3k/modules/SceAudioIn/SceAudioIn.cpp
+index 6d2b71015d90c9084660d058cccfcc13fc23a933..edcb3adf18056c7d61f314ebd3d5d584ae5d2e47 100644
+--- a/vita3k/modules/SceAudioIn/SceAudioIn.cpp
++++ b/vita3k/modules/SceAudioIn/SceAudioIn.cpp
+@@ -21,6 +21,16 @@
+ #include <SDL3/SDL_audio.h>
+ #endif
+ #include <audio/state.h>
++#ifdef BUILD_LIBRETRO
++/* 前端麦克风桥接（实现在 vita3k/libretro/libretro_mic.cpp）。
++   modules 目标的 include 路径里没有 libretro/，所以这里直接前置声明，链接期解析。 */
++namespace LibretroMic
++{
++bool Open(int rate);
++void Close();
++int Read(int16_t *dest, int frames);
++}
++#endif
+ #include <util/tracy.h>
+ 
+ #define PORT_ID 0
+@@ -118,8 +128,14 @@ EXPORT(int, sceAudioInInput, int port, void *destPtr) {
+     }
+ 
+ #ifdef BUILD_LIBRETRO
+-    memset(destPtr, 0, emuenv.audio.in_port.len_bytes);
+-    return 0;
++    {
++        /* Vita 的录音口是 S16 单声道：一帧 = 2 字节 */
++        const int frames = static_cast<int>(emuenv.audio.in_port.len_bytes / 2);
++        int got = LibretroMic::Read(static_cast<int16_t *>(destPtr), frames);
++        if (got < frames)
++            memset(static_cast<char *>(destPtr) + got * 2, 0, (frames - got) * 2);
++        return 0;
++    }
+ #else
+     auto to_read = emuenv.audio.in_port.len_bytes;
+     do {
+@@ -171,6 +187,8 @@ EXPORT(int, sceAudioInOpenPort, SceAudioInPortType portType, int grain, int freq
+ #ifdef BUILD_LIBRETRO
+     emuenv.audio.in_port.len_bytes = grain * 2;
+     emuenv.audio.in_port.running = true;
++    /* 让前端（RetroTool）按这个采样率打开麦克风；失败也没关系，Input 会补静音 */
++    LibretroMic::Open(freq);
+     return PORT_ID;
+ #else
+     SDL_AudioSpec desired = {
+@@ -205,7 +223,9 @@ EXPORT(int, sceAudioInReleasePort, int port) {
+         return RET_ERROR(SCE_AUDIO_IN_ERROR_NOT_OPENED);
+     }
+     emuenv.audio.in_port.running = false;
+-#ifndef BUILD_LIBRETRO
++#ifdef BUILD_LIBRETRO
++    LibretroMic::Close();
++#else
+     SDL_DestroyAudioStream(static_cast<SDL_AudioStream *>(emuenv.audio.in_port.id));
+ #endif
+     return 0;
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index 1d7fb1ed5c397ebf8f6c27af9df0aec09d13ccab..7b7033916e073819446962721cc748834bfac833 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -119,9 +119,29 @@ constexpr uint32_t SCE_AUDIODEC_AAC_MAX_PCM_SIZE = KiB(2);
+ constexpr uint32_t SCE_AUDIODEC_MP3_V1_MAX_PCM_SIZE = 2304;
+ constexpr uint32_t SCE_AUDIODEC_MP3_V2_MAX_PCM_SIZE = 1152;
+ 
++/* RETROTOOL 即时存档：宿主侧解码器状态不参与快照，读档后必须把它清空。
++   为什么需要：guest 内存里的码流/环形缓冲会被回滚到存档时刻，而 FFmpeg 上下文
++   永远是"现在"的；两者不匹配时实测崩在 aac_decode_frame_int。
++   用 ready 标志保护 obj_store.get<>()——库没初始化时那会取到 end()。 */
++static std::atomic<bool> s_audiodec_ready{ false };
++
+ LIBRARY_INIT(SceAudiodec) {
+     emuenv.kernel.obj_store.create<AudiodecState>();
++    s_audiodec_ready.store(true, std::memory_order_relaxed);
++}
++
++namespace retrotoollive {
++void reset_audio_decoders(EmuEnvState &emuenv) {
++    if (!s_audiodec_ready.load(std::memory_order_relaxed))
++        return;
++    auto &state = *emuenv.kernel.obj_store.get<AudiodecState>();
++    const std::lock_guard<std::mutex> lock(state.mutex);
++    for (auto &kv : state.decoders) {
++        if (kv.second)
++            kv.second->flush();
++    }
+ }
++} // namespace retrotoollive
+ 
+ EXPORT(int, sceAudiodecClearContext, SceAudiodecCtrl *ctrl) {
+     TRACY_FUNC(sceAudiodecClearContext, ctrl)
+diff --git a/vita3k/modules/SceGxm/SceGxm.cpp b/vita3k/modules/SceGxm/SceGxm.cpp
+index 5f072112bfedfebbf08374e1d08da802dd0f8914..e7a01cee960567356f8fa57478375fec9a7d2c58 100644
+--- a/vita3k/modules/SceGxm/SceGxm.cpp
++++ b/vita3k/modules/SceGxm/SceGxm.cpp
+@@ -21,6 +21,12 @@
+ 
+ #include <span>
+ #include <stack>
++#include <chrono>
++#include <cstdlib>
++#include <cstdint>
++#include <mutex>
++#include <type_traits>
++#include <unordered_map>
+ #if defined(__x86_64__) && !defined(__APPLE__)
+ #include <xxh_x86dispatch.h>
+ #else
+@@ -48,6 +54,14 @@
+ #include <util/tracy.h>
+ TRACY_MODULE_NAME(SceGxm);
+ 
++/* RETROTOOL 即时存档诊断：guest 地址 → 分配名（实现在 libretro_vita3k.cpp）。 */
++const char *page_name_for_addr(uint32_t addr);
++
++/* RETROTOOL M1a：patcher 槽位类型（定义与实现见本文件 alloc_callbacked 之前的登记表）。 */
++enum class RtSlotType : uint8_t { other = 0, vertex, fragment, patcher, registered };
++static bool rt_slot_classify(uint32_t addr, bool &pinned, RtSlotType &type);
++static bool rt_pin_enabled();
++
+ template <>
+ std::string to_debug_str<SceGxmColorFormat>(const MemState &mem, SceGxmColorFormat type) {
+     switch (type) {
+@@ -892,7 +906,46 @@ std::string to_debug_str<SceGxmTransferFlags>(const MemState &mem, SceGxmTransfe
+     return std::to_string(type);
+ }
+ 
+-static void display_entry_thread(EmuEnvState &emuenv) {
++/* RETROTOOL 即时存档：最近一次 sceGxmDisplayQueueAddEntry 的提交线程。
++   存档时用它判断"帧交接是否干净"（提交线程已经进入等待 = 这一帧交出去了，不再半帧）。 */
++std::atomic<int32_t> &retrotoollive_last_display_add_thread() {
++    static std::atomic<int32_t> tid{ 0 };
++    return tid;
++}
++
++/* RETROTOOL 即时存档：读档后的"通知等待兜底放行"截止时间（steady_clock 毫秒绝对值）。
++   窗口内进来的 sceGxmNotificationWait 直接当作"这一帧已完成"，避免主线程永久阻塞。
++   由 libretro 侧在 retro_unserialize 末尾写入（deadline = now + 3000ms），
++   RETROTOOL_STATE_NOTIF_CATCHUP=0 可关闭。 */
++std::atomic<int64_t> &retrotoollive_notif_catchup_deadline_ms() {
++    static std::atomic<int64_t> deadline{ 0 };
++    return deadline;
++}
++
++static int64_t retrotoollive_steady_now_ms() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(
++               std::chrono::steady_clock::now().time_since_epoch())
++        .count();
++}
++
++namespace retrotoollive {
++/* RETROTOOL 即时存档（2026-12-03 21:xx）：显示回调是否正在执行。
++   注意回调内部会阻塞在 vsync 的 HLE 等待里（sceDisplayWaitSetFrameBufMulti），
++   此时线程状态是 waiting 而不是 running —— 只看 get_status() 会把"回调没结束"
++   误判成空闲（20:24 实测：idle_wait=0ms，存档点其实还在回调里，读档后线程 41 退出）。 */
++std::atomic<bool> &display_callback_busy() {
++    static std::atomic<bool> busy{ false };
++    return busy;
++}
++} // namespace retrotoollive
++
++static void display_entry_thread(EmuEnvState &emuenv) {    // RETROTOOL savestate diagnostic: liveness flag, see GxmState::display_host_thread_alive.
++    struct AliveFlag {
++        std::atomic<bool> &f;
++        ~AliveFlag() { f.store(false, std::memory_order_relaxed); }
++    } alive_guard{ emuenv.gxm.display_host_thread_alive };
++    emuenv.gxm.display_host_thread_alive.store(true, std::memory_order_relaxed);
++
+     auto &display_queue = emuenv.gxm.display_queue;
+     const Address callback_address = emuenv.gxm.params.displayQueueCallback.address();
+     const ThreadStatePtr display_thread = emuenv.kernel.get_thread(emuenv.gxm.display_queue_thread);
+@@ -932,7 +985,9 @@ static void display_entry_thread(EmuEnvState &emuenv) {
+         emuenv.display.current_sync_object = display_callback->new_sync.address();
+ 
+         // Now run callback
++        retrotoollive::display_callback_busy().store(true, std::memory_order_relaxed);
+         display_thread->run_guest_function(callback_address, display_callback->data);
++        retrotoollive::display_callback_busy().store(false, std::memory_order_relaxed);
+ 
+         // Notifies the renderer of the completion of the callback for the display_entry.
+         // The last_display of the entry, when pushed into the queue, is guaranteed to be timestamp_ahead + 1 at the time of the call.
+@@ -943,10 +998,140 @@ static void display_entry_thread(EmuEnvState &emuenv) {
+         free(emuenv.mem, display_callback->data);
+         display_queue.pop();
+     }
++    LOG_INFO("RETROTOOL display_entry_thread exit: aborted={} queueLen={}",
++        emuenv.gxm.display_queue.is_aborted() ? 1 : 0, emuenv.gxm.display_queue.size());
++}
++
++/* RETROTOOL 即时存档：读档后让显示队列"重新开张"。
++   背景：display_entry_thread() 在队列排空时会 break 退出，而 display_host_thread 只在
++   sceGxmCreateContext 里创建一次，全仓没有任何重启点。读档把 guest 侧的显示队列账本
++   回滚后，队列很快排空 → 宿主显示线程永久退出 → 再也没人跑 guest 的显示回调 →
++   DrawThread 等的信号量永远没人发（实测卡在信号量 105），画面冻结。
++   返回：1=重启了 2=本来就活着 0=没能重启 */
++namespace retrotoollive {
++/* RETROTOOL savestate: make sure the display entry host thread is servicing the queue again.
++   Returns 1 = restarted, 2 = already alive, 0 = cannot restart (no display queue thread).
++   Also reports the number of pending entries through *pending when given.
++   Note: std::thread::joinable() stays true for a thread that already returned, so the old
++   version of this function could never restart anything; the liveness flag fixes that. */
++int restart_display_queue(EmuEnvState &emuenv, int *pending) {
++    auto &gxm = emuenv.gxm;
++    if (pending)
++        *pending = static_cast<int>(gxm.display_queue.size());
++    if (gxm.display_queue_thread <= 0)
++        return 0;
++    if (gxm.display_host_thread_alive.load(std::memory_order_relaxed))
++        return 2;
++    if (gxm.display_host_thread.joinable())
++        gxm.display_host_thread.join();
++    gxm.display_host_thread_alive.store(true, std::memory_order_relaxed);
++    gxm.display_host_thread = std::thread(display_entry_thread, std::ref(emuenv));
++    return gxm.display_host_thread.joinable() ? 1 : 0;
++}
++
++/* RETROTOOL 即时存档（2026-12-03 21:xx）：读档后"复活"显示队列。
++   现场：读档把显示回调截断在中间 → guest 线程 41 在恢复后返回垃圾、变成 dormant/deleted；
++   而 display_entry_thread 在启动时把 ThreadStatePtr 捕获到局部变量，宿主线程即使重启也还拿着
++   那个死线程 → run_guest_function 没有对象可跑 → 画面永久冻结（20:24 实测第二次读档 +250ms 即同帧）。
++   做法：唤醒并 join 旧宿主线程 → 清空队列（丢弃残留 entry，不 free，避免二次释放）→
++   重建同名 guest 线程 → 重开宿主线程。
++   返回：1=重建了 2=guest 线程本来就活着 0=没做成。 */
++int revive_display_queue(EmuEnvState &emuenv, int *recreated) {
++    auto &gxm = emuenv.gxm;
++    if (recreated)
++        *recreated = 0;
++    if (gxm.display_queue_thread <= 0)
++        return 0;
++    auto th = emuenv.kernel.get_thread(static_cast<SceUID>(gxm.display_queue_thread));
++    const bool dead = !th || th->get_status() == ThreadStatus::dormant || th->get_status() == ThreadStatus::deleted;
++    if (!dead)
++        return 2;
++
++    const size_t stale = gxm.display_queue.size();
++    gxm.display_queue.abort(); // 唤醒可能还阻塞在 top() 的旧宿主线程
++    if (gxm.display_host_thread.joinable())
++        gxm.display_host_thread.join();
++    gxm.display_host_thread_alive.store(false, std::memory_order_relaxed);
++    gxm.display_queue.reset(); // 清掉 aborted 与残留 entry
++    if (th)
++        th->remove();
++
++    const ThreadStatePtr nt = emuenv.kernel.create_thread(emuenv.mem, "SceGxmDisplayQueue", Ptr<void>(0),
++        SCE_KERNEL_HIGHEST_PRIORITY_USER, SCE_KERNEL_THREAD_CPU_AFFINITY_MASK_DEFAULT,
++        SCE_KERNEL_STACK_SIZE_USER_DEFAULT, 0, nullptr);
++    if (!nt) {
++        LOG_WARN("RETROTOOL display revive: create_thread failed");
++        return 0;
++    }
++    gxm.display_queue_thread = nt->id;
++    gxm.display_host_thread_alive.store(true, std::memory_order_relaxed);
++    gxm.display_host_thread = std::thread(display_entry_thread, std::ref(emuenv));
++    if (recreated)
++        *recreated = 1;
++    LOG_INFO("RETROTOOL display revive: old_queue={} new_thread={} spawned={}",
++        stale, static_cast<int>(nt->id), gxm.display_host_thread.joinable() ? 1 : 0);
++    return gxm.display_host_thread.joinable() ? 1 : 0;
++}
++} // namespace retrotoollive
++
++namespace retrotoollive {
++/* 读档后把 GPU 同步记账"一次做平"。
++   机制：display_entry_thread 阻塞在 renderer::wishlist(obj, ts) 里，条件是
++   obj->timestamp_current >= ts。而我们回滚 guest 内存时，把 sync object 里的
++   timestamp_current / timestamp_ahead 一起退回了旧值，那个 ts 就永远达不到 →
++   显示线程卡死（实测 dispQueue=2，线程活着但不动）→ guest 显示回调不跑 →
++   DrawThread 等的信号量没人发 → 画面冻结。
++   做法：把所有还活着的 sync object 的 ahead/current 一起抬到"最大值 + 大跳变"，
++   任何挂起的等待都立刻满足。ahead 必须 >= current（subject_done 里有 assert）。 */
++int force_complete_sync_objects(EmuEnvState &emuenv) {
++    auto &gxm = emuenv.gxm;
++    const std::lock_guard<std::mutex> list_lock(gxm.sync_objects_mutex);
++    int touched = 0;
++    for (SceGxmSyncObject *obj : gxm.sync_objects) {
++        if (!obj)
++            continue;
++        const std::lock_guard<std::mutex> lk(obj->lock);
++        const uint32_t ahead = obj->timestamp_ahead.load();
++        const uint32_t cur = obj->timestamp_current.load();
++        const uint32_t jump = std::max(ahead, cur) + 0x10000u;
++        obj->timestamp_ahead.store(jump);
++        obj->timestamp_current.store(jump);
++        obj->cond.notify_all();
++        touched++;
++    }
++    return touched;
++}
++} // namespace retrotoollive
++
++namespace retrotoollive {
++/* RETROTOOL 即时存档：读档后把所有挂起的 sceGxmNotificationWait 补完成。
++   机理：guest 线程在 sceGxmNotificationWait 里等 notification_region 的某个值，那个值由
++   渲染线程处理完一条 notification 命令时写入。读档把 guest 内存回滚了、渲染队列也空了，
++   没有人再写 → 线程永远不醒（实测重力眩晕主线程读档后最后一条导入就是它）。
++   做法：把每个挂起的 (地址, 目标值) 直接写成目标值，再唤醒所有等待者——等价于"这一帧 GPU 已完成"。
++   必须在本函数里持 notification_mutex 写，和 handle_notification 同一把锁。 */
++int complete_notification_waits(EmuEnvState &emuenv) {
++    if (!emuenv.renderer)
++        return 0;
++    std::vector<std::pair<uint32_t *, uint32_t>> waits;
++    {
++        const std::lock_guard<std::mutex> lock(emuenv.gxm.notification_waiters_mutex);
++        waits = emuenv.gxm.notification_waiters;
++    }
++    if (waits.empty())
++        return 0;
++    {
++        const std::lock_guard<std::mutex> lock(emuenv.renderer->notification_mutex);
++        for (auto &w : waits)
++            if (w.first)
++                *w.first = w.second;
++    }
++    emuenv.renderer->notification_ready.notify_all();
++    return static_cast<int>(waits.size());
+ }
++} // namespace retrotoollive
+ 
+-static Ptr<void> gxmRunDeferredMemoryCallback(KernelState &kernel, const MemState &mem, std::mutex &global_lock, std::uint32_t &return_size, Ptr<SceGxmDeferredContextCallback> callback, Ptr<void> userdata,
+-    const std::uint32_t size, const SceUID thread_id) {
++static Ptr<void> gxmRunDeferredMemoryCallback(KernelState &kernel, const MemState &mem, std::mutex &global_lock, std::uint32_t &return_size, Ptr<SceGxmDeferredContextCallback> callback, Ptr<void> userdata,    const std::uint32_t size, const SceUID thread_id) {
+     const std::lock_guard<std::mutex> guard(global_lock);
+ 
+     const ThreadStatePtr thread = kernel.get_thread(thread_id);
+@@ -2243,6 +2428,9 @@ EXPORT(int, sceGxmDisplayQueueAddEntry, Ptr<SceGxmSyncObject> oldBuffer, Ptr<Sce
+     if (!oldBuffer || !newBuffer)
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
+ 
++    /* RETROTOOL 即时存档：记下"是谁提交的这一帧"，存档时等它进入等待（帧交接干净）再拍快照。 */
++    retrotoollive_last_display_add_thread().store(static_cast<int32_t>(thread_id), std::memory_order_relaxed);
++
+     const Address address = alloc(emuenv.mem, emuenv.gxm.params.displayQueueCallbackDataSize, __FUNCTION__);
+     const Ptr<void> ptr(address);
+     memcpy(ptr.get(emuenv.mem), callbackData.get(emuenv.mem), emuenv.gxm.params.displayQueueCallbackDataSize);
+@@ -2296,6 +2484,31 @@ EXPORT(int, sceGxmDisplayQueueFinish) {
+     return 0;
+ }
+ 
++namespace retrotoollive {
++/* RETROTOOL 2026-12-03 22:50：读档后清掉 context 里缓存的 program 绑定。
++   现场（22:49 用户实测，守卫日志）：draw 时 vp=0x8030bec0 magic=0x0 rd=0，
++   fp 正常。`Sgx::CDevice Context Memory` 是 keep 的（代表"现在"），它缓存的 vertex_program
++   是**存档之后才创建、随后被释放**的对象 → 读档后指向已释放内存 → 画面崩坏/冻结。
++   游戏每帧都会重新 sceGxmSetVertexProgram/FragmentProgram，所以清空后会自己重绑。
++   用 RETROTOOL_STATE_CLEARCTX=0 关掉做对照。 */
++int clear_context_programs(EmuEnvState &emuenv) {
++    int n = 0;
++    auto clear_one = [&n](SceGxmContext *ctx) {
++        if (!ctx)
++            return;
++        ctx->state.vertex_program = Ptr<SceGxmVertexProgram>();
++        ctx->state.fragment_program = Ptr<SceGxmFragmentProgram>();
++        ctx->last_precomputed = false;
++        n++;
++    };
++    for (auto &kv : emuenv.gxm.immediate_contexts)
++        clear_one(kv.first);
++    for (auto &kv : emuenv.gxm.deferred_contexts)
++        clear_one(kv.first);
++    return n;
++}
++} // namespace retrotoollive
++
+ static void gxmSetUniformBuffers(renderer::State &state, GxmState &gxm, SceGxmContext *context, const SceGxmProgram &program, std::span<UniformBuffer> buffers, const UniformBufferSizes &sizes, const MemState &mem) {
+     for (size_t i = 0; i < buffers.size(); i++) {
+         if (!buffers[i] || sizes.at(i) == 0) {
+@@ -2345,6 +2558,35 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
+         return RET_ERROR(SCE_GXM_ERROR_NULL_PROGRAM);
+     }
+ 
++    /* RETROTOOL 2026-12-03 22:45：读档后这里会拿到"magic 不对"的 program（patcher 槽位被复用/
++       指针悬空），随后在 gxmSetUniformBuffers 里读越界把宿主带崩（用户实测 +2~6 s）。
++       先做身份校验：指针在已映射内存里（.get() 返回 null 即越界）、program->magic 必须是 'GXP\0'、
++       renderer_data 非空。任一不满足就记现场并返回错误码，让这一帧失败而不是崩进程。
++       日志里带页名，可直接判断是"槽位被复用"还是"指针悬空"。 */
++    const SceGxmVertexProgram *vp_chk = context->state.vertex_program.get(emuenv.mem);
++    const SceGxmFragmentProgram *fp_chk = context->state.fragment_program.get(emuenv.mem);
++    const SceGxmProgram *vgxp_chk = vp_chk ? vp_chk->program.get(emuenv.mem) : nullptr;
++    const SceGxmProgram *fgxp_chk = fp_chk ? fp_chk->program.get(emuenv.mem) : nullptr;
++    const uint32_t vp_addr_chk = static_cast<uint32_t>(context->state.vertex_program.address());
++    const uint32_t fp_addr_chk = static_cast<uint32_t>(context->state.fragment_program.address());
++    const bool bad_program = !vgxp_chk || vgxp_chk->magic != 0x00505847u || !vp_chk->renderer_data
++        || !fgxp_chk || fgxp_chk->magic != 0x00505847u || !fp_chk->renderer_data;
++    if (bad_program) {
++        static std::atomic<int> s_bad_draw{ 0 };
++        if (s_bad_draw.fetch_add(1, std::memory_order_relaxed) < 30) {
++            auto pname = [](uint32_t a) {
++                const char *n = page_name_for_addr(a);
++                return n ? n : "?";
++            };
++            LOG_WARN("RETROTOOL draw: bad program vp=0x{:x}(page={} magic=0x{:x} rd={}) fp=0x{:x}(page={} magic=0x{:x} rd={})",
++                vp_addr_chk, pname(vp_addr_chk), vgxp_chk ? vgxp_chk->magic : 0u,
++                vp_chk && vp_chk->renderer_data ? 1 : 0,
++                fp_addr_chk, pname(fp_addr_chk), fgxp_chk ? fgxp_chk->magic : 0u,
++                fp_chk && fp_chk->renderer_data ? 1 : 0);
++        }
++        return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
++    }
++
+     const SceGxmFragmentProgram &gxm_fragment_program = *context->state.fragment_program.get(emuenv.mem);
+     const SceGxmVertexProgram &gxm_vertex_program = *context->state.vertex_program.get(emuenv.mem);
+ 
+@@ -2894,6 +3136,7 @@ EXPORT(int, sceGxmInitialize, const SceGxmInitializeParams *params) {
+ 
+     // Reset the queue in case sceGxmTerminate was called earlier
+     emuenv.gxm.display_queue.reset();
++    emuenv.gxm.display_host_thread_alive.store(true, std::memory_order_relaxed);
+     emuenv.gxm.display_host_thread = std::thread(display_entry_thread, std::ref(emuenv));
+     emuenv.gxm.notification_region = Ptr<uint32_t>(alloc(emuenv.mem, MiB(1), "SceGxmNotificationRegion"));
+     memset(emuenv.gxm.notification_region.get(emuenv.mem), 0, MiB(1));
+@@ -3013,10 +3256,57 @@ EXPORT(int, sceGxmNotificationWait, const SceGxmNotification *notification) {
+ 
+     std::uint32_t volatile *value = notification->address.get(emuenv.mem);
+     const std::uint32_t target_value = notification->value;
++    if (!value)
++        return 0;
+ 
+-    std::unique_lock<std::mutex> lock(emuenv.renderer->notification_mutex);
+-    if (*value != target_value) {
+-        emuenv.renderer->notification_ready.wait(lock, [&]() { return *value == target_value || emuenv.display.abort.load(); });
++    /* ★ RETROTOOL 即时存档：读档后 3 秒内，"GPU 通知"可能永远不会被写。
++       ……（背景见下）
++       2026-12-03 00:50 结论：heap 一起回滚（默认配置）之后 region 与游戏计数器在存档点对齐，
++       这个兜底**不再需要**——实测 dyn3 关掉它读档后照样继续动、无 abort。
++       所以默认关闭，只在"游戏明显卡在 sceGxmNotificationWait"时用 RETROTOOL_STATE_NOTIF_CATCHUP=1 打开。
++       （当年打开、heap 不滚的配置下，强行放行会让主线程 +0.8s 后触发游戏自己的 abort。） */
++    static const bool notif_catchup_on = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_NOTIF_CATCHUP");
++        return v && v[0] == '1';
++    }();
++    if (notif_catchup_on) {
++        const int64_t deadline = retrotoollive_notif_catchup_deadline_ms().load(std::memory_order_relaxed);
++        if (deadline > 0 && retrotoollive_steady_now_ms() < deadline) {
++            {
++                const std::lock_guard<std::mutex> lock(emuenv.renderer->notification_mutex);
++                /* 只向前抬，不退（region 通常是单调计数器，写小值会让别的等待者错过）。 */
++                if (*value < target_value)
++                    *value = target_value;
++            }
++            emuenv.renderer->notification_ready.notify_all();
++            static std::atomic<int> logged{ 0 };
++            if (logged.fetch_add(1, std::memory_order_relaxed) < 20)
++                LOG_INFO("RETROTOOL notif-catchup: thread={} target=0x{:08x} val=0x{:08x}",
++                    thread_id, target_value, static_cast<std::uint32_t>(*value));
++            return 0;
++        }
++    }
++
++    /* RETROTOOL 即时存档：登记这次等待，读档时由 complete_notification_waits() 补完成。 */
++    {
++        const std::lock_guard<std::mutex> reg(emuenv.gxm.notification_waiters_mutex);
++        emuenv.gxm.notification_waiters.emplace_back(const_cast<std::uint32_t *>(value), target_value);
++    }
++    {
++        std::unique_lock<std::mutex> lock(emuenv.renderer->notification_mutex);
++        if (*value != target_value) {
++            emuenv.renderer->notification_ready.wait(lock, [&]() { return *value == target_value || emuenv.display.abort.load(); });
++        }
++    }
++    {
++        const std::lock_guard<std::mutex> reg(emuenv.gxm.notification_waiters_mutex);
++        auto &waits = emuenv.gxm.notification_waiters;
++        for (auto it = waits.begin(); it != waits.end(); ++it) {
++            if (it->first == value && it->second == target_value) {
++                waits.erase(it);
++                break;
++            }
++        }
+     }
+ 
+     return 0;
+@@ -3691,7 +3981,46 @@ EXPORT(int, sceGxmReserveVertexDefaultUniformBuffer, SceGxmContext *context, Ptr
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
+ 
+     const auto vertex_program = context->state.vertex_program.get(emuenv.mem);
++    if (!vertex_program || !vertex_program->program) {
++        /* RETROTOOL 即时存档诊断：读档后这里读到过空 program 并 0xC0000005（用户实测第二次读档崩溃）。
++           打印上下文/程序状态与它们所属的分配名，直接返回错误而不是崩进程。
++           分配名能把"context 住在哪块内存"直接指出来（heap / Sgx::CDevice Host Buffer Memory / ...）。 */
++        const uint8_t *mem_base = emuenv.mem.memory.get();
++        const uint32_t ctx_guest = static_cast<uint32_t>(reinterpret_cast<const uint8_t *>(context) - mem_base);
++        const uint32_t vp_addr = static_cast<uint32_t>(context->state.vertex_program.address());
++        const uint32_t prog_addr = vertex_program ? static_cast<uint32_t>(vertex_program->program.address()) : 0u;
++        /* M1a：这个 vp_addr 到底是不是我们分配的 patcher 槽位？
++           是"槽位被复用"还是"指针根本不是槽位"，决定 1a 是否值得继续。 */
++        bool vp_is_slot = false, vp_pinned = false;
++        RtSlotType vp_slot_type = RtSlotType::other;
++        vp_is_slot = rt_slot_classify(vp_addr, vp_pinned, vp_slot_type);
++        static std::atomic<int> s_bad_logged{ 0 };
++        if (s_bad_logged.fetch_add(1, std::memory_order_relaxed) < 50)
++            LOG_WARN("RETROTOOL ReserveVertexDefaultUniformBuffer: bad program ctx_guest=0x{:x} ctx_page={} has_vp={} vp_addr=0x{:x} vp_page={} prog_addr=0x{:x} vp_is_slot={} pinned={} slot_type={} pin_on={}",
++                ctx_guest, page_name_for_addr(ctx_guest),
++                vertex_program != nullptr ? 1 : 0, vp_addr,
++                vertex_program ? page_name_for_addr(vp_addr) : "?", prog_addr,
++                vp_is_slot ? 1 : 0, vp_pinned ? 1 : 0, static_cast<int>(vp_slot_type),
++                rt_pin_enabled() ? 1 : 0);
++        return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
++    }
+     const auto program = vertex_program->program.get(emuenv.mem);
++    /* RETROTOOL 2026-12-03 22:45：program 指针非空不代表有效——读档后它可能指向已被复用/
++       悬空的 patcher 槽位（magic 不是 'GXP\0'）。这里补一次身份校验，避免后面读
++       default_uniform_buffer_count 越界。 */
++    if (!program || program->magic != 0x00505847u) {
++        static std::atomic<int> s_bad_prog{ 0 };
++        if (s_bad_prog.fetch_add(1, std::memory_order_relaxed) < 30) {
++            const uint32_t vp_addr = static_cast<uint32_t>(context->state.vertex_program.address());
++            const uint32_t prog_addr = static_cast<uint32_t>(vertex_program->program.address());
++            const char *vp_page = page_name_for_addr(vp_addr);
++            const char *prog_page = page_name_for_addr(prog_addr);
++            LOG_WARN("RETROTOOL ReserveVertex: bad program magic vp=0x{:x}(page={}) prog=0x{:x}(page={}) magic=0x{:x}",
++                vp_addr, vp_page ? vp_page : "?", prog_addr, prog_page ? prog_page : "?",
++                program ? program->magic : 0u);
++        }
++        return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
++    }
+ 
+     const size_t size = static_cast<size_t>(program->default_uniform_buffer_count) * 4;
+     // data for the ring buffer must be 4 bytes aligned
+@@ -4188,8 +4517,17 @@ EXPORT(int, sceGxmSetUniformDataF, void *uniformBuffer, const SceGxmProgramParam
+     TRACY_FUNC(sceGxmSetUniformDataF, uniformBuffer, parameter, componentOffset, componentCount, sourceData);
+     assert(parameter);
+ 
+-    if (!uniformBuffer || !parameter || !sourceData)
++    if (!uniformBuffer || !parameter || !sourceData) {
++        /* RETROTOOL 2026-12-03 22:25：读档后（ABM 已回滚）用户场景里这条会返回 INVALID_POINTER，
++           随后画面在 ~5 s 内冻住。这里把三个指针打出来，确定是 uniformBuffer / parameter /
++           sourceData 哪个是 null（最多 20 行）。 */
++        static int rt_null_log = 0;
++        if (rt_null_log++ < 20)
++            LOG_WARN("RETROTOOL SetUniformDataF null: ub=0x{:x} param=0x{:x} src=0x{:x}",
++                reinterpret_cast<uintptr_t>(uniformBuffer), reinterpret_cast<uintptr_t>(parameter),
++                reinterpret_cast<uintptr_t>(sourceData));
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
++    }
+ 
+     if (parameter->category != SceGxmParameterCategory::SCE_GXM_PARAMETER_CATEGORY_UNIFORM)
+         return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
+@@ -4473,12 +4811,200 @@ EXPORT(int, sceGxmSetYuvProfile) {
+     return UNIMPLEMENTED();
+ }
+ 
++/* ===== RETROTOOL M1a：patcher 槽位登记与 pin（2026-12-03） =====
++   假设：读档后 `ReserveVertexDefaultUniformBuffer` 读到的空 program，是"存档时还活着的
++   patcher 槽位在存档之后被释放、又被新 program 复用"造成的悬空指针。
++   做法（不改 header，只重编本文件）：
++   - alloc_callbacked 记录 地址→类型，并 ++live；
++   - retro_serialize 成功后 rt_pin_mark_epoch()：把当前 live 的槽位加入 pinned，
++     记下 reference_count（这些对象在 patcher buffer 里，属 keep 页，不会被页回滚改动）；
++   - 此后 free_callbacked 对 pinned 地址：**不回调游戏的 hostFreeCallback**（槽位不复用、
++     对象不析构），只记 freed_pinned；
++   - retro_unserialize 写完页、解除暂停之前 rt_pin_restore_refcounts()：把 pinned 槽位的
++     reference_count 恢复到存档值（≥1），避免游戏再次 Release 时下溢。
++   开关：`RETROTOOL_STATE_PINFREE=1` 只 pin 存档时 live 的槽位；
++   `=2` 从进程启动起所有 free 都不真释放（用户原话的 1a，最激进）；不设 = 关闭（默认）。
++   2026-12-03 14:20 实测：`=1` 对空 program 无收益（守卫命中的槽位 pinned=0），默认关闭。 */
++struct RtSlotInfo {
++    RtSlotType type = RtSlotType::other;
++    uint32_t ref_at_save = 1;
++    bool pinned = false;
++};
++
++static std::mutex g_rt_slot_mutex;
++static std::unordered_map<uint32_t, RtSlotInfo> g_rt_slots;
++static size_t g_rt_live = 0;
++static size_t g_rt_pinned = 0;
++static size_t g_rt_alloc = 0;
++static size_t g_rt_alloc_fail = 0;
++static size_t g_rt_freed = 0;
++static size_t g_rt_pinned_free = 0;
++
++static int rt_pin_mode() {
++    /* 0=关闭（默认，2026-12-03 14:20 M1a 无收益）；1=只 pin 存档时 live 的槽位；
++       2=从进程启动起所有 free 都不真释放（用户原话的 1a，最激进，先量池子）。 */
++    static const int mode = [] {
++        const char *v = std::getenv("RETROTOOL_STATE_PINFREE");
++        if (!v)
++            return 0;
++        if (v[0] == '2')
++            return 2;
++        if (v[0] == '1')
++            return 1;
++        return 0;
++    }();
++    return mode;
++}
++
++static bool rt_pin_enabled() {
++    return rt_pin_mode() != 0;
++}
++
++/* 登记一个回调分配。raw 版先登记成 other，模板版随后补上真实类型（不重复计数）。 */
++static void rt_slot_register(uint32_t addr, RtSlotType type) {
++    if (addr == 0 || !rt_pin_enabled())
++        return;
++    std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++    auto it = g_rt_slots.find(addr);
++    if (it == g_rt_slots.end()) {
++        RtSlotInfo info;
++        info.type = type;
++        g_rt_slots.emplace(addr, info);
++        ++g_rt_live;
++        ++g_rt_alloc;
++    } else {
++        it->second.type = type;
++    }
++}
++
++/* 返回 true = 这个槽位被 pin 住，不要回调游戏的 free。 */
++static bool rt_slot_try_pin(uint32_t addr) {
++    const int mode = rt_pin_mode();
++    if (mode == 0)
++        return false;
++    std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++    auto it = g_rt_slots.find(addr);
++    if (it == g_rt_slots.end())
++        return false;
++    if (mode == 2 || it->second.pinned) {
++        ++g_rt_pinned_free;
++        return true;
++    }
++    /* 还没有存档点（或 pin 关闭）：正常释放。 */
++    g_rt_slots.erase(it);
++    --g_rt_live;
++    ++g_rt_freed;
++    return false;
++}
++
++static bool rt_slot_classify(uint32_t addr, bool &pinned, RtSlotType &type) {
++    if (!rt_pin_enabled())
++        return false;
++    std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++    auto it = g_rt_slots.find(addr);
++    if (it == g_rt_slots.end())
++        return false;
++    pinned = it->second.pinned;
++    type = it->second.type;
++    return true;
++}
++
++static uint32_t rt_refcount_read(EmuEnvState &emuenv, uint32_t addr, RtSlotType type) {
++    switch (type) {
++    case RtSlotType::vertex: {
++        auto *p = Ptr<SceGxmVertexProgram>(addr).get(emuenv.mem);
++        return p ? p->reference_count.load(std::memory_order_relaxed) : 1;
++    }
++    case RtSlotType::fragment: {
++        auto *p = Ptr<SceGxmFragmentProgram>(addr).get(emuenv.mem);
++        return p ? p->reference_count.load(std::memory_order_relaxed) : 1;
++    }
++    default:
++        return 1;
++    }
++}
++
++static void rt_refcount_write(EmuEnvState &emuenv, uint32_t addr, RtSlotType type, uint32_t value) {
++    if (value < 1)
++        value = 1;
++    switch (type) {
++    case RtSlotType::vertex: {
++        auto *p = Ptr<SceGxmVertexProgram>(addr).get(emuenv.mem);
++        if (p)
++            p->reference_count.store(value, std::memory_order_relaxed);
++        break;
++    }
++    case RtSlotType::fragment: {
++        auto *p = Ptr<SceGxmFragmentProgram>(addr).get(emuenv.mem);
++        if (p)
++            p->reference_count.store(value, std::memory_order_relaxed);
++        break;
++    }
++    default:
++        break;
++    }
++}
++
++/* 由 libretro_vita3k.cpp 在 retro_serialize 成功后调用（此时 guest 线程都在暂停闸门）。 */
++void retrotoollive_pin_mark_epoch(EmuEnvState &emuenv) {
++    if (!rt_pin_enabled())
++        return;
++    size_t newly = 0;
++    {
++        std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++        for (auto &kv : g_rt_slots) {
++            if (kv.second.pinned)
++                continue;
++            kv.second.ref_at_save = rt_refcount_read(emuenv, kv.first, kv.second.type);
++            kv.second.pinned = true;
++            ++newly;
++            ++g_rt_pinned;
++            --g_rt_live;
++        }
++    }
++    LOG_INFO("RETROTOOL pin: epoch new={} pinned={} live={} alloc={} alloc_fail={} freed={} pinned_free={}",
++        newly, g_rt_pinned, g_rt_live, g_rt_alloc, g_rt_alloc_fail, g_rt_freed, g_rt_pinned_free);
++}
++
++/* 由 libretro_vita3k.cpp 在 retro_unserialize 写完页、解除暂停之前调用。 */
++void retrotoollive_pin_restore_refcounts(EmuEnvState &emuenv) {
++    size_t n = 0;
++    {
++        std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++        for (auto &kv : g_rt_slots) {
++            if (!kv.second.pinned)
++                continue;
++            rt_refcount_write(emuenv, kv.first, kv.second.type, kv.second.ref_at_save);
++            ++n;
++        }
++    }
++    if (n > 0)
++        LOG_INFO("RETROTOOL pin: restore refcounts={} pinned={} live={} alloc={} alloc_fail={} freed={} pinned_free={}",
++            n, g_rt_pinned, g_rt_live, g_rt_alloc, g_rt_alloc_fail, g_rt_freed, g_rt_pinned_free);
++}
++
+ static Address alloc_callbacked(EmuEnvState &emuenv, SceUID thread_id, const SceGxmShaderPatcherParams &shaderPatcherParams, unsigned int size) {
+     if (!shaderPatcherParams.hostAllocCallback) {
+         LOG_ERROR("Empty hostAllocCallback");
+     }
+     const auto thread = emuenv.kernel.get_thread(thread_id);
+     auto result = thread->run_callback(shaderPatcherParams.hostAllocCallback.address(), { shaderPatcherParams.userData.address(), size });
++    if (result == 0) {
++        size_t fails = 0, live = 0, pinned = 0;
++        {
++            std::lock_guard<std::mutex> lock(g_rt_slot_mutex);
++            fails = ++g_rt_alloc_fail;
++            live = g_rt_live;
++            pinned = g_rt_pinned;
++        }
++        /* 池子耗尽的关键证据：pin 住的槽位越多，这里越容易命中。最多打 20 行。 */
++        if (fails <= 20)
++            LOG_WARN("RETROTOOL alloc_callbacked FAILED size={} live={} pinned={} fails={}",
++                size, live, pinned, fails);
++    } else {
++        /* 先按 other 登记；模板版会把真实类型补上。 */
++        rt_slot_register(result, RtSlotType::other);
++    }
+     return result;
+ }
+ 
+@@ -4489,6 +5015,16 @@ static Ptr<T> alloc_callbacked(EmuEnvState &emuenv, SceUID thread_id, const SceG
+     if (!ptr) {
+         return ptr;
+     }
++    RtSlotType type = RtSlotType::other;
++    if constexpr (std::is_same_v<T, SceGxmVertexProgram>)
++        type = RtSlotType::vertex;
++    else if constexpr (std::is_same_v<T, SceGxmFragmentProgram>)
++        type = RtSlotType::fragment;
++    else if constexpr (std::is_same_v<T, SceGxmShaderPatcher>)
++        type = RtSlotType::patcher;
++    else if constexpr (std::is_same_v<T, SceGxmRegisteredProgram>)
++        type = RtSlotType::registered;
++    rt_slot_register(address, type);
+     T *const memory = ptr.get(emuenv.mem);
+     new (memory) T;
+     return ptr;
+@@ -4500,6 +5036,11 @@ static Ptr<T> alloc_callbacked(EmuEnvState &emuenv, SceUID thread_id, SceGxmShad
+ }
+ 
+ static void free_callbacked(EmuEnvState &emuenv, SceUID thread_id, SceGxmShaderPatcher *shaderPatcher, Address data) {
++    /* M1a：存档时刻还活着的槽位不真正释放——不调游戏的 hostFreeCallback，
++       槽位就不会被复用，存档里的旧 Ptr 仍指向原对象（对象内部宿主容器也还在）。 */
++    if (rt_slot_try_pin(data)) {
++        return;
++    }
+     if (!shaderPatcher->params.hostFreeCallback) {
+         LOG_ERROR("Empty hostFreeCallback");
+     }
+diff --git a/vita3k/modules/SceProcessmgr/SceProcessmgr.cpp b/vita3k/modules/SceProcessmgr/SceProcessmgr.cpp
+index 6dcc4ceb3f958184a3d7825c71964c9c2a9beb95..e108a7984e009b10e5f1775abf89c3fe21c43c69 100644
+--- a/vita3k/modules/SceProcessmgr/SceProcessmgr.cpp
++++ b/vita3k/modules/SceProcessmgr/SceProcessmgr.cpp
+@@ -21,6 +21,9 @@
+ #include <kernel/state.h>
+ #include <rtc/rtc.h>
+ 
++#include <cpu/impl/interface.h>
++#include <mem/ptr.h>
++
+ #include <util/safe_time.h>
+ 
+ #include <util/tracy.h>
+@@ -101,6 +104,21 @@ EXPORT(int, sceKernelCDialogSetLeaseLimit) {
+ 
+ EXPORT(int, sceKernelCallAbortHandler, uint32_t param1, uint32_t param2) {
+     TRACY_FUNC(sceKernelCallAbortHandler, param1, param2);
++    /* RETROTOOL 诊断：guest 调 abort() 时把调用点打出来（读档后 abort 时用来定位是哪里的断言）。
++       只读寄存器 + 8 个字栈，不影响任何行为。 */
++    if (const auto thread = emuenv.kernel.get_thread(thread_id); thread && thread->cpu && thread->cpu->cpu) {
++        const uint32_t pc = thread->cpu->cpu->get_pc();
++        const uint32_t lr = thread->cpu->cpu->get_lr();
++        const uint32_t sp = thread->cpu->cpu->get_sp();
++        uint32_t stack[8] = {};
++        if (uint32_t *p = Ptr<uint32_t>(sp).get(emuenv.mem)) {
++            for (int i = 0; i < 8; i++)
++                stack[i] = p[i];
++        }
++        LOG_WARN("RETROTOOL abort: thread={} name={} pc=0x{:08x} lr=0x{:08x} sp=0x{:08x} stack={:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x}",
++            thread_id, thread->name, pc, lr, sp,
++            stack[0], stack[1], stack[2], stack[3], stack[4], stack[5], stack[6], stack[7]);
++    }
+     return UNIMPLEMENTED();
+ }
+ 
+diff --git a/vita3k/modules/module_parent.cpp b/vita3k/modules/module_parent.cpp
+index 78994fa9895d2ca16940db4c1a2528f646194008..c001b7af090e524d3b31251fef01635ae968eb9c 100644
+--- a/vita3k/modules/module_parent.cpp
++++ b/vita3k/modules/module_parent.cpp
+@@ -37,6 +37,8 @@
+ #include <util/string_utils.h>
+ 
+ #include <unordered_set>
++#include <atomic>
++#include <string>
+ 
+ static constexpr bool LOG_UNK_NIDS_ALWAYS = false;
+ 
+@@ -148,7 +150,50 @@ static void log_import_call(char emulation_level, uint32_t nid, SceUID thread_id
+     }
+ }
+ 
++/* RETROTOOL 即时存档诊断：每个 guest 线程最近调用的 HLE 导入（NID）。
++   用途：读档后画面冻结时，看"卡住的线程最后在做什么"（例如反复调 sceKernelWaitSema）。
++   默认关闭，由 libretro 侧在 kstate 打开时启用。每线程一个定长环形缓冲，不加锁。 */
++namespace retrotoollive {
++static constexpr int LR_IMPORT_RING = 24;
++static constexpr int LR_IMPORT_SLOTS = 512;
++struct LrImportRing {
++    std::atomic<uint32_t> head{ 0 };
++    std::atomic<uint32_t> nids[LR_IMPORT_RING]{};
++};
++static LrImportRing g_import_rings[LR_IMPORT_SLOTS];
++static std::atomic<bool> g_import_trace_on{ false };
++
++void set_import_trace(bool on) {
++    g_import_trace_on.store(on, std::memory_order_relaxed);
++}
++
++void note_import(SceUID thread_id, uint32_t nid) {
++    if (!g_import_trace_on.load(std::memory_order_relaxed))
++        return;
++    LrImportRing &r = g_import_rings[static_cast<uint32_t>(thread_id) & (LR_IMPORT_SLOTS - 1)];
++    const uint32_t i = r.head.fetch_add(1, std::memory_order_relaxed) % LR_IMPORT_RING;
++    r.nids[i].store(nid, std::memory_order_relaxed);
++}
++
++std::string import_recent(SceUID thread_id) {
++    const LrImportRing &r = g_import_rings[static_cast<uint32_t>(thread_id) & (LR_IMPORT_SLOTS - 1)];
++    const uint32_t head = r.head.load(std::memory_order_relaxed);
++    const uint32_t count = std::min<uint32_t>(head, LR_IMPORT_RING);
++    std::string s;
++    for (uint32_t k = count; k > 0; k--) {
++        const uint32_t nid = r.nids[(head - k) % LR_IMPORT_RING].load(std::memory_order_relaxed);
++        if (nid == 0)
++            continue;
++        if (!s.empty())
++            s += " > ";
++        s += import_name(nid);
++    }
++    return s;
++}
++} // namespace retrotoollive
++
+ void call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID thread_id) {
++    retrotoollive::note_import(thread_id, nid);
+     // HLE - call our C++ function
+     if (emuenv.kernel.debugger.watch_import_calls) {
+         const std::unordered_set<uint32_t> hle_nid_blacklist = {
+diff --git a/vita3k/renderer/include/renderer/functions.h b/vita3k/renderer/include/renderer/functions.h
+index 831844a0cf56a94f5b5ab78fe9101df68ea71e78..a436cd36a230352d13a839a197f8426d80a5cf6e 100644
+--- a/vita3k/renderer/include/renderer/functions.h
++++ b/vita3k/renderer/include/renderer/functions.h
+@@ -63,6 +63,10 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+     const VkPhysicalDeviceFeatures *required_features);
+ const LibretroVulkanHandles &get_libretro_vulkan_handles();
+ 
++// After a lost device: ask VK_EXT_device_fault what the GPU tripped on
++// (fault types, addresses and the shader PC), when the GPU offers it.
++void libretro_log_device_fault();
++
+ // Set queue lock/unlock callbacks on VKState (frontend owns the queue)
+ void set_libretro_queue_lock(renderer::State *state, void *handle,
+     void (*lock_queue)(void *), void (*unlock_queue)(void *));
+diff --git a/vita3k/renderer/src/vulkan/renderer.cpp b/vita3k/renderer/src/vulkan/renderer.cpp
+index ba31b4373a0c9c2a4d08b81403353b091bd96d8b..b04b88d3c7dbfc90c80ddaf9578a4946070c2aff 100644
+--- a/vita3k/renderer/src/vulkan/renderer.cpp
++++ b/vita3k/renderer/src/vulkan/renderer.cpp
+@@ -377,9 +377,43 @@ static struct {
+     bool shader_interlock = false;
+     bool image_format_list = false;
+     bool external_host = false;
++    bool device_fault = false;
++    bool robustness2 = false;
+ } s_libretro_device_support;
+ } // namespace renderer::vulkan
+ 
++namespace {
++// VK_EXT_device_fault, to say what the GPU tripped on after a lost device
++struct {
++    VkDevice device = VK_NULL_HANDLE;
++    PFN_vkGetDeviceFaultInfoEXT get_info = nullptr;
++} s_libretro_fault;
++}
++
++void libretro_log_device_fault() {
++    if (!s_libretro_fault.get_info || s_libretro_fault.device == VK_NULL_HANDLE)
++        return;
++    VkDeviceFaultCountsEXT counts{ VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT };
++    if (s_libretro_fault.get_info(s_libretro_fault.device, &counts, nullptr) != VK_SUCCESS)
++        return;
++    std::vector<VkDeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount);
++    std::vector<VkDeviceFaultVendorInfoEXT> vendor(counts.vendorInfoCount);
++    counts.addressInfoCount = static_cast<uint32_t>(addresses.size());
++    counts.vendorInfoCount = static_cast<uint32_t>(vendor.size());
++    VkDeviceFaultInfoEXT info{ VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT };
++    info.pAddressInfos = addresses.empty() ? nullptr : addresses.data();
++    info.pVendorInfos = vendor.empty() ? nullptr : vendor.data();
++    if (s_libretro_fault.get_info(s_libretro_fault.device, &counts, &info) != VK_SUCCESS)
++        return;
++    LOG_ERROR("[device fault] {}", info.description);
++    for (const auto &a : addresses)
++        LOG_ERROR("[device fault] address type={} reported={} precision={}", static_cast<int>(a.addressType),
++            static_cast<unsigned long long>(a.reportedAddress), static_cast<unsigned long long>(a.addressPrecision));
++    for (const auto &v : vendor)
++        LOG_ERROR("[device fault] vendor: {} code={} data={}", v.description,
++            static_cast<unsigned long long>(v.vendorFaultCode), static_cast<unsigned long long>(v.vendorFaultData));
++}
++
+ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instance, VkPhysicalDevice gpu,
+     VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr get_instance_proc_addr,
+     const char **required_extensions, unsigned num_required_extensions,
+@@ -417,7 +451,14 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+ 
+         const vk::PhysicalDeviceFeatures available = physical_device.getFeatures();
+         // As upstream (VKState::create): what the Vita's GPU uses, where there
++        // robustBufferAccess: the emulator feeds the GPU buffers whose guest
++        // side may hold garbage for a frame; without it an out-of-bounds read
++        // faults the shader and the driver kills the context ("device lost").
++        // It costs a little bandwidth, and it is what keeps a bad guest state
++        // from taking the whole session down.
++        const bool robust = std::getenv("VITA3K_NO_ROBUST") == nullptr;
+         vk::PhysicalDeviceFeatures enabled_features{
++            .robustBufferAccess = robust && available.robustBufferAccess,
+             .fillModeNonSolid = available.fillModeNonSolid,
+             .wideLines = available.wideLines,
+             .samplerAnisotropy = available.samplerAnisotropy,
+@@ -441,11 +482,20 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+         };
+         for (unsigned i = 0; i < num_required_extensions; i++)
+             add(required_extensions[i]);
+-        for (const char *name : required_device_extensions)
++        for (const char *name : required_device_extensions) {
++            // VK_KHR_swapchain requires VK_KHR_surface on the instance, and a
++            // frontend that presents to memory (RetroArch's Vulkan interface)
++            // has no surface at all: asking for it is a spec violation
++            // (VUID-vkCreateDevice-ppEnabledExtensionNames-01387) and the
++            // driver is then free to do anything.
++            if (!surface && strcmp(name, vk::KHRSwapchainExtensionName) == 0)
++                continue;
+             add(name);
++        }
+ 
+         bool temp = false, buffer_device_address = false;
+-        const std::map<std::string_view, bool *> optional_extensions = {
++        // not const: the VITA3K_VK_DISABLE bisect below removes entries
++        std::map<std::string_view, bool *> optional_extensions = {
+             { vk::KHRGetMemoryRequirements2ExtensionName, &temp },
+             { vk::KHRDedicatedAllocationExtensionName, &support.dedicated_allocations },
+             { vk::KHRImageFormatListExtensionName, &support.image_format_list },
+@@ -457,7 +507,42 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+             { vk::KHRShaderFloat16Int8ExtensionName, &support.fsr },
+             { vk::EXTFragmentShaderInterlockExtensionName, &support.shader_interlock },
+             { VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, &support.rasterized_order_access },
++            // what a lost device tripped on (fault type, address, shader PC)
++            { vk::EXTDeviceFaultExtensionName, &support.device_fault },
++            // buffer/image accesses past a descriptor's range return zero instead
++            // of faulting: the emulator feeds the GPU guest data that can be
++            // garbage for a frame, and robustness must not cost a session
++            { VK_EXT_ROBUSTNESS_2_EXTENSION_NAME, &support.robustness2 },
+         };
++        // Diagnostic bisect: VITA3K_VK_DISABLE=interlock,format_list,... drops
++        // optional extensions before they are enabled, to find which one a
++        // GPU/driver dislikes (a lost device appeared with all of them on).
++        if (const char *disable = std::getenv("VITA3K_VK_DISABLE")) {
++            const std::string list = disable;
++            const std::pair<const char *, const char *> known[] = {
++                { "VK_KHR_dedicated_allocation", "dedicated" },
++                { "VK_KHR_buffer_device_address", "bda" },
++                { "VK_KHR_uniform_buffer_standard_layout", "standard_layout" },
++                { "VK_KHR_shader_float16_int8", "fsr" },
++                { "VK_EXT_fragment_shader_interlock", "interlock" },
++                { VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, "raster_order" },
++                { "VK_KHR_image_format_list", "image_format_list" },
++                { "VK_EXT_external_memory_host", "external_host" },
++            };
++            for (const auto &[extension, token] : known) {
++                if (list.find(token) == std::string::npos)
++                    continue;
++                for (auto it = optional_extensions.begin(); it != optional_extensions.end();) {
++                    if (it->first == extension) {
++                        *it->second = false;
++                        it = optional_extensions.erase(it);
++                    } else {
++                        ++it;
++                    }
++                }
++            }
++        }
++
+         for (const vk::ExtensionProperties &ext : physical_device.enumerateDeviceExtensionProperties()) {
+             auto it = optional_extensions.find(ext.extensionName.data());
+             if (it != optional_extensions.end()) {
+@@ -466,6 +551,7 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+             }
+         }
+ 
++
+         if (buffer_device_address) {
+             auto f = physical_device.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceBufferDeviceAddressFeatures>();
+             buffer_device_address = f.get<vk::PhysicalDeviceBufferDeviceAddressFeatures>().bufferDeviceAddress;
+@@ -506,17 +592,25 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+             vk::PhysicalDeviceUniformBufferStandardLayoutFeatures,
+             vk::PhysicalDeviceShaderFloat16Int8Features,
+             vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT,
+-            vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT>
++            vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT,
++            vk::PhysicalDeviceFaultFeaturesEXT,
++            vk::PhysicalDeviceRobustness2FeaturesEXT>
+             device_info{
+                 vk::DeviceCreateInfo{ .pEnabledFeatures = &enabled_features },
+                 vk::PhysicalDeviceBufferDeviceAddressFeatures{ .bufferDeviceAddress = VK_TRUE },
+                 vk::PhysicalDeviceUniformBufferStandardLayoutFeatures{ .uniformBufferStandardLayout = VK_TRUE },
+                 vk::PhysicalDeviceShaderFloat16Int8Features{ .shaderFloat16 = VK_TRUE },
+                 vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT{ .fragmentShaderSampleInterlock = VK_TRUE },
+-                vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT{ .rasterizationOrderColorAttachmentAccess = VK_TRUE }
++                vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT{ .rasterizationOrderColorAttachmentAccess = VK_TRUE },
++                vk::PhysicalDeviceFaultFeaturesEXT{ .deviceFault = VK_TRUE },
++                vk::PhysicalDeviceRobustness2FeaturesEXT{ .robustBufferAccess2 = VK_TRUE, .nullDescriptor = VK_TRUE }
+             };
+         device_info.get().setQueueCreateInfos(queue_info);
+         device_info.get().setPEnabledExtensionNames(extensions);
++        if (!support.robustness2)
++            device_info.unlink<vk::PhysicalDeviceRobustness2FeaturesEXT>();
++        if (!support.device_fault)
++            device_info.unlink<vk::PhysicalDeviceFaultFeaturesEXT>();
+         if (!support.buffer_device_address)
+             device_info.unlink<vk::PhysicalDeviceBufferDeviceAddressFeatures>();
+         if (!support.standard_layout)
+@@ -534,6 +628,13 @@ bool libretro_create_vulkan_device(LibretroVulkanDevice &out, VkInstance instanc
+         out.queue_family_index = family;
+         out.queue = device.getQueue(family, 0);
+         support.created = true;
++        if (support.device_fault) {
++            VULKAN_HPP_DEFAULT_DISPATCHER.init(device);
++            s_libretro_fault.device = static_cast<VkDevice>(device);
++            s_libretro_fault.get_info = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(
++                device.getProcAddr("vkGetDeviceFaultInfoEXT"));
++            LOG_INFO("Vulkan: device fault reporting on");
++        }
+ 
+         std::string names;
+         for (const char *e : extensions)
+diff --git a/vita3k/renderer/src/vulkan/surface_cache.cpp b/vita3k/renderer/src/vulkan/surface_cache.cpp
+index 888948079cb7a6d4b6befd8ca0538da419a0741f..cfa3fbf5cb2811c78ca43f9e747a9f82341b0c0b 100644
+--- a/vita3k/renderer/src/vulkan/surface_cache.cpp
++++ b/vita3k/renderer/src/vulkan/surface_cache.cpp
+@@ -26,6 +26,8 @@
+ #include <vulkan/vulkan_format_traits.hpp>
+ 
+ #include <array>
++#include <atomic>
++#include <cstdlib>
+ #include <util/align.h>
+ #include <util/log.h>
+ #include <util/vector_utils.h>
+@@ -313,7 +315,12 @@ SurfaceRetrieveResult VKSurfaceCache::retrieve_color_surface_for_framebuffer(Mem
+     else
+         tiling = SurfaceTiling::Tiled;
+ 
+-    const bool is_srgb = color->gamma != 0;
++    // VITA3K_SURFACE_LINEAR=1 keeps a gamma surface in the plain UNORM format
++    // the OpenGL renderer uses for it (no encoding on writes). A diagnostic
++    // for the washed-out 3D scenes: it makes the two backends' byte values
++    // comparable.
++    static const bool keep_surfaces_linear = std::getenv("VITA3K_SURFACE_LINEAR") != nullptr;
++    const bool is_srgb = color->gamma != 0 && !keep_surfaces_linear;
+     if (is_srgb) {
+         if (vk_format == vk::Format::eR8G8B8A8Unorm) {
+             vk_format = vk::Format::eR8G8B8A8Srgb;
+@@ -494,8 +501,24 @@ std::optional<TextureLookupResult> VKSurfaceCache::retrieve_color_surface_as_tex
+         return std::nullopt;
+ 
+     if (*ite->second->dirty)
++    {
++        /* RETROTOOL 贴图闪烁诊断（默认零开销）：surface 被 guest 写过，按当前逻辑
++           退回 guest 内存重新上传。若那一刻 GPU 内容还没同步回来，整张 surface
++           采样出来就是黑/旧内容，表现为"贴图黑一瞬间"。
++           打开 RETROTOOL_TEX_TRACE=1 记录命中的 surface 与尺寸，配合贴图闪烁探针
++           的时间戳判断是不是这条路径。 */
++        if (std::getenv("RETROTOOL_TEX_TRACE"))
++        {
++            static std::atomic<int> s_dirty_logged{ 0 };
++            if (s_dirty_logged.fetch_add(1, std::memory_order_relaxed) % 30 == 0)
++                LOG_INFO("RETROTOOL tex: dirty surface-as-texture addr=0x{:x} tex={}x{} surface={}x{} fmt=0x{:x}",
++                    address, original_width, original_height,
++                    ite->second->original_width, ite->second->original_height,
++                    static_cast<unsigned>(base_format));
++        }
+         // Guest wrote to the surface backing memory since it was rendered, so GPU data is stale.
+         return std::nullopt;
++    }
+ 
+     const vk::ComponentMapping swizzle = texture::translate_swizzle(gxm::get_format(texture));
+     vk::Format vk_format = color::translate_surface_format(base_format,

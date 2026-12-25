@@ -24,6 +24,9 @@ TestRoms\
   GG\        .gg（Game Gear，免费 homebrew）
   SMS\       .sms（Master System，免费 homebrew）
   NGPC\      .ngp / .ngc（Neo Geo Pocket Color，免费 homebrew）
+  3DO\       .iso / .cue + .bin / .chd（3DO，需 BIOS）
+  ATARI2600\ .a26 / .bin / .rom（Atari 2600，Stella，无需 BIOS）
+  NGAGE\     Nokia N-Gage 游戏/系统镜像（核心选定后确认格式）
   manifest.tsv    文件名/大小/SHA-256/来源/用途
   README.md       本文件
 ```
@@ -73,9 +76,15 @@ TestRoms\
 | WiiU | `WiiU\Zelda no Densetsu - Kaze no Takuto HD (Japan).wux` | **真实商业游戏**（风之杖 HD 日版，2,713.3 MB，加密 WUX；缺 disc key，`loaded=False`） |
 | WiiU | `WiiU\Homebrew\MutantMudds\`（`code\_uberMudds.rpx` + content/meta） | Mutant Mudds Super Challenge Event Preview（解密 Loadiine 格式；Cemu 画面正确、47.5fps） |
 | WiiU | `WiiU\Homebrew\homebrew_launcher.rpx` | Cemu homebrew 启动测试（本机缺有效 keys，加载后 0xC0000005） |
+| 3DO | `3DO\Sword  Sorcery (Japan).chd` | Sword & Sorcery 日版（CHD LZMA；已装原版 BIOS 包，核心加载 panafz10.bin + panafz1-kanji.bin，已到标题/片头并出声；声音卡顿已修） |
+| ATARI2600 | `ATARI2600\Atlantis II (USA).a26` | Atlantis II 美版 4K 卡带（Stella 核心，无 BIOS；真实窗口 59.9fps） |
+| NGAGE | `NGAGE\Call of Duty (USA Europe) (EnFrDeEsIt) (Review Kit 110) (v1.2).zip` | Call of Duty N-Gage 游戏包（含 system/apps；已装 SYM.ROM，已跑出片头/主菜单/难度选择，5/OK/7/右软键实测有效） |
 
 > GG/SMS/NGPC 的验收 ROM 都是**网上可自由获取的 homebrew**（不是商业 ROM），来源 URL/用途写在 `manifest.tsv`；
 > 它们也用来避免“只有商业 ROM 才能验收”的依赖。
+> 3DO 的 `.chd`（LZMA/CD 压缩）识别需要 `tools\chdman.exe`（已随附 0.289）；没有 chdman 时请先转 CUE/BIN。
+> N-Gage 已使用用户提供的 `SYM.ROM`（18,612,224 B，NEM-4 固件，`cores\NOKIA_NGAGE\bios\SYM.ROM`）；
+> 3DO 已装用户提供的 BIOS 包（panafz10.bin 等），核心加载原版 BIOS；没有 BIOS 时会退回内置 Opera Boot。
 
 `manifest.tsv` 是机器可读清单，包含每个文件的 **SHA-256**，用于确认“测试用的还是同一个 ROM”。
 

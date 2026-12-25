@@ -209,6 +209,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-tools.ps1
 
 > 程序运行中不要覆盖 `RetroTool.exe`（会 `CS0016`）。请正常关窗，让 SRAM 落盘。
 
+### 自改核心源码
+
+我们对 mGBA、melonDS DS、Azahar、FBNeo、Cemu、Vita3K 的改造以源码快照/补丁形式归档在 [`custom-cores/`](custom-cores/README.md)，并包含配套的 NDS WiFi 服务；各核心保留上游许可证。编译后的核心 DLL 随发布包提供，不存进 Git 分支。
+
 ## 怎么复验
 
 原则很简单：不接受"应该没问题"。功能算完成，必须真实游戏在真实主窗口跑起来，数字对得上。

@@ -57,6 +57,7 @@ namespace RetroTool
         public const string MsxId = "msx";
         public const string X68000Id = "x68000";
         public const string NeoGeoId = "neogeo";
+        public const string ArcadeId = "arcade";
         public const string GgId = "gg";
         public const string SmsId = "sms";
         public const string DcId = "dc";
@@ -65,6 +66,10 @@ namespace RetroTool
         public const string Ps3Id = "ps3";
         public const string X360Id = "x360";
         public const string PsvId = "psv";
+        public const string WsId = "ws";
+        public const string ThreeDoId = "3do";
+        public const string Atari2600Id = "atari2600";
+        public const string NGageId = "ngage";
 
         private const string Planned =
             "尚未接入该机种的核心（规划中）。\r\n\r\n" +
@@ -74,7 +79,7 @@ namespace RetroTool
         public static readonly PlatformDef[] Platforms = new PlatformDef[]
         {
             new PlatformDef("msx",     "MSX",        "MSX (MSX2 / Turbo R)",           true,
-                "MSX 用 BlueMSX 核心（cores\\MSX\\core\\bluemsx_libretro.dll，备用 openmsx）。\r\n" +
+                "MSX 固定用 fMSX 核心（cores\\MSX\\core\\fmsx_libretro.dll）。\r\n" +
                 "BIOS 放 cores\\MSX\\bios\\：MSX.ROM / MSX2.ROM / MSX2P.ROM / DISK.ROM 等（fMSX 的 ROM 可直接用，已随附本机一份）。\r\n" +
                 "ROM：.mx1 / .mx2 / .rom / .dsk / .cas；不需要额外设置就能进游戏。\r\n" +
                 "手柄：十字键 + 2 个触发键（A/B = Trigger 1/2）；标准摇杆没有 Start/Select。"),
@@ -84,9 +89,18 @@ namespace RetroTool
                 "镜像：.xdf / .hdm / .hdf / .d88 / .2hd（软盘/硬盘）；键盘游戏为主，标准摇杆只有 TRG1/TRG2，没有 Start/Select。"),
             new PlatformDef("neogeo",  "NEOGEO",     "SNK NeoGeo (AES/MVS) + NeoGeo CD", true,
                 "NEOGEO 用 FBNeo 核心（cores\\SNK_NEO_GEO\\core\\fbneo_libretro.dll）。\r\n" +
-                "街机 ROM：.zip（ROM 集，需要 cores\\SNK_NEO_GEO\\bios\\neogeo.zip BIOS）；NeoGeo CD：.cue + .bin。\r\n" +
+                "NeoGeo CD：.cue + .bin（本页保留）；街机 ROM 的 .zip 统一走“街机”页（同一个 FBNeo 核心）。\r\n" +
                 "手柄：A/B/C/D 四键（RetroPad A/B/X/Y）+ Start/Select，原生 1P/2P。\r\n" +
                 "本机已随附 neogeo.zip 与一张 NeoGeo CD 测试盘（三国志英杰传 RPG 中文版）。"),
+            new PlatformDef("arcade",  "街机",       "Arcade（街机基板合集）",          true,
+                "街机统一用 FBNeo 核心（cores\\SNK_NEO_GEO\\core\\fbneo_libretro.dll，和 NEOGEO 共用一份），\r\n" +
+                "一个核心覆盖 CPS1/2/3、NeoGeo、IGS PGM（三国战记/西游释厄传/傲剑狂刀）、PGM2（三国战纪3 等）、\r\n" +
+                "Cave、Toaplan、Konami、Sega System 16/18/24、Taito、Data East 等 2D 街机基板。\r\n" +
+                "ROM：.zip / .7z 的 romset。**不要改压缩包文件名**（核心靠它认游戏）；拖进来或文件-打开即可，前端不需要你选基板。\r\n" +
+                "BIOS：NeoGeo 游戏要 neogeo.zip，IGS PGM/PGM2 要 pgm.zip，Sega 系统 23 要 skns.zip；\r\n" +
+                "放 cores\\ARCADE\\bios\\（项目里已有的 neogeo.zip 会自动从 SNK_NEO_GEO 复制过来）。\r\n" +
+                "按键：摇杆 + 开始 + 投币 + 1~8 号键（真机双排：上排 1/2/3/4，下排 5/6/7/8）。\r\n" +
+                "载入后按核心报告的实际按键数自动映射：3 键=1/2/3，6 键=1/2/3/5/6/7。"),
             new PlatformDef("gg",      "GG",         "Sega Game Gear",                 true,
                 "Game Gear 复用 Genesis Plus GX 核心（cores\\SEGA_GAME_GEAR\\core\\genesis_plus_gx_libretro.dll）。\r\n" +
                 "ROM：.gg；不需要 BIOS（可选 sms_bios.bin 只影响 Master System）。\r\n" +
@@ -103,7 +117,7 @@ namespace RetroTool
             new PlatformDef("wiiu",    "WiiU",       "Nintendo Wii U（Cemu）",          true,
                 "Wii U 用 Cemu 核心（cores\\NINTENDO_WII_U\\core\\cemu_libretro.dll），需要 OpenGL。\r\n" +
                 "镜像：.wud / .wux / .wua / .rpx；刷机文件/密钥/系统标题需自备（Cemu 首次运行会要）。\r\n" +
-                "手柄：GamePad/Pro —— ABXY + L/R + ZL/ZR + L3/R3 + ＋/－；Cemu 核心只映射 ＋=Start（－ 未映射）。\r\n" +
+                "手柄：GamePad/Pro —— ABXY + L/R + ZL/ZR + L3/R3 + ＋/－（Cemu 核心：＋=Start、－=Select）。\r\n" +
                 "这类重机种倒带关闭、即时存档很大；性能与兼容性后续慢慢调。"),
             new PlatformDef("ps3",     "PS3",        "Sony PlayStation 3（RPCS3）",     true,
                 "PS3 用 RPCS3 核心（cores\\SONY_PLAYSTATION_3\\core\\rpcs3_libretro.dll），需要 OpenGL/Vulkan。\r\n" +
@@ -120,7 +134,7 @@ namespace RetroTool
                 "手柄：掌机本体 △○×□ + L/R（只有两个肩键）+ 双摇杆 + Start/Select；**没有 L2/R2，摇杆不可按下（没有 L3/R3）**。\r\n" +
                 "重机种：倒带关闭。"),
             new PlatformDef("nes",     "FC/NES",     "Nintendo Famicom / NES",         true,
-                "FC/NES 用 Mesen 核心（cores\\mesen_libretro.dll，备用 FCEUmm），原生支持 1P/2P 双手柄。\r\n" +
+                "FC/NES 固定用 Mesen 核心（cores\\mesen_libretro.dll），原生支持 1P/2P 双手柄。\r\n" +
                 "FC 1P 有 A/B/Start/Select；Famicom 2P 真机只有 A/B（没有 Start/Select，带麦克风），按键设置按这个走。\r\n" +
                 "FDS 磁碟机游戏需要 cores\\NINTENDO_ENTERTAINMENT_SYSTEM\\bios\\disksys.rom（可选，普通 .nes 不需要）。"),
             new PlatformDef("snes",    "SFC/SNES",   "Super Famicom / SNES",           true,
@@ -141,7 +155,7 @@ namespace RetroTool
                 "手柄按键：A/B/C + X/Y/Z + L/R + Start；标准手柄没有 Select、也没有 Mode（Mode 只在 3D Control Pad 上）。\r\n" +
                 "游戏 BGM/音效在数据轨（SD\\*.PCM）；盘上的 CD 音轨只有一张警告轨（放进 CD 机才会播），不影响游戏声音。"),
             new PlatformDef("ps",      "PS",         "Sony PlayStation",               true,
-                "PS1 支持 PCSX-ReARMed / Beetle PSX / SwanStation，本页可选择核心；支持 Cue+Bin / CCD+IMG / ISO。\r\n" +
+                "PS1 固定用 Beetle PSX 核心（cores\\SONY_PLAYSTATION\\core\\mednafen_psx_libretro.dll）；支持 Cue+Bin / CCD+IMG / ISO。\r\n" +
                 "需要 cores\\SONY_PLAYSTATION\\bios\\scph5501.bin（美版）、scph5500.bin（日版）或 scph5502.bin（欧版）BIOS。\r\n" +
                 "原生 1P/2P；DualShock —— △○×□ + L1/R1/L2/R2/L3/R3 + 双摇杆 + Start/Select。\r\n" +
                 "原生存档写入本页管理的 128KB 记忆卡文件。"),
@@ -156,7 +170,7 @@ namespace RetroTool
                 "手柄：GC 布局 A/B/X/Y + Z（独立数字键）+ L/R 模拟扳机（半按 L3/R3）+ 十字键 + 左摇杆 + C 摇杆（右摇杆）。\r\n" +
                 "Wii 目前按 GC 手柄/经典手柄方式映射，Wiimote 体感/指针尚未接入。"),
             new PlatformDef(Ps2Id,     "PS2",        "Sony PlayStation 2",             true,
-                "PS2 用 PCSX2（ParaLLEl PS2）核心，备用 Play!；默认 OpenGL 硬件渲染（也可在专业核心选项里改 Software）。\r\n" +
+                "PS2 固定用 PCSX2（ParaLLEl PS2）核心；默认 OpenGL 硬件渲染（也可在专业核心选项里改 Software）。\r\n" +
                 "需要 PS2 BIOS（4 MB）：cores\\SONY_PLAYSTATION_2\\bios\\scph39001.bin（美）/ scph50003.bin（欧）/ scph10000.bin（日）；载入时临时镜像到 pcsx2\\bios\\。\r\n" +
                 "镜像：.iso / .cso / .zso / .chd / .cue；.iso 按 SYSTEM.CNF 里的 BOOT2 判 PS2（不会再误判成 PS1）。\r\n" +
                 "手柄：DualShock 2 —— ○×△□ + L1/R1/L2/R2/L3/R3 + 十字键 + 左右双摇杆；1P/2P。\r\n" +
@@ -176,9 +190,9 @@ namespace RetroTool
                 "联机线设置在“工具 → 联机…”，需要每次载入 ROM 前生效。\r\n" +
                 "单卡下载（multiboot）属于 GBA 专属能力，入口在“工具”菜单。"),
             new PlatformDef("nds",     "NDS",        "Nintendo DS",                    true,
-                "NDS 用 melonDS 核心（cores\\melonDS_libretro.dll），画面是上下双屏 256×384。\r\n" +
+                "NDS 固定用 melonDS DS 核心（cores\\NINTENDO_DS\\core\\melondsds_libretro.dll），单机与联机同一个；画面是上下双屏 256×384。\r\n" +
                 "BIOS 可选：cores\\NINTENDO_DS\\bios\\bios7.bin / bios9.bin / firmware.bin（没有时用 FreeBIOS）。\r\n" +
-                "倒带因状态文件太大（约 6.5 MB/次）暂不支持；即时存档/读档可用。\r\n" +
+                "即时存档/读档可用；倒带按核心能力与设置页说明为准（状态较大）。\r\n" +
                 "触摸：鼠标点画面即可（下屏），需要十字键时按方向键。"),
             new PlatformDef("psp",     "PSP",        "PlayStation Portable",           true,
                 "PSP 用 PPSSPP 核心（cores\\ppsspp_libretro.dll），需要显卡 OpenGL；画面 480×272 单屏。\r\n" +
@@ -187,17 +201,45 @@ namespace RetroTool
                 "存档由核心写进 memstick 目录（saves\\Native\\PSP\\<游戏>\\），不是前端 .sav。\r\n" +
                 "本版先把“能加载、出画面、按键/摇杆、存档目录”打通，PSP 页的设置项后续补。"),
             new PlatformDef("3ds",     "3DS",        "Nintendo 3DS",                   true,
-                "3DS 用 Azahar/Citra 核心（cores\\azahar_libretro.dll，找不到再试 citra/panda3ds），需要显卡 OpenGL。\r\n" +
+                "3DS 固定用 Azahar 核心（cores\\NINTENDO_3DS\\core\\azahar_libretro.dll），需要显卡 OpenGL。\r\n" +
                 "系统数据：把 Citra/Azahar 的 sysdata 放到 cores\\NINTENDO_3DS\\bios\\sysdata\\（共享字体），否则部分游戏起不来。\r\n" +
-                "倒带不支持（状态极大）；即时存档是否可用取决于核心。\r\n" +
+                "倒带支持 ttrewind2 快速快照；即时存档是否可用取决于核心。\r\n" +
                 "画面是上下双屏（上屏 400×240、下屏 320×240），触摸点下屏。\r\n" +
-                "手柄：原版 3DS —— ABXY + L/R + Start/Select + Circle Pad + 6 轴；没有 ZL/ZR、没有 C 摇杆（New 3DS 才有）。"),
+                "手柄：Azahar 默认 New 3DS —— ABXY + L/R + ZL/ZR + Start/Select + Circle Pad + C 摇杆 + 6 轴\r\n" +
+                "（把核心选项 citra_is_new_3ds 改成 Old 3DS 后，ZL/ZR 与 C 摇杆就不存在）。"),
             new PlatformDef("dc",      "DC",         "Sega Dreamcast",                 true,
                 "Dreamcast 用 Flycast 核心（cores\\SEGA_DREAMCAST\\core\\flycast_libretro.dll），默认 OpenGL。\r\n" +
                 "BIOS（可选）：cores\\SEGA_DREAMCAST\\bios\\dc_boot.bin（2 MB）+ dc_flash.bin（128 KB）；载入时临时镜像到 bios\\dc\\，退出清理。\r\n" +
                 "没有 BIOS 时自动改用核心的 HLE BIOS（兼容性略差，但能跑 homebrew/部分游戏）。\r\n" +
                 "镜像：.gdi / .cdi / .cue（GD-ROM）；手柄：A/B/X/Y + L/R 扳机 + 十字键 + 摇杆；1P/2P。"),
-            new PlatformDef("ws",      "WS/C",       "Bandai WonderSwan / Color",      false, Planned),
+            new PlatformDef("ws",      "WS/C",       "Bandai WonderSwan / Color",      true,
+                "WonderSwan 用 Beetle WonderSwan 核心（cores\\BANDAI_WONDERSWAN\\core\\mednafen_wswan_libretro.dll）。\r\n" +
+                "ROM：.ws / .wsc / .pc2；**不需要 BIOS**（核心内置 HLE 引导，单色 WS 与 WonderSwan Color 共用）。\r\n" +
+                "手柄：十字键 + A/B + START（START 在主机本体上）；真机没有 Select，也没有 L/R。\r\n" +
+                "原生 1P；即时存档/读档与倒带都可用（状态很小，倒带 5 次/秒）。"),
+            new PlatformDef(ThreeDoId, "3DO",        "3DO Interactive Multiplayer",     true,
+                "3DO 用 Opera 核心（cores\\3DO\\core\\opera_libretro.dll）。\r\n" +
+                "镜像：.iso / .cue + .bin / .chd / .bin。.chd 若是 LZMA/CD 压缩，识别盘面特征需要程序目录/tools 下的 chdman.exe（已随附）；没有则先转 CUE/BIN。\r\n" +
+                "需要自备 BIOS（版权文件）：cores\\3DO\\bios\\ 放 panafz1.bin / panafz10.bin / goldstar.bin 等任选其一；\r\n" +
+                "日版游戏另需 Kanji ROM（panafz1-kanji.bin 等）。没有 BIOS 时 Opera 用内置 Opera Boot 启动（兼容性可能较差）。\r\n" +
+                "装好原版 BIOS 后，前端默认把它下发给核心选项 opera_bios（可在“专业核心选项”改选内置 Boot 或其它型号）。\r\n" +
+                "真机手柄：十字键 + A/B/C + L/R 肩键 + P（Play/Pause）+ X（Stop）。\r\n" +
+                "原生 1P/2P（Opera 的 Active Devices 选项；PBUS 扩展链最多 8 人，本版只做 2P）。\r\n" +
+                "即时存档/读档和倒带可用；NVRAM 按游戏写 .srm。"),
+            new PlatformDef(Atari2600Id, "ATARI 2600", "Atari 2600 (VCS)",               true,
+                "Atari 2600 固定用 Stella 核心（cores\\ATARI_2600\\core\\stella_libretro.dll）。\r\n" +
+                "ROM：.a26 / .bin（2K~32K 标准卡带）/ .rom；**不需要 BIOS**。\r\n" +
+                "原生 1P/2P：CX40 摇杆（8 向 + 开火）；主机面板开关 Game Select、Game Reset、\r\n" +
+                "左/右难度 A/B、彩色/黑白，在 1P 按键页设置（2P 只有方向 + 开火，开关在主机上）。\r\n" +
+                "即时存档/读档与倒带可用（核心无电池存档）。\r\n" +
+                "Paddles / Driving / Keyboard 等特殊控制器本版未做成按键页动作。"),
+            new PlatformDef(NGageId, "N-GAGE", "Nokia N-Gage", true,
+                "Nokia N-Gage 用 EKA2L1 libretro 核心（cores\\NOKIA_NGAGE\\core\\eka2l1_libretro.dll），需要 OpenGL 3.3。\r\n" +
+                "内容：.n-gage / .sis / .sisx / 含 system/apps 的 .zip 游戏包。\r\n" +
+                "需要自备固件：cores\\NOKIA_NGAGE\\bios\\SYM.ROM（NEM-4，约 17.8 MB），\r\n" +
+                "载入前自动镜像到 eka2l1\\firmware\\（子目录临时；devices/drives 长期数据保留）。\r\n" +
+                "真机按键：十字键 + 中央 OK + 数字键 0~9 + * + # + 左右软键 + 通话/结束/菜单/清除键。\r\n" +
+                "1P；核心不支持即时存档/倒带（菜单会禁用）。"),
         };
 
         /// <summary>当前运行的平台对应哪个机种选项卡。</summary>
@@ -244,6 +286,8 @@ namespace RetroTool
                     return X68000Id;
                 case RetroPlatform.NeoGeo:
                     return NeoGeoId;
+                case RetroPlatform.Arcade:
+                    return ArcadeId;
                 case RetroPlatform.GameGear:
                     return GgId;
                 case RetroPlatform.MasterSystem:
@@ -260,6 +304,14 @@ namespace RetroTool
                     return X360Id;
                 case RetroPlatform.PSV:
                     return PsvId;
+                case RetroPlatform.WonderSwan:
+                    return WsId;
+                case RetroPlatform.ThreeDo:
+                    return ThreeDoId;
+                case RetroPlatform.Atari2600:
+                    return Atari2600Id;
+                case RetroPlatform.NGage:
+                    return NGageId;
                 default:
                     return GbaId;
             }

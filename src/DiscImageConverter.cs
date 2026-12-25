@@ -598,7 +598,10 @@ namespace RetroTool
             {
                 Path.Combine(baseDir, "chdman.exe"),
                 Path.Combine(baseDir, "tools", "chdman.exe"),
-                Path.Combine(baseDir, "tools", "mame", "chdman.exe")
+                Path.Combine(baseDir, "tools", "mame", "chdman.exe"),
+                /* 从 tools\bin 下的测试/探针 exe 运行时也能找到程序目录的 tools\chdman.exe */
+                Path.Combine(baseDir, "..", "..", "tools", "chdman.exe"),
+                Path.Combine(baseDir, "..", "tools", "chdman.exe")
             };
             foreach (string c in candidates) if (File.Exists(c)) return c;
             string path = Environment.GetEnvironmentVariable("PATH") ?? "";

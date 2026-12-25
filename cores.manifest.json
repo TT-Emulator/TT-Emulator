@@ -1,305 +1,608 @@
 {
-  "schema": 1,
-  "cores": [
-    {
-      "id": "mgba-netlink",
-      "name": "mGBA (netlink)",
-      "file": "mgba_libretro.dll",
-      "platforms": ["gba"],
-      "priority": 10,
-      "version": "0.10.5-netlink",
-      "license": "MPL-2.0",
-      "sha256": "123EDF4BF2B29E01",
-      "source": "https://github.com/senhaoran213/mgba (branch netlink) + build/link-core patches"
-    },
-    {
-      "id": "mgba-official",
-      "name": "mGBA (official nightly)",
-      "file": "mgba_libretro_official.dll",
-      "platforms": ["gba"],
-      "priority": 20,
-      "version": "0.11-212-7a12d6d",
-      "license": "MPL-2.0",
-      "sha256": "4BC9755A1486A46DE27D85596CA7516B9B53576EC601A1392CEE73A357E107C9",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip"
-    },
-    {
-      "id": "mesen",
-      "name": "Mesen",
-      "file": "mesen_libretro.dll",
-      "platforms": ["nes"],
-      "priority": 5,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-3.0",
-      "sha256": "58E3FD1D52CA73699BB6B289383789E1A539A04D2AD7B044F609C002A6BF2392",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mesen_libretro.dll.zip"
-    },
-    {
-      "id": "fceumm",
-      "name": "FCEUmm",
-      "file": "fceumm_libretro.dll",
-      "platforms": ["nes"],
-      "priority": 20,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "A13B122918E059E55463B47F5C55180525DCB57E876B1E947716237BF9DAE47F",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fceumm_libretro.dll.zip"
-    },
-    {
-      "id": "snes9x",
-      "name": "Snes9x",
-      "file": "snes9x_libretro.dll",
-      "platforms": ["snes"],
-      "priority": 10,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "20D4E67C083CE59BEE748533CC309700721943D1EDA83BEFBD073ED2988A3649",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/snes9x_libretro.dll.zip"
-    },
-    {
-      "id": "genesis_plus_gx",
-      "name": "Genesis Plus GX",
-      "file": "genesis_plus_gx_libretro.dll",
-      "platforms": ["md"],
-      "priority": 10,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "C5FD8839CF1FB109AD2A01FD5FD7AA6013650F02B0240D2F4C2DBBF1FEAA9C67",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/genesis_plus_gx_libretro.dll.zip"
-    },
-    {
-      "id": "mednafen_pce",
-      "name": "Beetle PCE",
-      "file": "mednafen_pce_libretro.dll",
-      "platforms": ["pce"],
-      "priority": 10,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "4C2DD8C9318DD38A8046C5C3DCFB7DA4AEEED1CF85AE8FEFCC58FA6E40DACAD9",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_pce_libretro.dll.zip"
-    },
-    {
-      "id": "mednafen_saturn",
-      "name": "Beetle Saturn",
-      "file": "mednafen_saturn_libretro.dll",
-      "platforms": ["ss"],
-      "priority": 10,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "8FFD5D7D5EDFE2F47FB847B7B8CE056C432937599C9D660CDAC868BA06857873",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_saturn_libretro.dll.zip"
-    },
-    {
-      "id": "pcsx_rearmed",
-      "name": "PCSX-ReARMed",
-      "file": "pcsx_rearmed_libretro.dll",
-      "platforms": ["ps"],
-      "priority": 10,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "8A444BB3BF4168C747AD1B1AADE1C92C47233DF610B3EEA3D6C4C10CB47D2CA7",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx_rearmed_libretro.dll.zip"
-    },
-    {
-      "id": "swanstation",
-      "name": "SwanStation",
-      "file": "swanstation_libretro.dll",
-      "platforms": ["ps"],
-      "priority": 20,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-3.0",
-      "sha256": "4901259FA5989214E93E553E53548AE79875FB370D4EAFEB4AE9EFCC298B533C",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/swanstation_libretro.dll.zip"
-    },
-    {
-      "id": "mednafen_psx",
-      "name": "Beetle PSX",
-      "file": "mednafen_psx_libretro.dll",
-      "platforms": ["ps"],
-      "priority": 30,
-      "version": "nightly 2026-11-28",
-      "license": "GPL-2.0",
-      "sha256": "E7AF6624CB4DD57CC8A7CD15E03F0C862501B6C49D792D1E316A6C6398969FD1",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_psx_libretro.dll.zip"
-    },
-    {
-      "id": "mupen64plus_next",
-      "name": "Mupen64Plus-Next",
-      "file": "mupen64plus_next_libretro.dll",
-      "platforms": ["n64"],
-      "priority": 10,
-      "version": "3.0-Vulkan 8623e49",
-      "license": "GPL-3.0",
-      "sha256": "3A116121BE5CC3E3C03F322D0B66536ED18E9F54FC2FDE5906D856FE9F7F48AB",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mupen64plus_next_libretro.dll.zip",
-      "notes": "默认用软件渲染 mupen64plus-rdp-plugin=angrylion（不需要 GL；GLideN64 需要 load_game 阶段就有 GL 上下文）"
-    },
-    {
-      "id": "parallel_n64",
-      "name": "ParaLLEl N64",
-      "file": "parallel_n64_libretro.dll",
-      "platforms": ["n64"],
-      "priority": 20,
-      "version": "1.0 e242492",
-      "license": "GPL-2.0",
-      "sha256": "360749C76213E06E38145951D5EB7488CF51045D88E8380C52792BDC3D0CD089",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/parallel_n64_libretro.dll.zip",
-      "notes": "备用 N64 核心；同样强制 parallel-n64-gfxplugin=angrylion"
-    },
-    {
-      "id": "dolphin",
-      "name": "Dolphin",
-      "file": "dolphin_libretro.dll",
-      "platforms": ["gc"],
-      "priority": 10,
-      "version": "2609.0.159+a91b1d311d",
-      "license": "GPL-2.0",
-      "sha256": "463D5D5B74FB1761E207B22FC5F98971509B9C0E0978F88B94B8F1CE5D40678B",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/dolphin_libretro.dll.zip",
-      "notes": "需要 cores\\NINTENDO_GAMECUBE\\bios\\dolphin-emu\\Sys（Dolphin 官方包 Data/Sys，本项目已随附）；NGC/Wii 共用"
-    },
-    {
-      "id": "pcsx2",
-      "name": "PCSX2 (ParaLLEl PS2)",
-      "file": "pcsx2_libretro.dll",
-      "platforms": ["ps2"],
-      "priority": 10,
-      "version": "v2.0.0-1d3e1a47",
-      "license": "GPL-3.0",
-      "sha256": "599F6DEDBD749AC243F5471741DE8240F973868471F667697D975A0DCE947E23",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx2_libretro.dll.zip",
-      "notes": "需要 4 MB PS2 BIOS（放 cores\\SONY_PLAYSTATION_2\\bios\\pcsx2\\bios）；渲染默认 OpenGL"
-    },
-    {
-      "id": "play",
-      "name": "Play!",
-      "file": "play_libretro.dll",
-      "platforms": ["ps2"],
-      "priority": 20,
-      "version": "0.77-17-g1f27232",
-      "license": "BSD-2-Clause",
-      "sha256": "DB5E85E4635A48F90389D2D27FA43C76330A4B0BDB41336FDAD844545C6C1FC8",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/play_libretro.dll.zip",
-      "notes": "备用 PS2 核心；HLE BIOS，不需要 BIOS 文件"
-    },
-    {
-      "id": "xemu",
-      "name": "xemu",
-      "file": "xemu_libretro.dll",
-      "platforms": ["xbox"],
-      "priority": 10,
-      "version": "0.8.136-53 478b4f4",
-      "license": "GPL-2.0",
-      "sha256": "42A917FF91CAE8298B9D6ACB974E654929B5C4A87865C2A99411D076C9FBE992",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/xemu_libretro.dll.zip",
-      "notes": "需要 cores\\MICROSOFT_XBOX\\bios\\xemu\\ 下的 mcpx_1.0.bin + Complex_4627v1.03.bin（用户自备）；xbox_hdd.qcow2 已随附"
-    },
-    {
-      "id": "fmsx",
-      "name": "fMSX",
-      "file": "fmsx_libretro.dll",
-      "platforms": ["msx"],
-      "priority": 10,
-      "version": "6.0 4de1175",
-      "license": "GPL-2.0",
-      "sha256": "113AD34D1B95D5281E7380465C16FF0309F5EE86C974B30D95D2FBD94B0D37B2",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fmsx_libretro.dll.zip",
-      "notes": "需要 cores\\MSX\\bios\\MSX*.ROM；BlueMSX 还需要 Machines/Databases 数据目录，暂不可用"
-    },
-    {
-      "id": "px68k",
-      "name": "PX68K",
-      "file": "px68k_libretro.dll",
-      "platforms": ["x68000"],
-      "priority": 10,
-      "version": "0.15+ 798d106",
-      "license": "GPL-2.0",
-      "sha256": "84CEB509DDD6A2E33C7AE702C18E4EB08DF9410938B5D776A35F9DCD86E1FE36",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/px68k_libretro.dll.zip",
-      "notes": "需要 iplrom.dat（128 KB）+ cgrom.dat（768 KB），用户自备"
-    },
-    {
-      "id": "fbneo",
-      "name": "FinalBurn Neo",
-      "file": "fbneo_libretro.dll",
-      "platforms": ["neogeo"],
-      "priority": 10,
-      "version": "v1.0.0.03 261128 GITd31b388",
-      "license": "GPL-2.0",
-      "sha256": "C2BFCED9E4C0C02147C9F021A0E3FD8359CAFE468EA9E39A3DCFAB164DCE8FC2",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fbneo_libretro.dll.zip",
-      "notes": "需要 neogeo.zip（街机/NeoGeo CD BIOS），NeoGeo CD 还要 neocdz.zip；cue 需 neocd_ 前缀（前端自动生成）"
-    },
-    {
-      "id": "mednafen_ngp",
-      "name": "Beetle NeoPop",
-      "file": "mednafen_ngp_libretro.dll",
-      "platforms": ["ngp"],
-      "priority": 10,
-      "version": "v1.29.0.0 a50d5ac",
-      "license": "GPL-2.0",
-      "sha256": "2637951373D10B7797A4C6ED52A9763947EF59652C5760F0332AC24D046537BF",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_ngp_libretro.dll.zip"
-    },
-    {
-      "id": "cemu",
-      "name": "Cemu",
-      "file": "cemu_libretro.dll",
-      "platforms": ["wiiu"],
-      "priority": 10,
-      "version": "2.6-411-gb487cb70",
-      "license": "MPL-2.0",
-      "sha256": "61DAC6AD313CD63B7A484AE179EEC308C00D67A9328E84DA2F7D06411FF51E20",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/cemu_libretro.dll.zip",
-      "notes": "只接线；游戏/keys/系统标题需自备"
-    },
-    {
-      "id": "rpcs3",
-      "name": "RPCS3",
-      "file": "rpcs3_libretro.dll",
-      "platforms": ["ps3"],
-      "priority": 10,
-      "version": "v0.0.43-20243 (core 1f33e9d)",
-      "license": "GPL-2.0",
-      "sha256": "28665DE7B95FB0827FE6593CF3F4BB613036E477EC29DBA3602CEDA4CC1DD174",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/rpcs3_libretro.dll.zip",
-      "notes": "只接线；PS3 固件与游戏需自备"
-    },
-    {
-      "id": "xenia_edge",
-      "name": "Xenia Edge",
-      "file": "xenia_edge_libretro.dll",
-      "platforms": ["x360"],
-      "priority": 10,
-      "version": "074d3f0 (core 6acda17)",
-      "license": "BSD-3-Clause",
-      "sha256": "3190E35EC1E9B589B82B533FB3F30F22FF36430684D96706D0C504CC983B383A",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/xenia_edge_libretro.dll.zip",
-      "notes": "只接线；游戏需自备"
-    },
-    {
-      "id": "vita3k",
-      "name": "Vita3K",
-      "file": "vita3k_libretro.dll",
-      "platforms": ["psv"],
-      "priority": 10,
-      "version": "v0.2.1 4250 66ddb35d6",
-      "license": "GPL-2.0",
-      "sha256": "B3E2471C53F94CF5D5D3D667DC7A46A6ECF3220A7A5158AEC66D4ADFA0D29573",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/vita3k_libretro.dll.zip",
-      "notes": "只接线；Vita 固件与 .vpk 需自备"
-    },
-    {
-      "id": "flycast",
-      "name": "Flycast",
-      "file": "flycast_libretro.dll",
-      "platforms": ["dc"],
-      "priority": 10,
-      "version": "12a7f18",
-      "license": "GPL-2.0",
-      "sha256": "A44FFAF0709015A394193DA58EEAFD32DD695C0B6A8414DD49EDAB271D3BEDF9",
-      "source": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/flycast_libretro.dll.zip",
-      "notes": "无 BIOS 时前端自动启用 reicast_hle_bios；需要 .gdi/.cdi/.cue 游戏（未实测）"
-    }
-  ]
+    "schema":  2,
+    "updated":  "2026-12-22",
+    "note":  "每个机种固定的唯一核心；旧版/备用核心已移到项目根 备用核心\\（不在此清单）。creator/modifier 与 cores/core-info.tsv 一致；version 以实际 DLL 的 library_version 为准。",
+    "cores":  [
+                  {
+                      "id":  "mgba",
+                      "name":  "mGBA",
+                      "file":  "mgba_libretro.dll",
+                      "platforms":  [
+                                        "gbc"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_GAME_BOY/core/mgba_libretro.dll"
+                                ],
+                      "version":  "0.10.5-ttver1-20261216",
+                      "ttver":  true,
+                      "license":  "MPL-2.0",
+                      "sha256":  "999760a015745cb538c803cc3f30d5ff345ccab5d0e70c8036b128e172cb8368",
+                      "creator":  "mGBA 项目（Jeffrey Pfau / endrift）",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/mgba-emu/mgba",
+                      "modifier_source":  "handover/3.43-核心ttver版本标注.md",
+                      "note":  "netlink 联机线、libretro 接入、锁步/joybus、GB RTC 等"
+                  },
+                  {
+                      "id":  "mgba",
+                      "name":  "mGBA",
+                      "file":  "mgba_libretro.dll",
+                      "platforms":  [
+                                        "gba"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_GAME_BOY_ADVANCE/core/mgba_libretro.dll"
+                                ],
+                      "version":  "0.10.5-ttver1-20261216",
+                      "ttver":  true,
+                      "license":  "MPL-2.0",
+                      "sha256":  "999760a015745cb538c803cc3f30d5ff345ccab5d0e70c8036b128e172cb8368",
+                      "creator":  "mGBA 项目（Jeffrey Pfau / endrift）",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/mgba-emu/mgba",
+                      "modifier_source":  "handover/3.43-核心ttver版本标注.md",
+                      "note":  "netlink 联机线、libretro 接入、锁步/joybus、GB RTC 等"
+                  },
+                  {
+                      "id":  "melondsds",
+                      "name":  "melonDS DS",
+                      "file":  "melondsds_libretro.dll",
+                      "platforms":  [
+                                        "nds"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_DS/core/melondsds_libretro.dll"
+                                ],
+                      "version":  "1.4.0-ttver10-20261221",
+                      "ttver":  true,
+                      "license":  "GPL-3.0",
+                      "sha256":  "216949dcbd7ddcc24c618e2fd59e726e53e6b04bfbdae2ea35d95999b358a376",
+                      "creator":  "melonDS DS 项目（JesseTG）",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/JesseTG/melonds-ds",
+                      "modifier_source":  "handover/3.43-核心ttver版本标注.md",
+                      "note":  "ttver10：独立 Wi-Fi 服务锁步实验核心；配合同目录 RetroToolNdsWifiService.exe 与 RETROTOOL_NDSLINK_DELAY_MS/模拟丢包。已验证 MKDS 1/2/4/6ms 240s PASS（6ms 余量小），8ms FAIL；工具菜单临时模拟延迟入口。"
+                  },
+                  {
+                      "id":  "azahar",
+                      "name":  "Azahar",
+                      "file":  "azahar_libretro.dll",
+                      "platforms":  [
+                                        "3ds"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_3DS/core/azahar_libretro.dll"
+                                ],
+                      "version":  "2127.0.1-ttrewind2-ttlink1-ttver1-20261220",
+                      "ttver":  true,
+                      "license":  "GPL-2.0-or-later",
+                      "sha256":  "a0cad9a90539d3d33cfc2c4b28aed63ae6db602aa116859f88a5cc6546999f07",
+                      "creator":  "Azahar 项目",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/azahar-emu/azahar",
+                      "modifier_source":  "cores/NINTENDO_3DS/source/README.md",
+                      "note":  "ttrewind2 反转增量快速倒带 + ttlink1 本地双开 UDS 房间（retro_local_link_* 导出）"
+                  },
+                  {
+                      "id":  "ppsspp",
+                      "name":  "PPSSPP",
+                      "file":  "ppsspp_libretro.dll",
+                      "platforms":  [
+                                        "psp"
+                                    ],
+                      "paths":  [
+                                    "cores/SONY_PLAYSTATION_PORTABLE/core/ppsspp_libretro.dll"
+                                ],
+                      "version":  "1cd06ff1",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "e5c30ef6569119c3ec2396506f25ab99fd41d64acc54237406e39d09dd37200d",
+                      "creator":  "PPSSPP 项目（Henrik Rydgård）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/hrydgard/ppsspp",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "mesen",
+                      "name":  "Mesen",
+                      "file":  "mesen_libretro.dll",
+                      "platforms":  [
+                                        "nes"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_ENTERTAINMENT_SYSTEM/core/mesen_libretro.dll"
+                                ],
+                      "version":  "0.9.9",
+                      "ttver":  false,
+                      "license":  "GPL-3.0",
+                      "sha256":  "58e3fd1d52ca73699bb6b289383789e1a539a04d2ad7b044f609c002a6bf2392",
+                      "creator":  "Mesen 项目（Sour）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/SourMesen/Mesen2",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "snes9x",
+                      "name":  "Snes9x",
+                      "file":  "snes9x_libretro.dll",
+                      "platforms":  [
+                                        "snes"
+                                    ],
+                      "paths":  [
+                                    "cores/SUPER_NINTENDO_ENTERTAINMENT_SYSTEM/core/snes9x_libretro.dll"
+                                ],
+                      "version":  "1.63 204ea1c",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "20d4e67c083ce59bee748533cc309700721943d1eda83befbd073ed2988a3649",
+                      "creator":  "Snes9x 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/snes9xgit/snes9x",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "genesis_plus_gx",
+                      "name":  "Genesis Plus GX",
+                      "file":  "genesis_plus_gx_libretro.dll",
+                      "platforms":  [
+                                        "md"
+                                    ],
+                      "paths":  [
+                                    "cores/SEGA_MEGA_DRIVE/core/genesis_plus_gx_libretro.dll"
+                                ],
+                      "version":  "v1.7.4 51348f6",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "c5fd8839cf1fb109ad2a01fd5fd7aa6013650f02b0240d2f4c2dbbf1feaa9c67",
+                      "creator":  "Genesis Plus GX 项目（Eke-Eke 等）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/Genesis-Plus-GX",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "genesis_plus_gx",
+                      "name":  "Genesis Plus GX",
+                      "file":  "genesis_plus_gx_libretro.dll",
+                      "platforms":  [
+                                        "gg"
+                                    ],
+                      "paths":  [
+                                    "cores/SEGA_GAME_GEAR/core/genesis_plus_gx_libretro.dll"
+                                ],
+                      "version":  "v1.7.4 51348f6",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "c5fd8839cf1fb109ad2a01fd5fd7aa6013650f02b0240d2f4c2dbbf1feaa9c67",
+                      "creator":  "Genesis Plus GX 项目（Eke-Eke 等）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/Genesis-Plus-GX",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "genesis_plus_gx",
+                      "name":  "Genesis Plus GX",
+                      "file":  "genesis_plus_gx_libretro.dll",
+                      "platforms":  [
+                                        "sms"
+                                    ],
+                      "paths":  [
+                                    "cores/SEGA_MASTER_SYSTEM/core/genesis_plus_gx_libretro.dll"
+                                ],
+                      "version":  "v1.7.4 51348f6",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "c5fd8839cf1fb109ad2a01fd5fd7aa6013650f02b0240d2f4c2dbbf1feaa9c67",
+                      "creator":  "Genesis Plus GX 项目（Eke-Eke 等）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/Genesis-Plus-GX",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "mednafen_pce",
+                      "name":  "Beetle PCE",
+                      "file":  "mednafen_pce_libretro.dll",
+                      "platforms":  [
+                                        "pce"
+                                    ],
+                      "paths":  [
+                                    "cores/NEC_PC_ENGINE/core/mednafen_pce_libretro.dll"
+                                ],
+                      "version":  "v1.29.0 974fe08",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "4c2dd8c9318dd38a8046c5c3dcfb7da4aeeed1cf85ae8fefcc58fa6e40dacad9",
+                      "creator":  "Mednafen 项目（Beetle PCE）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/beetle-pce-libretro",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "mednafen_psx",
+                      "name":  "Beetle PSX",
+                      "file":  "mednafen_psx_libretro.dll",
+                      "platforms":  [
+                                        "ps"
+                                    ],
+                      "paths":  [
+                                    "cores/SONY_PLAYSTATION/core/mednafen_psx_libretro.dll"
+                                ],
+                      "version":  "0.9.44.1 b76bfc5",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "e7af6624cb4dd57cc8a7cd15e03f0c862501b6c49d792d1e316a6c6398969fd1",
+                      "creator":  "Mednafen 项目（Beetle PSX）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/beetle-psx-libretro",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "mednafen_saturn",
+                      "name":  "Beetle Saturn",
+                      "file":  "mednafen_saturn_libretro.dll",
+                      "platforms":  [
+                                        "ss"
+                                    ],
+                      "paths":  [
+                                    "cores/SEGA_SATURN/core/mednafen_saturn_libretro.dll"
+                                ],
+                      "version":  "v1.32.1",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "8ffd5d7d5edfe2f47fb847b7b8ce056c432937599c9d660cdac868ba06857873",
+                      "creator":  "Mednafen 项目（Beetle Saturn）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/beetle-saturn-libretro",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "mupen64plus_next",
+                      "name":  "Mupen64Plus-Next",
+                      "file":  "mupen64plus_next_libretro.dll",
+                      "platforms":  [
+                                        "n64"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_64/core/mupen64plus_next_libretro.dll"
+                                ],
+                      "version":  "3.0-Vulkan 8623e49",
+                      "ttver":  false,
+                      "license":  "GPL-3.0",
+                      "sha256":  "3a116121be5cc3e3c03f322d0b66536ed18e9f54fc2fde5906d856fe9f7f48ab",
+                      "creator":  "Mupen64Plus 项目 / libretro",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/mupen64plus-next",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "dolphin",
+                      "name":  "dolphin-emu",
+                      "file":  "dolphin_libretro.dll",
+                      "platforms":  [
+                                        "gc"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_GAMECUBE/core/dolphin_libretro.dll"
+                                ],
+                      "version":  "2609.0.159+a91b1d311d",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "463d5d5b74fb1761e207b22fc5f98971509b9c0e0978f88b94b8f1ce5d40678b",
+                      "creator":  "Dolphin Emulator 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/dolphin-emu/dolphin",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "cemu",
+                      "name":  "Cemu",
+                      "file":  "cemu_libretro.dll",
+                      "platforms":  [
+                                        "wiiu"
+                                    ],
+                      "paths":  [
+                                    "cores/NINTENDO_WII_U/core/cemu_libretro.dll"
+                                ],
+                      "version":  "2.6-411-gb487cb70-ttver1-20261216",
+                      "ttver":  true,
+                      "license":  "MPL-2.0",
+                      "sha256":  "6f85abfaca524e405ce408758afc0fbe5dd1fcba6e48fef213c9123dd01bb229",
+                      "creator":  "Cemu 项目",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/cemu-project/Cemu",
+                      "modifier_source":  "handover/3.43-核心ttver版本标注.md",
+                      "note":  "Both Full 布局、触摸/6 轴/麦克风桥、原生软键盘 ImGui"
+                  },
+                  {
+                      "id":  "pcsx2",
+                      "name":  "ParaLLEl PS2",
+                      "file":  "pcsx2_libretro.dll",
+                      "platforms":  [
+                                        "ps2"
+                                    ],
+                      "paths":  [
+                                    "cores/SONY_PLAYSTATION_2/core/pcsx2_libretro.dll"
+                                ],
+                      "version":  "v2.0.0-1d3e1a47",
+                      "ttver":  false,
+                      "license":  "GPL-3.0",
+                      "sha256":  "599f6dedbd749ac243f5471741de8240f973868471f667697d975a0dce947e23",
+                      "creator":  "PCSX2 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/PCSX2/pcsx2",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "xemu",
+                      "name":  "xemu",
+                      "file":  "xemu_libretro.dll",
+                      "platforms":  [
+                                        "xbox"
+                                    ],
+                      "paths":  [
+                                    "cores/MICROSOFT_XBOX/core/xemu_libretro.dll"
+                                ],
+                      "version":  "0.8.136-53 478b4f4 (libretro core f3d554c)",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "42a917ff91cae8298b9d6acb974e654929b5c4a87865c2a99411d076c9fbe992",
+                      "creator":  "xemu 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/xemu-project/xemu",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "fmsx",
+                      "name":  "fMSX",
+                      "file":  "fmsx_libretro.dll",
+                      "platforms":  [
+                                        "msx"
+                                    ],
+                      "paths":  [
+                                    "cores/MSX/core/fmsx_libretro.dll"
+                                ],
+                      "version":  "6.0 4de1175",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "113ad34d1b95d5281e7380465c16ff0309f5ee86c974b30d95d2fbd94b0d37b2",
+                      "creator":  "Marat Fayzullin（fMSX）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://fms.komkon.org/fMSX/",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "px68k",
+                      "name":  "PX68K",
+                      "file":  "px68k_libretro.dll",
+                      "platforms":  [
+                                        "x68000"
+                                    ],
+                      "paths":  [
+                                    "cores/SHARP_X68000/core/px68k_libretro.dll"
+                                ],
+                      "version":  "0.15+ 798d106",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "84ceb509ddd6a2e33c7ae702c18e4eb08df9410938b5d776a35f9dcd86e1fe36",
+                      "creator":  "PX68K 项目（libretro）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/px68k-libretro",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "fbneo",
+                      "name":  "FinalBurn Neo",
+                      "file":  "fbneo_libretro.dll",
+                      "platforms":  [
+                                        "neogeo",
+                                        "arcade"
+                                    ],
+                      "paths":  [
+                                    "cores/SNK_NEO_GEO/core/fbneo_libretro.dll"
+                                ],
+                      "version":  "v1.0.0.03-ttver1-20261216  ",
+                      "ttver":  true,
+                      "license":  "GPL-2.0",
+                      "sha256":  "822309db8bc37973c26f82cf694a5447066293ab31dbca33f5e0ad52f9e4a653",
+                      "creator":  "FinalBurn Neo 项目",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/finalburnneo/FBNeo",
+                      "modifier_source":  "handover/3.43-核心ttver版本标注.md",
+                      "note":  "NeoCMC 固定 key 表与 Kawaks 短 M1 判断（mslug5 类花屏/音效修复）"
+                  },
+                  {
+                      "id":  "mednafen_ngp",
+                      "name":  "Beetle NeoPop",
+                      "file":  "mednafen_ngp_libretro.dll",
+                      "platforms":  [
+                                        "ngp"
+                                    ],
+                      "paths":  [
+                                    "cores/SNK_NEO_GEO_POCKET_COLOR/core/mednafen_ngp_libretro.dll"
+                                ],
+                      "version":  "v1.29.0.0 a50d5ac",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "2637951373d10b7797a4c6ed52a9763947ef59652c5760f0332ac24d046537bf",
+                      "creator":  "Mednafen 项目（Beetle NeoPop）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/beetle-ngp-libretro",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "mednafen_wswan",
+                      "name":  "Beetle WonderSwan",
+                      "file":  "mednafen_wswan_libretro.dll",
+                      "platforms":  [
+                                        "ws"
+                                    ],
+                      "paths":  [
+                                    "cores/BANDAI_WONDERSWAN/core/mednafen_wswan_libretro.dll"
+                                ],
+                      "version":  "v0.9.35.1 4b01295",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "b281624f6016b48662f07ad9b9424fa1024eb09510ce598490076db5b64e793b",
+                      "creator":  "Mednafen 项目（Beetle WonderSwan）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/libretro/beetle-wswan-libretro",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "rpcs3",
+                      "name":  "RPCS3",
+                      "file":  "rpcs3_libretro.dll",
+                      "platforms":  [
+                                        "ps3"
+                                    ],
+                      "paths":  [
+                                    "cores/SONY_PLAYSTATION_3/core/rpcs3_libretro.dll"
+                                ],
+                      "version":  "v0.0.43-20243 (libretro core 1f33e9d)",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "28665de7b95fb0827fe6593cf3f4bb613036e477ec29dba3602ceda4cc1dd174",
+                      "creator":  "RPCS3 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/RPCS3/rpcs3",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "xenia_edge",
+                      "name":  "Xenia Edge",
+                      "file":  "xenia_edge_libretro.dll",
+                      "platforms":  [
+                                        "x360"
+                                    ],
+                      "paths":  [
+                                    "cores/MICROSOFT_XBOX_360/core/xenia_edge_libretro.dll"
+                                ],
+                      "version":  "074d3f0 (libretro core 6acda17)",
+                      "ttver":  false,
+                      "license":  "BSD-3-Clause",
+                      "sha256":  "3190e35ec1e9b589b82b533fb3f30f22ff36430684d96706d0c504cc983b383a",
+                      "creator":  "Xenia 项目（Xenia Edge 分支）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/xenia-project/xenia",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "vita3k",
+                      "name":  "Vita3K",
+                      "file":  "vita3k_libretro.dll",
+                      "platforms":  [
+                                        "psv"
+                                    ],
+                      "paths":  [
+                                    "cores/SONY_PLAYSTATION_VITA/core/vita3k_libretro.dll"
+                                ],
+                      "version":  "v0.2.1 4250 66ddb35d6-ttver1-20261216",
+                      "ttver":  true,
+                      "license":  "GPL-2.0",
+                      "sha256":  "cfe2a291dbcbed999d299fedd06aaca8933fb0cbfea217a9162750506ab9efb3",
+                      "creator":  "Vita3K 项目",
+                      "modifier":  "RetroTool（TT-Emulator）",
+                      "creator_source":  "https://github.com/Vita3K/Vita3K",
+                      "modifier_source":  "handover/3.43-核心ttver版本标注.md",
+                      "note":  "Vulkan 颜色/overlay 触摸/麦克风/状态实验补丁"
+                  },
+                  {
+                      "id":  "flycast",
+                      "name":  "Flycast",
+                      "file":  "flycast_libretro.dll",
+                      "platforms":  [
+                                        "dc"
+                                    ],
+                      "paths":  [
+                                    "cores/SEGA_DREAMCAST/core/flycast_libretro.dll"
+                                ],
+                      "version":  "12a7f18",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "a44ffaf0709015a394193da58eeafd32dd695c0b6a8414dd49edab271d3bedf9",
+                      "creator":  "Flycast 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/flyinghead/flycast",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "opera",
+                      "name":  "Opera",
+                      "file":  "opera_libretro.dll",
+                      "platforms":  [
+                                        "3do"
+                                    ],
+                      "paths":  [
+                                    "cores/3DO/core/opera_libretro.dll"
+                                ],
+                      "version":  "1.0.0 973f5dd",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "7ab1222b91b52a3e99bfd1a742e239abedc553277adee9c8913a6473a9a775d1",
+                      "creator":  "Opera 项目（3DO 模拟器）",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://docs.libretro.com/library/opera/",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "stella",
+                      "name":  "Stella",
+                      "file":  "stella_libretro.dll",
+                      "platforms":  [
+                                        "atari2600"
+                                    ],
+                      "paths":  [
+                                    "cores/ATARI_2600/core/stella_libretro.dll"
+                                ],
+                      "version":  "8.0_pre 69bdd46",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "45787d45abf84d5b691449e77bb575e11c0ed541fe285eb59be5d61e6e4deb7d",
+                      "creator":  "Stella 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/stella-emu/stella",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  },
+                  {
+                      "id":  "eka2l1",
+                      "name":  "EKA2L1",
+                      "file":  "eka2l1_libretro.dll",
+                      "platforms":  [
+                                        "ngage"
+                                    ],
+                      "paths":  [
+                                    "cores/NOKIA_NGAGE/core/eka2l1_libretro.dll"
+                                ],
+                      "version":  "0.0.9 c1d921acc",
+                      "ttver":  false,
+                      "license":  "GPL-2.0",
+                      "sha256":  "98cf0509cd9a5caa521b03801188b1b34f28fa796ce07c8629b97beba3d0d180",
+                      "creator":  "EKA2L1 项目",
+                      "modifier":  "无（上游原版）",
+                      "creator_source":  "https://github.com/EKA2L1/EKA2L1",
+                      "modifier_source":  "CoreInfoProbe 版本串无 ttver",
+                      "note":  "上游原版未修改"
+                  }
+              ]
 }

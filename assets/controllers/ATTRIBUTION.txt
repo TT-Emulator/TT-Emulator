@@ -1,0 +1,39 @@
+﻿RetroTool 按键设置里的机种像素图（assets/controllers/*.png）
+============================================================
+
+这些像素图是“把 Wikimedia Commons 上的真机正面/斜正面照片做降采样、背景透明、
+调色板量化”得到的派生图，仅用于 RetroTool 的按键设置界面；不是照片原件。
+
+原始照片（Wikimedia Commons 文件页）：
+  ps1      File:PSX-DualShock-Controller.jpg
+  ps2      File:DualShock 2.jpg
+  ps3      File:DualShock 3.jpg
+  xbox     File:Xbox-Controller-S-BL.jpg
+  x360     File:Xbox-360-Wireless-Controller-White.jpg
+  nes      File:Nintendo-Entertainment-System-NES-Controller-FL.jpg
+  snes     File:Nintendo-Super-NES-Controller.jpg
+  n64      File:N64-Controller-Gray.jpg
+  gc       File:GameCube controller.png
+  wiiu     File:Wii U Console and Gamepad.png（裁出 GamePad 部分）
+  gb       File:Game-Boy-Original.jpg
+  gbc      File:Nintendo-Game-Boy-Color-FL.jpg
+  gba      File:Nintendo-Game-Boy-Advance-Milky-Blue-FL.jpg
+  nds      File:Nintendo-DS-Fat-Blue.jpg
+  3ds      File:Nintendo-3DS-AquaOpen.jpg
+  md       File:Sega-Genesis-6But-Cont.jpg
+  ss       File:Sega-Saturn-Controller-NA-Mk-II-FL.jpg
+  dc       File:Sega-Dreamcast-Controller-FL.jpg
+  neogeo   File:Neo-Geo-CD-Controller-FL.jpg
+  ngp      File:Neo-Geo-Pocket-Color-Anthra-Left.png
+  pce      File:NEC-PC-Engine-SuperGrafx-Controller.jpg
+  sms      File:Sega-Master-System-Controllers.jpg（裁出单个手柄）
+  gg       File:Game-Gear-Handheld (cropped).jpg
+  psp      File:Psp-1000.jpg
+  psv      File:PlayStation-Vita-1101-FL.jpg
+
+文件页 URL 形式：https://commons.wikimedia.org/wiki/File:<文件名>
+每个文件的作者、许可证（多为 CC BY-SA 或公有领域）以 Commons 文件页为准；
+再分发这些派生图时请保留本文件与对应文件页链接。
+
+MSX / X68000 没有找到可用的正面照片，界面使用程序生成的像素摇杆图；
+如果你提供这两台手柄的照片，可以按同样流程生成像素图。

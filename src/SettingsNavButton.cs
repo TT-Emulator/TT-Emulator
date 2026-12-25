@@ -28,7 +28,8 @@ namespace RetroTool
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
             BackColor = Color.FromArgb(250, 251, 252);
-            Cursor = Cursors.Hand;
+            /* 2026-12-15：不覆盖光标，保持系统默认箭头。
+               以前设 Cursors.Hand，悬停时箭头换成更小的手形光标，高 DPI 下看起来像鼠标缩小。 */
         }
 
         protected override void OnFontChanged(EventArgs e)

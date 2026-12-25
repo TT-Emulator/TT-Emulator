@@ -62,6 +62,29 @@ namespace RetroTool
         private TrackBar _motionSpeedBar;
         private TrackBar _motionReturnBar;
         private string _micSource = "none";
+
+        /* WiiU 屏幕呈现：Both（单窗口电视+PAD）/ Dual（双窗口）/ Tv / Pad。 */
+        private string _wiiuView = "Both";
+        private ComboBox _wiiuViewBox;
+        private ComboBox _wiiuMicBox;
+        private bool _wiiuViewDirty;
+
+        public string ResultWiiuView
+        {
+            get
+            {
+                if (_wiiuViewBox == null) return _wiiuView;
+                switch (_wiiuViewBox.SelectedIndex)
+                {
+                    case 1: return "Dual";
+                    case 2: return "Tv";
+                    case 3: return "Pad";
+                    default: return "Both";
+                }
+            }
+        }
+
+        public bool ResultWiiuViewDirty { get { return _wiiuViewDirty; } }
         private string _camImage = "";
         private string _backgroundImage = "";
         private TextBox _backgroundBox;
@@ -106,17 +129,18 @@ namespace RetroTool
         private ComboBox _ndsConsoleBox;
         private CheckBox _ndsBootBox;
 
-        /* ---- 核心选择 / PS 记忆卡 ---- */
-        private readonly Dictionary<string, string> _coreSelections;
-        private readonly Dictionary<string, ComboBox> _coreBoxes = new Dictionary<string, ComboBox>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Label> _coreStatus = new Dictionary<string, Label>(StringComparer.Ordinal);
-        private readonly Dictionary<string, int> _coreLastGood = new Dictionary<string, int>(StringComparer.Ordinal);
+        /* ---- 固定核心只读信息 / PS 记忆卡 ---- */
+        private readonly Dictionary<string, List<Label>> _coreInfoLabels = new Dictionary<string, List<Label>>(StringComparer.Ordinal);
         private string _psMemoryCard;
         private string _psCard2;
         private bool _simpleSettings;
         private int _scanlines;
         private readonly Dictionary<string, bool> _rewindOn = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _rewindSec = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        /* 需要解包/安装的机种数据目录（psv/ps3/3ds/wiiu/ps）；只在“确定”后由 MainForm 真正切换。 */
+        private readonly Dictionary<string, string> _dataDirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, TextBox> _dataPathBoxes = new Dictionary<string, TextBox>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Label> _dataStatusLabels = new Dictionary<string, Label>(StringComparer.OrdinalIgnoreCase);
         private TextBox _psCardBox;
         private TextBox _psCard2Box;
         private Label _psCardStatus;
@@ -156,11 +180,15 @@ namespace RetroTool
         public int ResultPad1Index { get { return _pad1Box == null ? _pad1Index : _pad1Box.SelectedIndex; } }
         public int ResultPad2Index { get { return _pad2Box == null ? _pad2Index : _pad2Box.SelectedIndex; } }
         public bool ResultRumbleEnabled { get { return _rumbleBox == null ? _rumbleEnabled : _rumbleBox.Checked; } }
-        public Dictionary<string, string> ResultCoreSelections { get; private set; }
         public string ResultPsMemoryCard { get { return _psMemoryCard; } }
         public string ResultPsCard2 { get { return _psCard2; } }
         public Dictionary<string, bool> ResultRewindOn { get { return _rewindOn; } }
         public Dictionary<string, int> ResultRewindSec { get { return _rewindSec; } }
+        /// <summary>机种数据目录：完整快照（值空 = 默认目录）；MainForm 在“确定”后按差异切换。</summary>
+        public Dictionary<string, string> ResultDataDirs
+        {
+            get { return new Dictionary<string, string>(_dataDirs, StringComparer.OrdinalIgnoreCase); }
+        }
         public bool ResultSimpleSettings { get { return _simpleSettings; } }
         public int ResultScanlines { get { return _scanlines; } }
         public string ResultTheme { get { return _theme; } }
@@ -468,7 +496,8 @@ namespace RetroTool
             int pad1Index = 0, int pad2Index = 1, bool rumbleEnabled = true, string ndsPortrait = "Off",
             string threeDsPortrait = "Off", string ssRegion = "auto", string ssCart = "auto",
             Dictionary<string, bool> rewindOn = null, Dictionary<string, int> rewindSec = null,
-            bool simpleSettings = false, int scanlines = 0, string theme = "light", string language = "zh-CN")
+            bool simpleSettings = false, int scanlines = 0, string theme = "light", string language = "zh-CN",
+            Dictionary<string, string> dataDirs = null, string wiiuView = "Both")
         {
             _traceWatch.Restart();
             _scaleMode = mode;
@@ -504,6 +533,8 @@ namespace RetroTool
             _threedFactor = threedFactor < 60 ? 60 : (threedFactor > 100 ? 100 : threedFactor);
             _motion3d = motion3d;
             _micSource = string.IsNullOrEmpty(micSource) ? "none" : micSource;
+            string wv = (wiiuView ?? "").Trim().ToLowerInvariant();
+            _wiiuView = wv == "dual" ? "Dual" : (wv == "tv" ? "Tv" : (wv == "pad" ? "Pad" : "Both"));
             _camImage = camImage == null ? "" : camImage;
             _backgroundImage = backgroundImage == null ? "" : backgroundImage;
             _fullscreenWanted = fullscreen;
@@ -512,14 +543,7 @@ namespace RetroTool
             _pspAutoFrameSkip = pspAutoFrameSkip;
             _pspFastMemory = pspFastMemory;
             _pspFrameDup = pspFrameDup;
-            _coreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (coreSelections != null)
-            {
-                foreach (KeyValuePair<string, string> kv in coreSelections)
-                {
-                    if (!string.IsNullOrEmpty(kv.Value)) _coreSelections[kv.Key] = kv.Value;
-                }
-            }
+            /* coreSelections 是 2026-12-20 之前的旧接口，保留参数只为不破坏旧测试的调用签名；值一律忽略。 */
             _psMemoryCard = string.IsNullOrEmpty(psMemoryCard) ? MemoryCardManager.DefaultCardPath : psMemoryCard;
             _psCard2 = string.IsNullOrEmpty(psCard2) ? Path.Combine(StorageLayout.PlatformSaveRoot(RetroPlatform.PS), "memorycard2.mcd") : psCard2;
             _ssRegion = IsOneOf(ssRegion, SsRegionValues) ? ssRegion : "auto";
@@ -530,6 +554,7 @@ namespace RetroTool
             _scanlines = Math.Max(0, Math.Min(100, scanlines));
             if (rewindOn != null) foreach (var kv in rewindOn) _rewindOn[kv.Key] = kv.Value;
             if (rewindSec != null) foreach (var kv in rewindSec) _rewindSec[kv.Key] = kv.Value;
+            if (dataDirs != null) foreach (var kv in dataDirs) _dataDirs[kv.Key] = kv.Value;
             _pad1Index = Math.Max(0, Math.Min(3, pad1Index));
             _pad2Index = Math.Max(0, Math.Min(3, pad2Index));
             _rumbleEnabled = rumbleEnabled;
@@ -544,7 +569,9 @@ namespace RetroTool
             Font = new Font("Microsoft YaHei", 9f);
 
             _tabs = new TabControl();
-            _tabs.SetBounds(420, 8, 720, 596);
+            /* 机种页底部有“核心选择 + 倒带”两块，596 高时倒带组会盖住核心行；
+               把标签页加高到 658，并把下方的确定/取消/刷新/锁定提示一起下移。 */
+            _tabs.SetBounds(420, 8, 720, 658);
             _tabs.Selecting += TabsSelecting;
             /* 程序改 SelectedIndex 不触发 Selecting（WinForms 只在用户切换时给 TCN_SELCHANGING），
                所以再兜一层：一旦落到被锁的页，立刻弹回当前机种页。 */
@@ -581,6 +608,8 @@ namespace RetroTool
                 if (_lockedTabIndex > 0)
                 {
                     DisableContents(_tabs.TabPages[_lockedTabIndex], false);
+                    /* DisableContents(false) 会把整页重新启用；数据目录迁移不能在游戏运行时做，单独再锁。 */
+                    LockDataDirButtons(_lockedTabId);
                 }
             }
 
@@ -596,25 +625,25 @@ namespace RetroTool
 
             _btnOk = new Button();
             _btnOk.Text = "确定";
-            _btnOk.SetBounds(796, 612, 84, 32);
+            _btnOk.SetBounds(796, 674, 84, 32);
             _btnOk.Click += BtnOkClick;
             Controls.Add(_btnOk);
 
             _btnCancel = new Button();
             _btnCancel.Text = "取消";
-            _btnCancel.SetBounds(890, 612, 84, 32);
+            _btnCancel.SetBounds(890, 674, 84, 32);
             _btnCancel.DialogResult = DialogResult.Cancel;
             Controls.Add(_btnCancel);
 
             /* 设置页平时只读核心缓存、不扫描核心；用户加了新核心/BIOS 时点这个按钮强制重扫。 */
             _refreshButton = new Button();
             _refreshButton.Text = "刷新核心/BIOS";
-            _refreshButton.SetBounds(596, 612, 150, 32);
+            _refreshButton.SetBounds(596, 674, 150, 32);
             _refreshButton.Click += delegate { RefreshCoresAndBios(); };
             Controls.Add(_refreshButton);
 
             _refreshStatus = new Label();
-            _refreshStatus.SetBounds(420, 616, 168, 22);
+            _refreshStatus.SetBounds(420, 678, 168, 22);
             _refreshStatus.ForeColor = Color.FromArgb(70, 76, 86);
             _refreshStatus.AutoEllipsis = true;
             Controls.Add(_refreshStatus);
@@ -624,7 +653,7 @@ namespace RetroTool
 
             /* 锁定状态提示条（放在 Dpi.ScaleForm 之前，才会跟着缩放）。 */
             _lblLock = new Label();
-            _lblLock.SetBounds(420, 660, 700, 28);
+            _lblLock.SetBounds(420, 722, 700, 28);
             _lblLock.Text = _lockedTabId == null
                 ? ""
                 : "正在运行 " + LockedPlatformName() + "：只能修改本机种的选项卡（其它机种已锁定）。";
@@ -670,6 +699,79 @@ namespace RetroTool
         private bool _responsiveBusy;
 
         /// <summary>
+        /// 缩放后兜底：任何机种页只要内容（含底部倒带组）超出可视高度，就允许纵向滚动；
+        /// 内容放得下时保持原样（不出现滚动条）。这样低分辨率/高 DPI 也不会把控件压在一起。
+        /// </summary>
+        private void EnsurePagesFit()
+        {
+            if (_tabs == null) return;
+            foreach (TabPage page in _tabs.TabPages)
+            {
+                int contentBottom = 0;
+                foreach (Control c in page.Controls)
+                {
+                    if (c.Bottom > contentBottom) contentBottom = c.Bottom;
+                }
+                int need = contentBottom + Dpi.S(4);
+                if (need > page.ClientSize.Height)
+                {
+                    page.AutoScroll = true;
+                    page.AutoScrollMinSize = new Size(page.AutoScrollMinSize.Width, need);
+                }
+                else
+                {
+                    page.AutoScroll = false;
+                    page.AutoScrollMinSize = Size.Empty;
+                }
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            FitCoreInfoBlocks();
+            /* 页面真正有了 ClientSize 之后再做一次；构造时控件还没布局，量不准。 */
+            EnsurePagesFit();
+            /* 构造时选中的页已经跳对，但左侧导航还没显示，ScrollControlIntoView 不生效；
+               Shown 后再调一次，让左侧高亮项滚到可见位置（如运行 ATARI 2600 打开设置）。 */
+            UpdateNavSelection();
+        }
+
+        /// <summary>
+        /// 300% DPI 下窗口会被收进工作区，页面实际可用高度更小；上面某些控件的实际底边也比 100% 时更靠上。
+        /// 这里在显示后按“上方所有非核心信息控件”的真实底边，把只读核心块（及其下方的倒带组）向上收，
+        /// 既不留大空白，也保证整页不超出可视高度。只移动我们自己的 coreInfoChrome 控件与 rewindBox。
+        /// </summary>
+        private void FitCoreInfoBlocks()
+        {
+            if (_tabs == null) return;
+            foreach (TabPage page in _tabs.TabPages)
+            {
+                Control[] first = page.Controls.Find("coreInfoLine0", false);
+                if (first.Length == 0) continue;
+                int infoTop = first[0].Top;
+                int aboveBottom = 0;
+                foreach (Control c in page.Controls)
+                {
+                    if (string.Equals(c.Tag as string, "coreInfoChrome", StringComparison.Ordinal)) continue;
+                    if (string.Equals(c.Name, "rewindBox", StringComparison.Ordinal)) continue;
+                    if (c.Top < infoTop && c.Bottom > aboveBottom) aboveBottom = c.Bottom;
+                }
+                int newTop = aboveBottom + Dpi.S(6);
+                int delta = newTop - infoTop;
+                if (delta >= 0) continue;
+                foreach (Control c in page.Controls)
+                {
+                    if (string.Equals(c.Tag as string, "coreInfoChrome", StringComparison.Ordinal) ||
+                        string.Equals(c.Name, "rewindBox", StringComparison.Ordinal))
+                    {
+                        c.Top += delta;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// 按当前窗口/标签页实际宽度收口：标签页可滚动，宽控件收窄，同级控件重叠时下移。
         /// 不假设 DPI 一定是 100% 或 300%，缩放后的真实像素由 Dpi.ScaleForm 决定。
         /// </summary>
@@ -690,7 +792,7 @@ namespace RetroTool
                 /* 底部要给“确定/取消”留一条按钮栏：tabs 不能再铺到窗口底，
                    否则 300% DPI 下 TabControl 会压住按钮（SettingsTabsTest 会红）。 */
                 int tabsAvail = ClientSize.Height - _tabs.Top - Dpi.S(64);
-                _tabs.Height = Math.Max(Dpi.S(300), Math.Min(tabsAvail, Dpi.S(596)));
+                _tabs.Height = Math.Max(Dpi.S(300), Math.Min(tabsAvail, Dpi.S(658)));
                 if (_btnOk != null)
                 {
                     _btnOk.Left = Math.Max(Dpi.S(8), ClientSize.Width - Dpi.S(180));
@@ -792,7 +894,7 @@ namespace RetroTool
         private void BuildNav()
         {
             _nav = new Panel();
-            _nav.SetBounds(12, 8, 400, 632);
+            _nav.SetBounds(12, 8, 400, 658);
             _nav.AutoScroll = true;
             _nav.BackColor = Color.FromArgb(246, 247, 249);
             _nav.BorderStyle = BorderStyle.FixedSingle;
@@ -820,7 +922,7 @@ namespace RetroTool
                 b.Size = new Size(368, 100);
                 b.Location = new Point(8, y);
                 b.Tag = index;
-                b.Cursor = Cursors.Hand;
+                /* 保持默认箭头光标（见 SettingsNavButton 注释，2026-12-15）。 */
                 b.Click += delegate
                 {
                     if (!IsTabAllowed(index))
@@ -942,6 +1044,18 @@ namespace RetroTool
                 return "Dreamcast BIOS（cores\\SEGA_DREAMCAST\\bios，可选；镜像到 bios\\dc\\ 子目录，子目录临时）：dc_boot.bin " + BiosStatus(platformId, "dc_boot.bin") +
                     " · dc_flash.bin " + BiosStatus(platformId, "dc_flash.bin") +
                     "\r\n没有 BIOS 时自动用 Flycast 的 HLE BIOS。";
+            }
+            if (platformId == "3do")
+            {
+                return "3DO BIOS（cores\\3DO\\bios，任选其一）：panafz1.bin " + BiosStatus(platformId, "panafz1.bin") +
+                    " · panafz10.bin " + BiosStatus(platformId, "panafz10.bin") +
+                    " · goldstar.bin " + BiosStatus(platformId, "goldstar.bin") +
+                    "\r\n也可用 panafz1j / sanyotry / panafz10-norsa；日版游戏另需 Kanji ROM。";
+            }
+            if (platformId == "ngage")
+            {
+                return "N-Gage 固件（cores\\NOKIA_NGAGE\\bios）：SYM.ROM " + BiosStatus(platformId, "SYM.ROM") +
+                    "\r\n需要 NEM-4（原版 N-Gage）固件，约 17.8 MB（自备）；载入前镜像到 eka2l1\\firmware\\。";
             }
             return "";
         }
@@ -1654,7 +1768,8 @@ namespace RetroTool
             _languageBox.Items.Add("English");
             _languageBox.SelectedIndex = string.Equals(_language, "en", StringComparison.OrdinalIgnoreCase) ? 2 :
                 (string.Equals(_language, "zh-TW", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
-            _languageBox.SetBounds(570, 52, 140, 24);
+            /* 右边 690 处是“?”帮助按钮；140 宽会压住它（2026-12-13 实测 90% 重叠）。 */
+            _languageBox.SetBounds(570, 52, 110, 24);
             _languageBox.SelectedIndexChanged += delegate
             {
                 _language = _languageBox.SelectedIndex == 2 ? "en" : (_languageBox.SelectedIndex == 1 ? "zh-TW" : "zh-CN");
@@ -1699,7 +1814,7 @@ namespace RetroTool
                 case "ss": return 156436;
                 case "dc": return 1200000;   // Flycast 状态 36 MB，Deflate 后约 1.17 MB
                 case "nds": return 10457;
-                case "3ds": return 8225976;
+                case "3ds": return 5500000;    // ttrewind 反转增量：每张只存状态 + 旧页（约占全量 10%）
                 case "psp": return 130478;
                 default: return 0;
             }
@@ -1814,10 +1929,19 @@ namespace RetroTool
 
         private void AddRewindSection(TabPage page, string id)
         {
-            bool supported = true;
+            bool supported = Platforms.SupportsRewindTab(id);
             GroupBox box = new GroupBox();
+            box.Name = "rewindBox";
             box.Text = "倒带（仅运行游戏时占用内存，关闭游戏/程序自动释放）";
-            box.SetBounds(12, 496, 680, 86);
+            /* 放在本页所有已有内容的下方，不再写死 y=496：
+               写死时它会盖住核心选择行的状态文字、“简易预设”、“添加核心…”等按钮，
+               而且每个机种页都中招（2026-12-13）。 */
+            int contentBottom = 0;
+            foreach (Control existing in page.Controls)
+            {
+                if (existing.Bottom > contentBottom) contentBottom = existing.Bottom;
+            }
+            box.SetBounds(12, contentBottom + 8, 680, 76);
             page.Controls.Add(box);
 
             CheckBox on = new CheckBox();
@@ -1851,24 +1975,6 @@ namespace RetroTool
             est.ForeColor = Color.FromArgb(70, 76, 86);
             box.Controls.Add(est);
 
-            Button coreBtn = new Button();
-            coreBtn.Text = "专业核心选项…";
-            coreBtn.SetBounds(870, 20, 200, 28);
-            coreBtn.Click += delegate
-            {
-                string core = CorePathForTab(id);
-                if (string.IsNullOrEmpty(core))
-                {
-                    MessageBox.Show(this, "这个机种还没有可用的核心。", "专业核心选项",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                using (CoreOptionsForm form = new CoreOptionsForm(id, core, page.Text))
-                {
-                    form.ShowDialog(this);
-                }
-            };
-            // 专业核心选项按钮放到核心选择行，避免底部组被页面宽度裁掉
             Action update = delegate
             {
                 if (!supported)
@@ -1891,12 +1997,7 @@ namespace RetroTool
         }
         private string CorePathForTab(string tabId)
         {
-            string file;
-            if (_coreSelections != null && _coreSelections.TryGetValue(tabId, out file) && !string.IsNullOrEmpty(file))
-            {
-                string p = Path.Combine(StorageLayout.CoreDir(tabId), file);
-                if (File.Exists(p)) return p;
-            }
+            /* 固定核心：每个机种只有一个规范路径，不再看用户选择。 */
             return CoreRegistry.CorePath(tabId);
         }
 
@@ -2021,14 +2122,19 @@ namespace RetroTool
                          def.Id == PlatformRegistry.MsxId ||
                          def.Id == PlatformRegistry.X68000Id ||
                          def.Id == PlatformRegistry.NeoGeoId ||
+                         def.Id == PlatformRegistry.ArcadeId ||
                          def.Id == PlatformRegistry.GgId ||
                          def.Id == PlatformRegistry.SmsId ||
                          def.Id == PlatformRegistry.DcId ||
                          def.Id == PlatformRegistry.NgpId ||
+                         def.Id == PlatformRegistry.WsId ||
                          def.Id == PlatformRegistry.WiiuId ||
                          def.Id == PlatformRegistry.Ps3Id ||
                          def.Id == PlatformRegistry.X360Id ||
-                         def.Id == PlatformRegistry.PsvId)
+                         def.Id == PlatformRegistry.PsvId ||
+                         def.Id == PlatformRegistry.ThreeDoId ||
+                         def.Id == PlatformRegistry.Atari2600Id ||
+                         def.Id == PlatformRegistry.NGageId)
                 {
                     BuildClassicTab(page, def);
                 }
@@ -2328,6 +2434,72 @@ namespace RetroTool
                 }
             }
         }
+        /// <summary>WiiU：屏幕呈现（单窗口/双窗口/仅电视/仅 PAD）+ 手柄麦克风。</summary>
+        private void BuildWiiUExtras(TabPage page)
+        {
+            Label lblView = new Label();
+            lblView.Text = "屏幕呈现";
+            lblView.SetBounds(12, 302, 70, 22);
+            page.Controls.Add(lblView);
+
+            _wiiuViewBox = new ComboBox();
+            _wiiuViewBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _wiiuViewBox.Items.Add("单窗口：电视 + PAD（上下，无固定间距）");
+            _wiiuViewBox.Items.Add("双窗口：电视 / PAD 独立窗口（可拖到第二块屏）");
+            _wiiuViewBox.Items.Add("仅电视");
+            _wiiuViewBox.Items.Add("仅 PAD");
+            _wiiuViewBox.SelectedIndex = _wiiuView == "Dual" ? 1 : (_wiiuView == "Tv" ? 2 : (_wiiuView == "Pad" ? 3 : 0));
+            _wiiuViewBox.SelectedIndexChanged += delegate
+            {
+                _wiiuViewDirty = true;
+                _wiiuView = ResultWiiuView;
+            };
+            _wiiuViewBox.SetBounds(88, 300, 470, 24);
+            page.Controls.Add(_wiiuViewBox);
+
+            Label lblMic = new Label();
+            lblMic.Text = "麦克风";
+            lblMic.SetBounds(12, 342, 70, 22);
+            page.Controls.Add(lblMic);
+
+            _wiiuMicBox = new ComboBox();
+            _wiiuMicBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _wiiuMicBox.Items.Add("关");
+            _wiiuMicBox.Items.Add("底噪（Static）");
+            _wiiuMicBox.Items.Add("噪声 / 吹气（Noise）");
+            _wiiuMicBox.Items.Add("手柄麦克风（DualSense）");
+            _wiiuMicBox.SelectedIndex = 0;
+            if (_micSource == "static") _wiiuMicBox.SelectedIndex = 1;
+            else if (_micSource == "noise") _wiiuMicBox.SelectedIndex = 2;
+            else if (_micSource == "dualsense") _wiiuMicBox.SelectedIndex = 3;
+            _wiiuMicBox.SelectedIndexChanged += delegate
+            {
+                _micSource = _wiiuMicBox.SelectedIndex == 1 ? "static" : (_wiiuMicBox.SelectedIndex == 2 ? "noise" :
+                    (_wiiuMicBox.SelectedIndex == 3 ? "dualsense" : "none"));
+                if (_tdsMicBox != null && _tdsMicBox.SelectedIndex != _wiiuMicBox.SelectedIndex)
+                    _tdsMicBox.SelectedIndex = _wiiuMicBox.SelectedIndex;
+            };
+            _wiiuMicBox.SetBounds(88, 340, 300, 24);
+            page.Controls.Add(_wiiuMicBox);
+
+            Label note = new Label();
+            note.Text = "手柄：GamePad 布局（ABXY / L R / ZL ZR / 双摇杆 / ＋）；" +
+                "手柄触摸板 = PAD 触摸屏（悬停显示圆环、按下才接触）；6 轴按手柄真实传感器喂给 GamePad。";
+            note.SetBounds(12, 378, 660, 44);
+            note.ForeColor = Color.FromArgb(70, 76, 86);
+            page.Controls.Add(note);
+
+            AddHelp(page, 660, 301,
+                "屏幕呈现：\r\n" +
+                "单窗口 = 电视在上、PAD 在下（两屏都 16:9，无固定间距；这是新默认）\r\n" +
+                "双窗口 = 电视留在主窗口，PAD 是独立窗口，可拖到第二块/触摸显示器；两屏之间没有固定间距\r\n" +
+                "仅电视 / 仅 PAD = 只输出一块屏，性能最好\r\n" +
+                "切换会立即生效（改造版核心支持运行时直切布局；官方 Cemu 需要重载 ROM）。");
+            AddHelp(page, 420, 341,
+                "麦克风：GamePad 麦克风。手柄麦克风 = DualSense 的麦克风（蓝牙下走 HID 音频）；" +
+                "核心只有在游戏真正打开 MIC 时才会取数。");
+        }
+
         private void BuildThreeDsTab(TabPage page, PlatformDef def)
         {
             Label lblView = new Label();
@@ -2415,6 +2587,13 @@ namespace RetroTool
             else if (_micSource == "noise") _tdsMicBox.SelectedIndex = 2;
             else if (_micSource == "dualsense") _tdsMicBox.SelectedIndex = 3;
             _tdsMicBox.SetBounds(104, 164, 300, 24);
+            _tdsMicBox.SelectedIndexChanged += delegate
+            {
+                _micSource = _tdsMicBox.SelectedIndex == 1 ? "static" : (_tdsMicBox.SelectedIndex == 2 ? "noise" :
+                    (_tdsMicBox.SelectedIndex == 3 ? "dualsense" : "none"));
+                if (_wiiuMicBox != null && _wiiuMicBox.SelectedIndex != _tdsMicBox.SelectedIndex)
+                    _wiiuMicBox.SelectedIndex = _tdsMicBox.SelectedIndex;
+            };
             page.Controls.Add(_tdsMicBox);
 
             Label lblCam = new Label();
@@ -2509,6 +2688,9 @@ namespace RetroTool
             _tdsPortraitBox.SetBounds(104, 358, 260, 24);
             page.Controls.Add(_tdsPortraitBox);
             AddHelp(page, 500, 358, "3DS 竖屏：上屏 400×240、下屏 320×240 真机尺寸不同；\r\n旋转后按真机比例左右排列，并按横中线对齐（不强行等高）。\r\n横竖屏不记忆，重启默认横屏。");
+
+            /* 3DS 的 CIA 必须转 CCI 才能被核心启动；转换输出和 NAND/SD 用户数据都放这里。 */
+            AddDataLocationSection(page, PlatformRegistry.ThreeDsId, 388, true);
         }
 
         private void BuildPspTab(TabPage page, PlatformDef def)
@@ -2620,6 +2802,9 @@ namespace RetroTool
             }
             else if (def.Id == "ps")
             {
+                /* PS1 的 2048 数据镜像会先展开成 2352 缓存；缓存目录放这里可改。 */
+                AddDataLocationSection(page, def.Id, 84, false);
+
                 Label bios = new Label();
                 bios.Name = "biosStatus";
                 bios.Text = BiosStatusText("ps");
@@ -2679,18 +2864,37 @@ namespace RetroTool
                     };
                     page.Controls.Add(importKeys);
                 }
+
+                /* PSV/PS3/WiiU 都有“解包/安装后才会长大”的数据目录，放到本页可改。 */
+                if (def.Id == PlatformRegistry.PsvId || def.Id == PlatformRegistry.Ps3Id ||
+                    def.Id == PlatformRegistry.WiiuId)
+                {
+                    AddDataLocationSection(page, def.Id, 210, true);
+                }
+                if (def.Id == PlatformRegistry.WiiuId) BuildWiiUExtras(page);
             }
             else if (def.Id == PlatformRegistry.GgId || def.Id == PlatformRegistry.SmsId ||
-                     def.Id == PlatformRegistry.NgpId)
+                     def.Id == PlatformRegistry.NgpId || def.Id == PlatformRegistry.WsId)
             {
-                /* GG/SMS/NGPC 都不需要 BIOS；这里只写清楚能力边界，避免用户去装 BIOS。 */
+                /* GG/SMS/NGPC/WS 都不需要 BIOS；这里只写清楚能力边界，避免用户去装 BIOS。 */
                 Label note = new Label();
-                note.Text = def.Id == PlatformRegistry.NgpId
-                    ? "不需要 BIOS：Beetle NeoPop 走内置 HLE（实测 SODChess / Puzzle Gems / Gears of Fate 直接启动）。\r\n" +
-                      "核心数据在 cores\\SNK_NEO_GEO_POCKET_COLOR\\bios\\；画面 160×152，帧率 60.25，1P。"
-                    : "不需要 BIOS；SMS/GG 与 MD 共用 Genesis Plus GX（PAL 游戏会按 49.7fps 自动排帧）。\r\n" +
-                      "SMS 支持 2P（第二个手柄），GG 真机只有 1P；画面 SMS 256×192、GG 160×144。";
-                note.SetBounds(12, 206, 660, 58);
+                if (def.Id == PlatformRegistry.WsId)
+                {
+                    note.Text = "不需要 BIOS：Beetle WonderSwan 内置 HLE 引导（单色 WS 与 WonderSwan Color 共用）。" + "\r\n" +
+                        "ROM 支持 .ws / .wsc / .pc2；A/B 两键 + START（真机 START 在主机本体上），没有 Select。" + "\r\n" +
+                        "画面 224×144，1P；即时存档/读档与倒带都可用（状态很小，倒带 5 次/秒）。";
+                }
+                else if (def.Id == PlatformRegistry.NgpId)
+                {
+                    note.Text = "不需要 BIOS：Beetle NeoPop 走内置 HLE（实测 SODChess / Puzzle Gems / Gears of Fate 直接启动）。" + "\r\n" +
+                        "核心数据在 cores\\SNK_NEO_GEO_POCKET_COLOR\\bios\\；画面 160×152，帧率 60.25，1P。";
+                }
+                else
+                {
+                    note.Text = "不需要 BIOS；SMS/GG 与 MD 共用 Genesis Plus GX（PAL 游戏会按 49.7fps 自动排帧）。" + "\r\n" +
+                        "SMS 支持 2P（第二个手柄），GG 真机只有 1P；画面 SMS 256×192、GG 160×144。";
+                }
+                note.SetBounds(12, 206, 660, 72);
                 note.ForeColor = Color.FromArgb(70, 76, 86);
                 page.Controls.Add(note);
             }
@@ -2898,6 +3102,44 @@ namespace RetroTool
                 AddBiosButton(page, "xbox", 12, 360);
                 AddXboxHddButtons(page);
             }
+            else if (def.Id == PlatformRegistry.ThreeDoId)
+            {
+                /* 3DO：Opera 从 system 目录根读取 BIOS；没 BIOS 不启动。 */
+                Label bios = new Label();
+                bios.Name = "biosStatus";
+                bios.Text = BiosStatusText("3do");
+                bios.SetBounds(12, 84, 660, 56);
+                page.Controls.Add(bios);
+                AddBiosButton(page, "3do", 12, 146);
+
+                Label note = new Label();
+                note.Text = "BIOS 放 cores\\3DO\\bios\\（任选其一：panafz1.bin / panafz10.bin / goldstar.bin 等，各 1 MB）；\r\n" +
+                    "日版游戏另需 Kanji ROM（panafz1-kanji.bin，933,636 B 或 1 MB）。\r\n" +
+                    "镜像支持 .iso / .cue+.bin / .chd / .bin；CHD（LZMA/CD 压缩）识别需要 tools\\chdman.exe。\r\n" +
+                    "没有原版 BIOS 时 Opera 用内置 Opera Boot 启动（兼容性较差）；装了 BIOS 默认下发给 opera_bios。\r\n" +
+                    "2P 由核心选项 Active Devices 控制。";
+                note.SetBounds(12, 184, 660, 96);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
+            }
+            else if (def.Id == PlatformRegistry.NGageId)
+            {
+                /* N-Gage：EKA2L1 libretro 要求固件；根目录 SYM.ROM 会在载入前镜像到 eka2l1\firmware。 */
+                Label fw = new Label();
+                fw.Name = "biosStatus";
+                fw.Text = BiosStatusText("ngage");
+                fw.SetBounds(12, 84, 660, 56);
+                page.Controls.Add(fw);
+                AddBiosButton(page, "ngage", 12, 146);
+
+                Label note = new Label();
+                note.Text = "固件放 cores\\NOKIA_NGAGE\\bios\\SYM.ROM（NEM-4，约 17.8 MB，自备）；\r\n" +
+                    "载入前自动镜像到 eka2l1\\firmware\\SYM.ROM；devices.yml / drives\\ 等设备数据保留。\r\n" +
+                    "需要 OpenGL 3.3；内容 .n-gage / .sis / .sisx / 含 system/apps 的 .zip；1P；无即时存档/倒带。";
+                note.SetBounds(12, 184, 660, 76);
+                note.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(note);
+            }
         }
 
         /// <summary>SS（世嘉土星）：核心说明 + BIOS 安装 + 区域/卡带。</summary>
@@ -2956,22 +3198,192 @@ namespace RetroTool
             page.Controls.Add(note);
         }
 
-        /// <summary>每个机种页底部：扫描 cores\\ 后选择本机种核心；未调试核心标“暂不支持”。</summary>
-        private void AddCoreSelector(TabPage page, PlatformDef def)
+        /// <summary>
+        /// “需要先解包/安装”的机种页：数据目录（junction）入口。
+        /// 只改本地快照，点“确定”后由 MainForm 统一迁移/切换；取消则什么都不动。
+        /// </summary>
+        private void AddDataLocationSection(TabPage page, string id, int y, bool compact)
         {
+            PlatformDataDef def = PlatformData.Find(id);
+            if (def == null) return;
+
             Label lbl = new Label();
-            lbl.Text = "核心";
-            lbl.SetBounds(12, 460, 60, 22);
+            lbl.Text = "数据目录";
+            lbl.SetBounds(12, y + 2, 70, 22);
             page.Controls.Add(lbl);
 
-            ComboBox box = new ComboBox();
-            box.DropDownStyle = ComboBoxStyle.DropDownList;
-            box.DropDownWidth = Dpi.S(460);
-            box.SetBounds(96, 460, 420, 24);
+            TextBox box = new TextBox();
+            box.Name = "dataPath_" + id;
+            box.ReadOnly = true;
+            box.SetBounds(88, y, 340, 24);
+            box.BackColor = SystemColors.Window;
+            box.Text = PendingDataRoot(id);
             page.Controls.Add(box);
+            _dataPathBoxes[id] = box;
+
+            Button change = new Button();
+            change.Name = "dataChange_" + id;
+            change.Text = "更改…";
+            change.SetBounds(434, y - 1, 70, 26);
+            change.Click += delegate { ChangeDataDir(id); };
+            page.Controls.Add(change);
+
+            Button reset = new Button();
+            reset.Name = "dataReset_" + id;
+            reset.Text = "恢复默认";
+            reset.SetBounds(508, y - 1, 84, 26);
+            reset.Click += delegate { ResetDataDir(id); };
+            page.Controls.Add(reset);
+
+            Button open = new Button();
+            open.Name = "dataOpen_" + id;
+            open.Text = "打开";
+            open.SetBounds(596, y - 1, 60, 26);
+            open.Click += delegate { OpenDataDir(id); };
+            page.Controls.Add(open);
+
+            Label status = new Label();
+            status.Name = "dataStatus_" + id;
+            status.SetBounds(12, y + 30, 672, compact ? 22 : 40);
+            status.AutoEllipsis = true;
+            status.ForeColor = Color.FromArgb(70, 76, 86);
+            status.Text = DataDirStatusText(id);
+            page.Controls.Add(status);
+            _dataStatusLabels[id] = status;
+
+            ToolTip tip = new ToolTip();
+            tip.SetToolTip(change, "选择后会把旧数据迁移过去，并把核心看到的目录做成 junction；固件/BIOS/密钥不搬。");
+            tip.SetToolTip(reset, "恢复到默认目录：" + PlatformData.DefaultRootFor(id));
+            tip.SetToolTip(open, "在资源管理器里打开这个数据目录。");
+
+            bool locked = !string.IsNullOrEmpty(_lockedTabId) &&
+                string.Equals(_lockedTabId, id, StringComparison.OrdinalIgnoreCase);
+            if (locked)
+            {
+                change.Enabled = false;
+                reset.Enabled = false;
+                tip.SetToolTip(change, "游戏正在运行，先关闭游戏再改这个机种的数据目录。");
+                tip.SetToolTip(reset, "游戏正在运行，先关闭游戏再改这个机种的数据目录。");
+            }
+
+            AddHelp(page, 676, y - 1,
+                "数据目录：\r\n" + def.Label + " 解包/安装后的游戏数据（可再生成）放在这里；\r\n" +
+                "默认在 程序目录\\game\\" + def.RootFolder + "。\r\n" +
+                "更改后旧数据会自动迁移；固件、BIOS、密钥、系统标题永远留在程序目录。\r\n" +
+                (string.IsNullOrEmpty(def.ConvertedFolder) ? "" : "转换输出默认放在：" + Path.Combine(PlatformData.DefaultRootFor(id), def.ConvertedFolder) + "\r\n") +
+                "游戏运行时不能改当前机种的数据目录。");
+        }
+
+        private string PendingDataRoot(string id)
+        {
+            string value;
+            if (_dataDirs.TryGetValue(id, out value) && !string.IsNullOrWhiteSpace(value)) return value.Trim();
+            return PlatformData.DefaultRootFor(id);
+        }
+
+        private bool PendingDataIsCustom(string id)
+        {
+            string value;
+            return _dataDirs.TryGetValue(id, out value) && !string.IsNullOrWhiteSpace(value);
+        }
+
+        private string DataDirStatusText(string id)
+        {
+            PlatformDataDef def = PlatformData.Find(id);
+            if (def == null) return "";
+            string s = PendingDataIsCustom(id)
+                ? "自定义目录；固件/BIOS/密钥不搬"
+                : "默认目录：程序目录\\game\\" + def.RootFolder;
+            if (!string.IsNullOrEmpty(def.ConvertedFolder))
+            {
+                s += "；转换输出：" + Path.Combine(PendingDataRoot(id), def.ConvertedFolder);
+            }
+            return s;
+        }
+
+        private void RefreshDataDirUi(string id)
+        {
+            TextBox box;
+            if (_dataPathBoxes.TryGetValue(id, out box)) box.Text = PendingDataRoot(id);
+            Label status;
+            if (_dataStatusLabels.TryGetValue(id, out status)) status.Text = DataDirStatusText(id);
+        }
+
+        private void ChangeDataDir(string id)
+        {
+            PlatformDataDef def = PlatformData.Find(id);
+            if (def == null) return;
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "选择 " + def.Label + " 的解包/安装数据目录（建议选大容量磁盘；固件/BIOS 不会搬）。";
+                dlg.SelectedPath = PendingDataRoot(id);
+                dlg.ShowNewFolderButton = true;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                string picked = dlg.SelectedPath;
+                if (string.Equals(Path.GetFullPath(picked), Path.GetFullPath(PlatformData.DefaultRootFor(id)), StringComparison.OrdinalIgnoreCase))
+                {
+                    _dataDirs.Remove(id);
+                }
+                else
+                {
+                    _dataDirs[id] = picked;
+                }
+                RefreshDataDirUi(id);
+            }
+        }
+
+        private void ResetDataDir(string id)
+        {
+            _dataDirs.Remove(id);
+            RefreshDataDirUi(id);
+        }
+
+        private void OpenDataDir(string id)
+        {
+            try
+            {
+                string dir = PendingDataRoot(id);
+                Directory.CreateDirectory(dir);
+                Process.Start("explorer.exe", "\"" + dir + "\"");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "打开数据目录", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+            }
+        }
+
+        /// <summary>每个机种页底部：只读显示固定核心（核心/版本/创造者/修改者）；不提供核心选择。</summary>
+        private void AddCoreSelector(TabPage page, PlatformDef def)
+        {
+            int above = 0;
+            foreach (Control c in page.Controls)
+            {
+                if (c.Bottom > above) above = c.Bottom;
+            }
+            /* 接在本页已有内容下方，不能为了“压高度”反过来盖住上面的控件（PS 页的记忆卡行
+               结束在 y=456）；整页高度 649，最满的页 top≈464 + 92(只读块) + 8 + 76(倒带) = 640。 */
+            int top = above + 8;
+
+            /* 两行紧凑排版：①核心+版本 ②创造者+修改者；给 300% DPI（页面逻辑高度更小）留出余量。 */
+            List<Label> lines = new List<Label>();
+            for (int i = 0; i < 2; i++)
+            {
+                Label line = new Label();
+                line.Name = "coreInfoLine" + i;
+                line.SetBounds(12, top + i * 21, 505, 21);
+                line.AutoEllipsis = true;
+                line.Tag = "coreInfoChrome";
+                if (i == 1) line.ForeColor = Color.FromArgb(70, 76, 86);
+                page.Controls.Add(line);
+                lines.Add(line);
+            }
+            _coreInfoLabels[def.Id] = lines;
+            RefreshCoreInfoLabels(def.Id);
+
             Button coreOpt = new Button();
             coreOpt.Text = "专业核心选项…";
-            coreOpt.SetBounds(530, 458, 180, 28);
+            coreOpt.Tag = "coreInfoChrome";
+            coreOpt.SetBounds(520, top - 2, 170, 28);
             coreOpt.Click += delegate
             {
                 string core = CorePathForTab(def.Id);
@@ -2992,7 +3404,8 @@ namespace RetroTool
 
             Label presetLabel = new Label();
             presetLabel.Text = "简易预设";
-            presetLabel.SetBounds(530, 488, 72, 22);
+            presetLabel.Tag = "coreInfoChrome";
+            presetLabel.SetBounds(520, top + 26, 72, 18);
             _tipForPreset(presetLabel);
             page.Controls.Add(presetLabel);
 
@@ -3000,148 +3413,57 @@ namespace RetroTool
             preset.DropDownStyle = ComboBoxStyle.DropDownList;
             preset.Items.AddRange(new object[] { "原汁原味", "清晰", "CRT", "低延迟", "低配" });
             preset.SelectedIndex = 0;
-            preset.SetBounds(530, 512, 110, 24);
+            preset.Tag = "coreInfoChrome";
+            preset.SetBounds(520, top + 44, 105, 24);
             page.Controls.Add(preset);
 
             Button applyPreset = new Button();
             applyPreset.Text = "应用";
-            applyPreset.SetBounds(646, 510, 60, 26);
+            applyPreset.Tag = "coreInfoChrome";
+            applyPreset.SetBounds(632, top + 42, 60, 26);
             applyPreset.Click += delegate { ApplyPreset(def.Id, preset.SelectedIndex); };
             page.Controls.Add(applyPreset);
 
-            Label status = new Label();
-            status.SetBounds(12, 484, 480, 30);
-            status.AutoEllipsis = true;
-            status.ForeColor = Color.FromArgb(70, 76, 86);
-            page.Controls.Add(status);
-
-            Button addCore = new Button();
-            addCore.Text = "添加核心…";
-            addCore.SetBounds(12, 518, 110, 26);
-            addCore.Click += delegate { AddCoreFromFile(def.Id, box, status); };
-            page.Controls.Add(addCore);
-
             Button openCore = new Button();
             openCore.Text = "打开核心文件夹";
-            openCore.SetBounds(128, 518, 130, 26);
-            openCore.Click += delegate { OpenFolder(StorageLayout.CoreDir(def.Id)); };
+            openCore.Tag = "coreInfoChrome";
+            openCore.SetBounds(12, top + 44, 130, 24);
+            openCore.Click += delegate
+            {
+                string core = CoreRegistry.CorePath(def.Id);
+                OpenFolder(core != null ? Path.GetDirectoryName(core) : StorageLayout.CoreDir(def.Id));
+            };
             page.Controls.Add(openCore);
 
             Button openBios = new Button();
             openBios.Text = "打开 BIOS 文件夹";
-            openBios.SetBounds(264, 518, 130, 26);
+            openBios.Tag = "coreInfoChrome";
+            openBios.SetBounds(148, top + 44, 130, 24);
             openBios.Click += delegate { OpenFolder(StorageLayout.BiosDir(def.Id)); };
             page.Controls.Add(openBios);
-
-            _coreBoxes[def.Id] = box;
-            _coreStatus[def.Id] = status;
-            FillCoreBox(def.Id, box, status, false);
-            box.SelectedIndexChanged += delegate
-            {
-                if (box.SelectedIndex < 0) return;
-                CoreRegistry.CoreChoice c = box.SelectedItem as CoreRegistry.CoreChoice;
-                if (c == null) return;
-                if (!c.Supported)
-                {
-                    status.Text = "该核心暂不支持（我们还没有调试过）。";
-                    int good;
-                    if (_coreLastGood.TryGetValue(def.Id, out good) && good >= 0)
-                    {
-                        box.SelectedIndex = good;
-                    }
-                    MessageBox.Show(this,
-                        "暂不支持该核心：\r\n" + c.FileName + "\r\n\r\n" +
-                        "它虽然被识别为 " + def.Label + " 核心，但本程序还没有调试/登记；\r\n" +
-                        "请选择列表里没有“暂不支持”的核心。",
-                        "核心选择", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-                _coreSelections[def.Id] = c.FileName;
-                _coreLastGood[def.Id] = box.SelectedIndex;
-                status.Text = "当前：" + c.FileName;
-            };
         }
 
-        /// <summary>“添加核心…”：按内容识别用户选的 DLL，复制成规范文件名并刷新下拉。</summary>
-        private void AddCoreFromFile(string platformId, ComboBox box, Label status)
+        /// <summary>刷新某个机种页的只读核心信息（核心/版本/创造者/修改者）。</summary>
+        private void RefreshCoreInfoLabels(string id)
         {
-            using (OpenFileDialog dlg = new OpenFileDialog())
-            {
-                dlg.Title = "选择要添加的核心 DLL（文件名不限，按内容识别）";
-                dlg.Filter = "核心 DLL (*.dll)|*.dll|所有文件 (*.*)|*.*";
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                string msg;
-                Cursor previous = Cursor;
-                Cursor = Cursors.WaitCursor;
-                UseWaitCursor = true;
-                try
-                {
-                    if (!CoreRegistry.ImportCore(dlg.FileName, platformId, out msg))
-                    {
-                        MessageBox.Show(this, msg, "添加核心", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-                    CoreRegistry.RescanAll();
-                    string canonical = CoreRegistry.CanonicalCoreFile(platformId);
-                    if (!string.IsNullOrEmpty(canonical)) _coreSelections[platformId] = canonical;
-                    FillCoreBox(platformId, box, status, false);
-                    MessageBox.Show(this, msg + "\r\n\r\n重新打开 ROM 后生效。", "添加核心",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                finally
-                {
-                    UseWaitCursor = false;
-                    Cursor = previous;
-                }
-            }
-        }
-
-        /// <summary>
-        /// 填核心下拉。allowLoad=false（普通打开设置）只用缓存，不会 LoadLibrary 新核心；
-        /// allowLoad=true 只由“刷新核心/BIOS”按钮使用。
-        /// </summary>
-        private void FillCoreBox(string id, ComboBox box, Label status, bool allowLoad)
-        {
-            if (box == null) return;
-            box.Items.Clear();
-            List<CoreRegistry.CoreChoice> choices = CoreRegistry.ScanCores(id, allowLoad);
-            string current;
-            _coreSelections.TryGetValue(id, out current);
-            int selected = -1;
-            int lastGood = -1;
-            for (int i = 0; i < choices.Count; i++)
-            {
-                box.Items.Add(choices[i]);
-                if (choices[i].Supported && lastGood < 0) lastGood = i;
-                if (choices[i].Supported && !string.IsNullOrEmpty(current) &&
-                    string.Equals(choices[i].FileName, current, StringComparison.OrdinalIgnoreCase))
-                {
-                    selected = i;
-                }
-            }
-            if (box.Items.Count == 0)
-            {
-                box.Items.Add(allowLoad
-                    ? "（cores 文件夹里没有找到该机种核心）"
-                    : "（核心列表未读取：点“刷新核心/BIOS”）");
-                if (status != null)
-                {
-                    status.Text = allowLoad
-                        ? "把对应核心 DLL 放到 cores\\ 后重新打开设置。"
-                        : "设置页平时不扫描核心；新加的核心/BIOS 点“刷新核心/BIOS”。";
-                }
-                return;
-            }
-            if (selected < 0) selected = lastGood >= 0 ? lastGood : 0;
-            _coreLastGood[id] = lastGood;
-            box.SelectedIndex = selected;
-            CoreRegistry.CoreChoice c = choices[selected];
-            /* 注意：这里不要写 _coreSelections[id]。初始填充只负责显示，写进去会让
-               MainForm 误判“核心变了”并在点确定后要求重载 ROM（PS3 重载会失败）。 */
-            if (status != null)
-            {
-                status.Text = c.Supported ? "当前：" + c.FileName : "该核心暂不支持（未调试），请选择其它核心。";
-            }
+            List<Label> lines;
+            if (!_coreInfoLabels.TryGetValue(id, out lines) || lines.Count < 2) return;
+            CoreRegistry.CoreDisplayInfo info = CoreRegistry.GetDisplayInfo(id);
+            string version = info.Installed
+                ? (info.VersionKnown && info.Version.Length > 0 ? info.Version : Localization.T("版本未知"))
+                : Localization.T("核心未安装");
+            lines[0].Text = Localization.T("核心") + "：" + info.Name + "    " + Localization.T("版本") + "：" + version;
+            lines[1].Text = Localization.T("创造者") + "：" + (info.Installed ? info.Creator : "—")
+                + "    " + Localization.T("修改者") + "：" + (info.Installed ? info.Modifier : "—");
+            if (info.TtverMismatch)
+                lines[1].Text += "    " + Localization.T("（文件与登记不符，请恢复内置核心）");
+            if (_placeholderTip == null) _placeholderTip = new ToolTip();
+            _placeholderTip.SetToolTip(lines[1], info.ModifierNote.Length > 0
+                ? Localization.T("修改内容") + "：" + info.ModifierNote
+                : Localization.T("修改者"));
+            _placeholderTip.SetToolTip(lines[0], info.Installed && info.ModifierNote.Length > 0
+                ? Localization.T("修改内容") + "：" + info.ModifierNote
+                : Localization.T("核心"));
         }
 
         /// <summary>“刷新核心/BIOS”按钮：强制重扫核心 + 重新检查 BIOS 文件，并就地刷新界面。</summary>
@@ -3160,12 +3482,8 @@ namespace RetroTool
                     SettingsNavButton nb = _navButtons[i] as SettingsNavButton;
                     if (nb != null) nb.Line2 = CoreRegistry.CoreSummaryCached(id);
                 }
-                foreach (KeyValuePair<string, ComboBox> kv in _coreBoxes)
-                {
-                    Label status;
-                    _coreStatus.TryGetValue(kv.Key, out status);
-                    FillCoreBox(kv.Key, kv.Value, status, true);
-                }
+                List<string> coreInfoIds = new List<string>(_coreInfoLabels.Keys);
+                foreach (string coreInfoId in coreInfoIds) RefreshCoreInfoLabels(coreInfoId);
                 foreach (TabPage page in _tabs.TabPages)
                 {
                     string id = page.Tag as string;
@@ -3362,6 +3680,32 @@ namespace RetroTool
             }
         }
 
+        /// <summary>游戏运行中：当前机种页的“更改/恢复默认”要禁用（目录迁移会动到核心正在读的文件）。</summary>
+        private void LockDataDirButtons(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            foreach (TabPage page in _tabs.TabPages)
+            {
+                if (!string.Equals(page.Tag as string, id, StringComparison.Ordinal)) continue;
+                Control change = FindControlByName(page, "dataChange_" + id);
+                Control reset = FindControlByName(page, "dataReset_" + id);
+                if (change != null) change.Enabled = false;
+                if (reset != null) reset.Enabled = false;
+                return;
+            }
+        }
+
+        private static Control FindControlByName(Control parent, string name)
+        {
+            if (string.Equals(parent.Name, name, StringComparison.Ordinal)) return parent;
+            for (int i = 0; i < parent.Controls.Count; i++)
+            {
+                Control found = FindControlByName(parent.Controls[i], name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
         // ---------------------------------------------------------------- 选项卡事件
 
         private void TabsSelecting(object sender, TabControlCancelEventArgs e)
@@ -3427,16 +3771,6 @@ namespace RetroTool
                 MessageBox.Show(this, "1P 和 2P 不能选择同一只手柄。", "手柄分配",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
-            }
-            ResultCoreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<string, string> kv in _coreSelections)
-            {
-                if (!string.IsNullOrEmpty(kv.Value)) ResultCoreSelections[kv.Key] = kv.Value;
-            }
-            foreach (KeyValuePair<string, ComboBox> kv in _coreBoxes)
-            {
-                CoreRegistry.CoreChoice c = kv.Value.SelectedItem as CoreRegistry.CoreChoice;
-                if (c != null && c.Supported) ResultCoreSelections[kv.Key] = c.FileName;
             }
             if (_psCardBox != null) _psMemoryCard = _psCardBox.Text.Trim();
             _scaleMode = (ScaleMode)_scale.SelectedIndex;

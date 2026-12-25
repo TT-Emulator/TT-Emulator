@@ -94,6 +94,13 @@ namespace RetroTool
         {
             using (SystemSettingsForm f = Create(null))
             {
+                /* 真正 Show 一次（挪到屏幕外，避免闪窗）：不显示时 TabPage 没有真实
+                   ClientSize，下面“内容是否放得下”的检查会误判。 */
+                f.StartPosition = FormStartPosition.Manual;
+                f.Location = new Point(-32000, -32000);
+                f.ShowInTaskbar = false;
+                f.Show();
+                Application.DoEvents();
                 Check(f.TabCount == visible.Count + 1,
                     "只显示有核心的机种（" + visible.Count + " + 总设置 = " + f.TabCount + "）");
                 Check(f.Tabs.TabPages[0].Text == "总设置", "第一个页仍是总设置");
@@ -105,6 +112,21 @@ namespace RetroTool
                     !((SettingsNavButton)navs[navs.Count - 1]).IsAction, "不再有“添加核心”动作按钮");
                 Check(Line1(navs[0]) == "系统设置" && Line2(navs[0]).Length > 0,
                     "第一个按钮两排文字（" + Line1(navs[0]) + " / " + Line2(navs[0]) + "）");
+                bool navDefaultCursor = true;
+                foreach (Button nb in navs) if (nb.Cursor != Cursors.Default) navDefaultCursor = false;
+                Check(navDefaultCursor, "左侧机种导航保持默认箭头光标（悬停不缩成小手）");
+                /* 2026-12-15：街机补图标 + 3DO/Atari2600/N-Gage 新图标，都要真的挂到左侧导航。 */
+                bool iconOk = true;
+                string[] iconIds = { "arcade", "3do", "atari2600", "ngage" };
+                foreach (string iconId in iconIds)
+                {
+                    int found = -1;
+                    for (int ti = 0; ti < f.TabCount; ti++)
+                        if (string.Equals(f.Tabs.TabPages[ti].Tag as string, iconId, StringComparison.Ordinal)) found = ti;
+                    SettingsNavButton nb = found >= 0 ? navs[found] as SettingsNavButton : null;
+                    if (nb == null || nb.Icon == null || nb.Icon.Width < 16) iconOk = false;
+                }
+                Check(iconOk, "设置左侧导航有 街机/3DO/ATARI2600/N-GAGE 图标");
 
                 bool twoLine = true;
                 for (int i = 1; i < navs.Count; i++)
@@ -139,7 +161,89 @@ namespace RetroTool
                     "确定按钮存在且可见（" + (okBtn == null ? "null" : okBtn.Text) + "）");
                 Check(okBtn != null && f.Tabs.Bottom <= okBtn.Top,
                     "内容区不遮挡确定按钮（tabs.Bottom=" + f.Tabs.Bottom + " btn.Top=" + (okBtn == null ? 0 : okBtn.Top) + "）");
+
+                /* 2026-12-13：每个机种页底部的“倒带”组原来写死在 y=496，会盖住
+                   核心状态文字/简易预设/添加核心按钮。这里逐页检查：控件之间不许重叠，
+                   倒带组必须在其它内容下方，且默认尺寸下整页放得下（不靠滚动遮过去）。 */
+                int overlapPages = 0;
+                int rewindBad = 0;
+                int overflowPages = 0;
+                foreach (TabPage page in f.Tabs.TabPages)
+                {
+                    if (CountOverlaps(page) > 0) overlapPages++;
+                    GroupBox rewind = null;
+                    int contentBottom = 0;
+                    int maxBottom = 0;
+                    foreach (Control c in page.Controls)
+                    {
+                        if (c.Bottom > maxBottom) maxBottom = c.Bottom;
+                        if (c.Name == "rewindBox") { rewind = c as GroupBox; continue; }
+                        if (c.Bottom > contentBottom) contentBottom = c.Bottom;
+                    }
+                    if (rewind != null)
+                    {
+                        if (rewind.Top < contentBottom + 2) rewindBad++;
+                    }
+                    if (maxBottom > page.ClientSize.Height + 2) overflowPages++;
+                }
+                Check(overlapPages == 0, "设置页没有互相遮挡的控件（" + overlapPages + " 页有重叠）");
+                Check(rewindBad == 0, "倒带组都在本页其它内容下方（" + rewindBad + " 页压住内容）");
+                Check(overflowPages == 0, "默认尺寸下各页内容放得下（" + overflowPages + " 页超出）");
+
+                /* 2026-12-20：每机种固定核心。设置页不再有任何核心选择控件，只读显示四项信息。 */
+                int coreChoiceCombos = 0, addCoreButtons = 0, infoMissing = 0, infoIncomplete = 0;
+                foreach (TabPage page in f.Tabs.TabPages)
+                {
+                    if (string.Equals(page.Tag as string, PlatformRegistry.GeneralId, StringComparison.Ordinal)) continue;
+                    foreach (Control c in page.Controls)
+                    {
+                        ComboBox cb = c as ComboBox;
+                        if (cb != null)
+                        {
+                            foreach (object item in cb.Items)
+                                if (item is CoreRegistry.CoreChoice) coreChoiceCombos++;
+                        }
+                        Button bt = c as Button;
+                        if (bt != null && bt.Text != null && bt.Text.Contains("添加核心")) addCoreButtons++;
+                    }
+                    Control[] l0 = page.Controls.Find("coreInfoLine0", true);
+                    Control[] l1 = page.Controls.Find("coreInfoLine1", true);
+                    if (l0.Length != 1 || l1.Length != 1) { infoMissing++; continue; }
+                    CoreRegistry.CoreDisplayInfo d = CoreRegistry.GetDisplayInfo(page.Tag as string);
+                    if (l0[0].Text.IndexOf(d.Name, StringComparison.Ordinal) < 0 || l0[0].Text.IndexOf(d.Version, StringComparison.Ordinal) < 0 ||
+                        l1[0].Text.IndexOf(d.Creator, StringComparison.Ordinal) < 0 || l1[0].Text.IndexOf("未登记", StringComparison.Ordinal) >= 0 ||
+                        l1[0].Text.IndexOf(d.Modifier, StringComparison.Ordinal) < 0)
+                    {
+                        infoIncomplete++;
+                        Console.WriteLine("[info] " + page.Tag + " | " + l0[0].Text + " | " + l1[0].Text);
+                    }
+                }
+                Check(coreChoiceCombos == 0, "每机种固定核心：设置页没有核心下拉（CoreChoice 项=" + coreChoiceCombos + "）");
+                Check(addCoreButtons == 0, "每机种固定核心：设置页没有“添加核心…”按钮");
+                Check(infoMissing == 0, "每机种页都有只读核心信息块（缺 " + infoMissing + " 页）");
+                Check(infoIncomplete == 0, "只读四项（核心/版本/创造者/修改者）都显示且已登记（不完整 " + infoIncomplete + " 页）");
+                f.Hide();
             }
+        }
+
+        /// <summary>同层控件里重叠 ≥10% 的对数（GroupBox/Panel 也算，倒带组就属于这种）。</summary>
+        private static int CountOverlaps(Control parent)
+        {
+            var list = new List<Control>();
+            foreach (Control c in parent.Controls) list.Add(c);
+            int n = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                for (int j = i + 1; j < list.Count; j++)
+                {
+                    Rectangle r = Rectangle.Intersect(list[i].Bounds, list[j].Bounds);
+                    if (r.IsEmpty) continue;
+                    long inter = (long)r.Width * r.Height;
+                    long min = Math.Min((long)list[i].Width * list[i].Height, (long)list[j].Width * list[j].Height);
+                    if (min > 0 && inter * 100 / min >= 10) n++;
+                }
+            }
+            return n;
         }
 
         private static void Locked(List<string> visible)
@@ -156,6 +260,7 @@ namespace RetroTool
                     }
                     Check(expected > 0, id + ": 找到自己的页（index " + expected + "）");
                     if (expected < 0) continue;
+                    Check(f.Tabs.SelectedIndex == expected, id + ": 打开系统设置即跳到运行机种页");
                     f.Tabs.SelectedIndex = expected;
                     Application.DoEvents();
 

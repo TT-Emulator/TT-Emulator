@@ -494,6 +494,9 @@ namespace RetroTool
                 _ring[i] = 0;
             }
             _ringCount = Math.Min(prefillFrames * 2, _ring.Length);
+            /* 2026-12-20 晚：随 NDS 联机一起回到 11-28 的同步直跑路径，环形上限恢复当时的 0.24s。
+               0.80s 是给 ttver2 异步 worker 一次灌入几十帧音频用的；同步模式没有这个来源，
+               而且大上限会让异常堆积的音频延迟更大。 */
             _maxRingSamples = (int)(rate * 0.24);
             _resamplePos = 0;
             // 设备刚打开/换 ROM 后，波形从静音突然跳到非零会“啪”一声；

@@ -1,4 +1,4 @@
-﻿# tools — 测试工具与脚本
+# tools — 测试工具与脚本
 
 - `*.cs`：测试工具源码，和项目一起编译。
 - `bin\`：已编译的测试工具 `.exe`（原在项目根目录，2026-11-28 整理时移入）。
@@ -71,3 +71,19 @@
 
 > GG/SMS/NGPC 的验收 ROM 是网上可自由获取的 homebrew（BlackCastle、Jazz Jackrabbit GG、SODChess、
 > Puzzle Gems、Gears of Fate、Tempest 2K、NGPC 模板），来源/用途写在 `TestRoms\manifest.tsv`。
+
+## 街机（2026-12-13）
+
+| 工具 | 用途 |
+|---|---|
+| `bin\ArcadeInputTest.exe` | 面板映射回归：3/4/6/8 键槽位、sf2ce 日志、NeoGeo、Targ 的“Coin 1” |
+| `bin\ArcadeRouteProbe.exe` | `.zip/.7z` → 街机、核心/BIOS/存档目录 |
+| `bin\ArcadeRomIndexTest.exe` | 街机索引：8,997 条、改名 zip/7z 识别、双签名、父 romset 映射（`--sig <包>` 可打印签名） |
+| `bin\BuildArcadeIndex.exe <FBNeo DAT> <outDir>` | 从 DAT 生成 `arcade-index.tsv`（8,997 行）+ `arcade-crc.tsv`（8,991 行，区域识别用） |
+| `bin\ArcadeStateTest.exe <包>` | 街机即时存档：FBNeo state 大小、serialize/unserialize 字节级 roundtrip、槽位保存/读取（11 项） |
+| `arcade-accept.ps1 -Rom <包> [-Keys coin,start,u] [-Wait 4] [-After 2]` | 真实 ROM 验收：启动→投币/开始/按键→前后截图到 `_scratch\arcade-accept\<标签>\` |
+| `arcade-table-probe.ps1 [-Names ffight,sf2,mslug,kov,kov3]` | 空壳 romset 探针：不下载版权 ROM，用空 zip 让 FBNeo 打出真实输入表，验证各基板按键→面板映射 |
+
+> 真实 ROM 实测用的是 **MAME 官方免费 ROM 页**（<https://www.mamedev.org/roms/>）的
+> `gridlee.zip` / `targ.zip` / `sidetrac.zip` / `teetert.zip` / `circus.zip`，
+> 只放在本机 `TestRoms\ARCADE\`，**不随项目/测试包分发**。

@@ -1,0 +1,8 @@
+id	name	version	size_bytes	sha256	deployed_paths	license	note
+mgba	mGBA	0.10.5-ttver1-20261216	3004545	999760a015745cb538c803cc3f30d5ff345ccab5d0e70c8036b128e172cb8368	cores/NINTENDO_GAME_BOY/core/mgba_libretro.dll	MPL-2.0	netlink 联机线、libretro 接入、锁步/joybus、GB RTC 等
+melondsds	melonDS DS	1.4.0-ttver10-20261221	9720433	216949dcbd7ddcc24c618e2fd59e726e53e6b04bfbdae2ea35d95999b358a376	cores/NINTENDO_DS/core/melondsds_libretro.dll	GPL-3.0	ttver10：独立 Wi-Fi 服务锁步实验核心；配合同目录 RetroToolNdsWifiService.exe 与 RETROTOOL_NDSLINK_DELAY_MS/模拟丢包。已验证 MKDS 1/2/4/6ms 240s PASS（6ms 余量小），8ms FAIL；工具菜单临时模拟延迟入口。
+azahar	Azahar	2127.0.1-ttrewind2-ttlink1-ttver1-20261220	32029184	a0cad9a90539d3d33cfc2c4b28aed63ae6db602aa116859f88a5cc6546999f07	cores/NINTENDO_3DS/core/azahar_libretro.dll	GPL-2.0-or-later	ttrewind2 反转增量快速倒带 + ttlink1 本地双开 UDS 房间（retro_local_link_* 导出）
+cemu	Cemu	2.6-411-gb487cb70-ttver1-20261216	19503104	6f85abfaca524e405ce408758afc0fbe5dd1fcba6e48fef213c9123dd01bb229	cores/NINTENDO_WII_U/core/cemu_libretro.dll	MPL-2.0	Both Full 布局、触摸/6 轴/麦克风桥、原生软键盘 ImGui
+fbneo	FinalBurn Neo	v1.0.0.03-ttver1-20261216	67423744	822309db8bc37973c26f82cf694a5447066293ab31dbca33f5e0ad52f9e4a653	cores/SNK_NEO_GEO/core/fbneo_libretro.dll	GPL-2.0	NeoCMC 固定 key 表与 Kawaks 短 M1 判断（mslug5 类花屏/音效修复）
+vita3k	Vita3K	v0.2.1 4250 66ddb35d6-ttver1-20261216	33425408	cfe2a291dbcbed999d299fedd06aaca8933fb0cbfea217a9162750506ab9efb3	cores/SONY_PLAYSTATION_VITA/core/vita3k_libretro.dll	GPL-2.0	Vulkan 颜色/overlay 触摸/麦克风/状态实验补丁
+nds-wifi-service	RetroToolNdsWifiService	r88 / 2026-12-22	729929	8c02fee12fce37da0c22cb50161584b067311255325c311ac5474cd1a187073a	cores/NINTENDO_DS/core/RetroToolNdsWifiService.exe	GPL-3.0	melonDS DS ttver10 companion process; 6ms blocking experimental path, 8ms FAIL

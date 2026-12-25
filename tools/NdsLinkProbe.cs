@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -59,9 +59,13 @@ namespace RetroTool
         private static string _shotDir;
         private static string _logPath;
         private static bool _loadSave;
+        private static int _scriptStopFrame = int.MaxValue;
 
         private static void Main(string[] args)
         {
+            // RetroTool 2026-12-21: match the real app (Program.cs TimerResolution.Begin):
+            // 1ms timer so the 60Hz frame pacing does not overshoot by a 15.6ms tick.
+            TimerResolution.Begin();
             string rom = null;
             string corePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cores", "NINTENDO_DS", "core", "melondsds_libretro.dll");
             string script = "";
@@ -114,6 +118,7 @@ namespace RetroTool
                     case "--peer": peerAddress = args[++i]; break;
                     case "--opt": optionArgs.Add(args[++i]); break;
                     case "--load-save": _loadSave = true; break;
+                    case "--script-stop-at": int.TryParse(args[++i], out _scriptStopFrame); break;
                     case "--token": uint.TryParse(args[++i], System.Globalization.NumberStyles.HexNumber, null, out token); break;
                 }
             }
@@ -134,6 +139,7 @@ namespace RetroTool
             Log("=== NdsLinkProbe role=" + _role + " port=" + _port + " rom=" + rom);
             Log("core=" + corePath);
             Log("save=" + save);
+            Log("script_stop_at=" + _scriptStopFrame + " args=" + string.Join(" ", args));
 
             using (LibretroCore core = new LibretroCore())
             {
@@ -222,7 +228,7 @@ namespace RetroTool
                         string csvDir = Path.GetDirectoryName(frameCsv);
                         if (!string.IsNullOrEmpty(csvDir)) Directory.CreateDirectory(csvDir);
                         csv = new StreamWriter(frameCsv, false, Encoding.UTF8);
-                        csv.WriteLine("frame,wall_ms,frame_ms,np_out,np_in,slow_cum,poll,flush,recv,wt_span,wt_max");
+                        csv.WriteLine("frame,wall_ms,frame_ms,np_out,np_in,slow_cum,poll,flush,recv,wt_span,wt_max,qpc_ms");
                         csv.AutoFlush = true;
                     }
                     while (true)
@@ -237,6 +243,7 @@ namespace RetroTool
                         if (clock.Elapsed.TotalSeconds >= _secs) break;
 
                         // 按键按下/松开
+                        if (frame <= _scriptStopFrame)
                         foreach (Press p in presses)
                         {
                             if (frame == p.Start) { core.SetButton(p.Key, true); active[p.Start] = p; }
@@ -248,6 +255,7 @@ namespace RetroTool
                         }
 
                         // 触摸（坐标是 256x384 帧坐标，按下后保持 Length 帧）
+                        if (frame <= _scriptStopFrame)
                         foreach (Touch t in touches)
                         {
                             if (frame == t.Start)
@@ -270,7 +278,8 @@ namespace RetroTool
                                           ((t1 - t0) * 1000.0 / Stopwatch.Frequency).ToString("0.000") + "," +
                                           core.NetpacketSent + "," + core.NetpacketReceived + "," + core.SlowFrames + "," +
                                           core.NetpacketPolls + "," + core.NetpacketFlushes + "," + core.NetpacketReceived + "," +
-                                          core.NetpacketWaitSpanMs.ToString("0.000") + "," + core.NetpacketWaitMaxMs.ToString("0.000"));
+                                          core.NetpacketWaitSpanMs.ToString("0.000") + "," + core.NetpacketWaitMaxMs.ToString("0.000") + "," +
+                                          (t1 * 1000.0 / Stopwatch.Frequency).ToString("0.000"));
                         }
                         else
                         {

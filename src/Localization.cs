@@ -241,6 +241,15 @@ namespace RetroTool
                   "Notes:\r\n· System keys are shared by all platforms;\r\n· Keyboard keys and gamepad mappings on a platform page only affect that platform;\r\n· Game keys cannot use Ctrl/Shift;\r\n· Later assignments on the same page win;\r\n· Ctrl+F1~F12 / Shift+F1~F12 are fixed save-state shortcuts, not here." },
                 { "说明：\r\n· 系统键位各机种共用；\r\n· 游戏键不能带 Ctrl/Shift。",
                   "Notes:\r\n· System keys are shared by all platforms;\r\n· Game keys cannot use Ctrl/Shift." },
+                /* ---- 固定核心只读信息（2026-12-20） ---- */
+                { "核心", "Core" },
+                { "版本", "Version" },
+                { "创造者", "Creator" },
+                { "修改者", "Modified by" },
+                { "修改内容", "Modifications" },
+                { "版本未知", "version unknown" },
+                { "核心未安装", "Core not installed" },
+                { "（文件与登记不符，请恢复内置核心）", "(file does not match registry; restore the bundled core)" },
             };
 
         private static readonly Dictionary<char, char> TwChars = BuildTw();

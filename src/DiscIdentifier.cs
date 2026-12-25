@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -265,6 +266,18 @@ namespace RetroTool
             byte[] sec = new byte[2048];
             string s0 = img.ReadSector(0, sec) ? Ascii(sec, 0, 2048) : "";
 
+            /* 3DO（OperaFS）：扇区 0 用户数据开头是 01 5A 5A 5A 5A 5A 01，
+               +0x28 是卷标识 "CD-ROM"。3DO 盘不实现 ISO9660，所以必须在 PVD 检查之前判。 */
+            if (img.ReadSector(0, sec) && sec.Length >= 0x30 &&
+                sec[0] == 0x01 && sec[1] == 0x5A && sec[2] == 0x5A && sec[3] == 0x5A &&
+                sec[4] == 0x5A && sec[5] == 0x5A && sec[6] == 0x01 &&
+                Ascii(sec, 0x28, 6) == "CD-ROM")
+            {
+                ev.Match = "扇区 0 用户数据 = 01 5A×5 01 + +0x28 CD-ROM（3DO OperaFS）";
+                ev.Confidence = 100;
+                return RetroPlatform.ThreeDo;
+            }
+
             /* m3u/RVZ 等容器套一层时，GC/Wii 盘头在解出来的数据里（不在原文件 0x1C）。 */
             if (img.ReadSector(0, sec) && sec.Length >= 0x20)
             {
@@ -460,6 +473,8 @@ namespace RetroTool
             img = DiscImage.Open(path, out error);
             if (img == null)
             {
+                RetroPlatform byChdman0 = IdentifyChdFirstHunkByChdman(path, ev);
+                if (byChdman0 != RetroPlatform.None) return byChdman0;
                 ev.Match = "CHD 打不开：" + error;
                 return RetroPlatform.None;
             }
@@ -468,6 +483,10 @@ namespace RetroTool
                 byte[] sec = new byte[2048];
                 if (!img.ReadSector(16, sec))
                 {
+                    /* LZMA / CD 专用压缩（cdlz/cdzl/cdfl）内置解码器读不了：
+                       用 chdman 只抽第一个 hunk（几 KB），识别盘面特征（例如 3DO OperaFS）。 */
+                    RetroPlatform byChdman = IdentifyChdFirstHunkByChdman(path, ev);
+                    if (byChdman != RetroPlatform.None) return byChdman;
                     ev.Match = "CHD 前 4 个 hunk 无法解码（LZMA/CD 专用压缩），请转 CUE 或安装 chdman";
                     return RetroPlatform.None;
                 }
@@ -477,6 +496,61 @@ namespace RetroTool
                 return p;
             }
             finally { img.Dispose(); }
+        }
+
+        /// <summary>
+        /// 内置 CHD 解码失败时，用 chdman extractraw 只抽第一个 hunk（19,584 B），
+        /// 在原始扇区里找 3DO OperaFS 签名（01 5A 5A 5A 5A 5A 01 + +0x28 "CD-ROM"）。
+        /// 只用于识别，不写回、不改用户文件；临时文件用完即删。
+        /// </summary>
+        private static RetroPlatform IdentifyChdFirstHunkByChdman(string path, DiscEvidence ev)
+        {
+            string chdman = DiscImageConverter.FindChdman();
+            if (string.IsNullOrEmpty(chdman)) return RetroPlatform.None;
+            string temp = Path.Combine(Path.GetTempPath(), "rt-chdhunk-" + Guid.NewGuid().ToString("N") + ".bin");
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(chdman,
+                    "extractraw -i \"" + path + "\" -o \"" + temp + "\" -f -isb 0 -ib 19584");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(20000))
+                    {
+                        try { p.Kill(); } catch { }
+                        return RetroPlatform.None;
+                    }
+                    if (p.ExitCode != 0) return RetroPlatform.None;
+                }
+                if (!File.Exists(temp)) return RetroPlatform.None;
+                byte[] head = new byte[4096];
+                int n;
+                using (FileStream fs = File.OpenRead(temp)) n = fs.Read(head, 0, head.Length);
+                for (int off = 0; off + 0x30 <= n; off++)
+                {
+                    if (head[off] == 0x01 &&
+                        head[off + 1] == 0x5A && head[off + 2] == 0x5A && head[off + 3] == 0x5A &&
+                        head[off + 4] == 0x5A && head[off + 5] == 0x5A && head[off + 6] == 0x01 &&
+                        Ascii(head, off + 0x28, 6) == "CD-ROM")
+                    {
+                        ev.Match = "CHD（chdman 抽首 hunk）偏移 0x" + off.ToString("X") +
+                            " = 01 5A×5 01 + +0x28 CD-ROM（3DO OperaFS）";
+                        ev.Confidence = 90;
+                        return RetroPlatform.ThreeDo;
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+            return RetroPlatform.None;
         }
 
         // -------------------------------------------------------------- 工具

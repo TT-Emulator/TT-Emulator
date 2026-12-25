@@ -94,8 +94,9 @@ namespace RetroTool
                 Label hint = new Label();
                 hint.SetBounds(S(12), S(88), S(1040), S(44));
                 hint.ForeColor = Color.FromArgb(150, 60, 60);
-                hint.Text = "没有读到这个核心的选项。游戏运行中不会再加载同一个核心（会破坏正在运行的游戏）；"
-                    + "需要读取真实选项请先退出游戏，再打开这个窗口。";
+                hint.Text = "没有读到这个核心的选项。游戏运行中不会另加载一份同名核心（会破坏正在运行的游戏）；"
+                    + "多数核心退出游戏后可读，但 melonDS DS 等核心只在载入游戏后才上报选项——"
+                    + "请载入该机种游戏并保持运行，再打开这个窗口。";
                 Controls.Add(hint);
                 hint.BringToFront();
             }
@@ -264,7 +265,12 @@ namespace RetroTool
             {
                 string value;
                 if (!_values.TryGetValue(d.Key, out value)) continue;
-                if (!string.Equals(value, d.DefaultValue, StringComparison.Ordinal)) map[d.Key] = value;
+                /* PCE 手柄类型例外：核心默认是 2 Buttons，前端默认会下发 6 Buttons；
+                   用户若在这里明确选回 2 Buttons（等于核心默认值），也要存下来，
+                   否则 ApplyPlatformOptions 会再次改成 6 Buttons，用户的选择被吞掉。 */
+                bool alwaysPersist = d.Key.StartsWith("pce_default_joypad_type_", StringComparison.Ordinal);
+                if (alwaysPersist || !string.Equals(value, d.DefaultValue, StringComparison.Ordinal))
+                    map[d.Key] = value;
             }
             CoreOptionStore.Save(_tabId, map);
             DialogResult = DialogResult.OK;

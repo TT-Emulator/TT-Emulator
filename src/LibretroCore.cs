@@ -24,6 +24,43 @@ namespace RetroTool
         public IntPtr meta;
     }
 
+    /// <summary>
+    /// 核心通过 SET_INPUT_DESCRIPTORS 发来的“这个游戏实际有哪些按键”。
+    /// 街机就靠它拿到 FBNeo 给每个键分配的 RetroPad 按钮位（不同基板/不同游戏不一样）。
+    /// </summary>
+    internal sealed class InputDescriptor
+    {
+        public int Port;
+        public int Device;
+        public int Index;
+        public int Id;
+        public string Description;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroInputDescriptor
+    {
+        public uint port;
+        public uint device;
+        public uint index;
+        public uint id;
+        public IntPtr description;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroControllerDescription
+    {
+        public IntPtr desc;
+        public uint id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroControllerInfo
+    {
+        public IntPtr types;
+        public uint num_types;
+    }
+
     /// <summary>核心通过 SET_SUBSYSTEM_INFO 发来的“多卡内容”描述（NDS：Slot 1 NDS + Slot 2 GBA）。</summary>
     internal sealed class SubsystemInfo
     {
@@ -165,7 +202,26 @@ namespace RetroTool
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void RtcFlushFn();
+
+    /// <summary>RetroTool 扩展：直接选择核心的屏幕布局（0=电视 1=PAD 2=左右 3=上下 4=画中画 5=电视+PAD 原生合帧）。</summary>
+    internal delegate void ScreenLayoutFn(uint layout);
+
+    /// <summary>RetroTool 扩展：WiiU 软件键盘是否在等待输入。</summary>
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal delegate bool BoolFn();
+
+    /// <summary>RetroTool 扩展：核心已经画了多少帧 Cemu 自带的 imgui 软键盘。</summary>
+    internal delegate uint UInt32Fn();
+
+    /// <summary>libretro 键盘回调（RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK）。</summary>
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void KeyboardEventCb(bool down, uint keycode, uint character);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RetroKeyboardCallback
+    {
+        public IntPtr keyboard_event;
+    }    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void GetSystemInfoFn(out RetroSystemInfo info);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void GetAvInfoFn(out RetroSystemAvInfo info);
@@ -176,6 +232,32 @@ namespace RetroTool
     internal delegate UIntPtr SizeFn();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate bool SerializeFn(IntPtr data, UIntPtr size);
+    /* Azahar ttrewind 改造核心的快速倒带快照导出（可选，没有就返回 null）。 */
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate IntPtr FastStateSaveFn(out UIntPtr size, out int ms);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal delegate bool FastStateSaveIntoFn(IntPtr dst, UIntPtr cap, out UIntPtr size, out int ms);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal delegate bool FastStateLoadFn(IntPtr data, UIntPtr size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void FastDeltaVoidFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal delegate bool FastDeltaSaveIntoFn(IntPtr dst, UIntPtr cap, out UIntPtr size, out int ms);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal delegate bool FastDeltaRestoreFn(IntPtr target, UIntPtr targetSize, IntPtr reversePtrs,
+        IntPtr reverseSizes, UIntPtr reverseCount);
+    /* Azahar 本地联机扩展（RetroTool 自编译核心才有）：本地双开房间的启动/停止/计数。 */
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal delegate bool LocalLinkStartFn(int role, int port, uint token);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void LocalLinkStopFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void LocalLinkStatsFn(out ulong tx, out ulong rx, out int role, out int memberState);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate IntPtr MemDataFn(uint id);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -219,6 +301,9 @@ namespace RetroTool
     internal delegate void NetpacketPollReceiveFn();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void NetpacketVoidFn();
+    /// <summary>RetroTool 自编核心：让阻塞在等包里的 emulation worker 立即安全返回。</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void NetpacketCancelFn();
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct RetroNetpacketCallback
@@ -252,6 +337,7 @@ namespace RetroTool
         private const uint DEVICE_NONE = 0;
         private const uint DEVICE_POINTER = 6;
         private const uint DEVICE_ANALOG = 5;
+        private const uint DEVICE_KEYBOARD = 3;
         private const uint MEMORY_SAVE_RAM = 0;
         private const uint MEMORY_RTC = 1;
 
@@ -285,6 +371,16 @@ namespace RetroTool
         private SizeFn _serializeSize;
         private SerializeFn _serialize;
         private SerializeFn _unserialize;
+        private FastStateSaveFn _fastStateSave;
+        private FastStateSaveIntoFn _fastStateSaveInto;
+        private FastStateLoadFn _fastStateLoad;
+        private FastDeltaVoidFn _fastDeltaReset;
+        private FastDeltaVoidFn _fastDeltaSyncShadow;
+        private FastDeltaSaveIntoFn _fastDeltaSaveInto;
+        private FastDeltaRestoreFn _fastDeltaRestore;
+        private LocalLinkStartFn _localLinkStart;
+        private LocalLinkStopFn _localLinkStop;
+        private LocalLinkStatsFn _localLinkStats;
         private MemDataFn _getMemoryData;
         private MemSizeFn _getMemorySize;
         private SetControllerFn _setControllerPort;
@@ -295,6 +391,10 @@ namespace RetroTool
         private DiskGetNumImagesFn _diskGetNumImages;
         private PumpLinkFn _pumpLink;
         private RtcFlushFn _rtcFlush;
+        private ScreenLayoutFn _setScreenLayout;
+        private BoolFn _swkbdActive;
+        private UInt32Fn _swkbdNativeFrames;
+        private KeyboardEventCb _keyboardEventCb;
         private SyncFrameFn _syncFrame;
         private ServiceLinkFn _serviceLink;
 
@@ -304,8 +404,22 @@ namespace RetroTool
         private NetpacketReceiveFn _npRecvCb;
         private NetpacketVoidFn _npStopCb;
         private NetpacketVoidFn _npPollCb;
+        private NetpacketCancelFn _npCancel;
         private int _npClientId = -1;
         private string _username = "RetroTool";
+
+        // ---- NDS 联机异步模拟（模拟线程与呈现线程解耦，见 3.3 §2.43）----
+        // 核心的 MP 等包（NextPacketBlock）仍保留原来的同步语义；它只负责在独立线程上
+        // 跑 retro_run，前端每 16.7ms 的 Run() 变成一次“呈现 tick”。模拟允许比显示多
+        // 跑几帧作为抖动缓冲，worker 的慢帧不会阻塞呈现和音频输出。
+        private System.Threading.Thread _npWorker;
+        private readonly object _npWorkerGate = new object();
+        private volatile bool _npWorkerStop;
+        private volatile bool _npAsyncActive;
+        private long _npAsyncCompleted;
+        private long _npAsyncPresented;
+        private long _npAsyncUnderflows;
+        private int _npAsyncLead = 4;
 
         /// <summary>netpacket 传输层（null = 不联机）。由前端在 StartNetpacket 之前设置。</summary>
         public NdsLinkTransport NdsLink;
@@ -325,6 +439,17 @@ namespace RetroTool
         public double NetpacketWaitMaxMs;
         public long NetpacketPollBursts;
         public long NetpacketReceived;
+
+        /// <summary>当前自编核心是否导出了中止等包的 API（旧核心/官方核心为 false）。</summary>
+        public bool NetpacketAsyncSupported { get { return _npCancel != null; } }
+        /// <summary>异步模拟 worker 是否正在运行。</summary>
+        public bool NetpacketAsyncActive { get { return _npAsyncActive; } }
+        public int NetpacketAsyncLead { get { return _npAsyncLead; } }
+        public long NetpacketAsyncCompleted { get { return System.Threading.Interlocked.Read(ref _npAsyncCompleted); } }
+        public long NetpacketAsyncPresented { get { return System.Threading.Interlocked.Read(ref _npAsyncPresented); } }
+        public long NetpacketAsyncUnderflows { get { return System.Threading.Interlocked.Read(ref _npAsyncUnderflows); } }
+        /// <summary>测试探针用：异步 worker 每次跑第 index 帧（0 起）之前回调，便于按模拟帧号注入脚本输入。</summary>
+        public Action<long> NetpacketAsyncBeforeFrame;
 
         /// <summary>前端用户名（netpacket 的 MAC 由它派生，两个实例必须不同）。</summary>
         public string Username
@@ -347,7 +472,9 @@ namespace RetroTool
            PPSSPP 等核心只有拿到日志接口才会打开自己的日志；没有它，核心启动失败/卡住时
            前端什么都看不到。回调是 C 的变参函数；PPSSPP 固定按 ("[%s] %s", 两个字符串)
            调用，这里按格式串里 %s 的个数取参数，其余情况只打印格式串。 */
-        private delegate void LogPrintfCb(int level, IntPtr fmt, IntPtr arg1, IntPtr arg2);
+        /* x64 cdecl 变参：level/fmt 之后的前 4 个参数在寄存器/栈上，按固定参数读。
+           FBNeo 的 “ROM at index %d with name %s and CRC 0x%08x is required” 需要 3 个。 */
+        private delegate void LogPrintfCb(int level, IntPtr fmt, IntPtr arg1, IntPtr arg2, IntPtr arg3, IntPtr arg4);
         private static readonly LogPrintfCb LogPrintfKeepAlive = CoreLogPrintf;
         private static readonly object CoreLogLock = new object();
         /* 核心日志默认只丢弃：melonDS 这类核心每帧都打日志，逐条写文件会把模拟拖到
@@ -453,7 +580,10 @@ namespace RetroTool
         {
             if (string.IsNullOrEmpty(FrameDumpDir)) return;
             int n = System.Threading.Interlocked.Increment(ref _frameDumpCounter);
-            if (n % 300 != 0) return;
+            int every = 300;
+            int.TryParse(Environment.GetEnvironmentVariable("RETROTOOL_DUMP_FRAME_EVERY"), out every);
+            if (every < 1) every = 300;
+            if (n % every != 0) return;
             try
             {
                 lock (FrameLock)
@@ -564,6 +694,21 @@ namespace RetroTool
         /// 在模拟线程触发，订阅方需要自己切回 UI 线程。
         /// </summary>
         public event Action<string> CoreMessage;
+
+        private readonly List<InputDescriptor> _inputDescriptors = new List<InputDescriptor>();
+        private readonly List<List<string>> _controllerDevices = new List<List<string>>();
+
+        /// <summary>核心在载入游戏时报告的实际按键表（SET_INPUT_DESCRIPTORS）。</summary>
+        public IList<InputDescriptor> InputDescriptors
+        {
+            get { return _inputDescriptors; }
+        }
+
+        /// <summary>核心报告的每个手柄口可选的设备类型（SET_CONTROLLER_INFO）。</summary>
+        public IList<List<string>> ControllerDevices
+        {
+            get { return _controllerDevices; }
+        }
 
         public Bitmap FrameBitmap
         {
@@ -828,6 +973,36 @@ namespace RetroTool
             _serializeSize = GetFn<SizeFn>("retro_serialize_size");
             _serialize = GetFn<SerializeFn>("retro_serialize");
             _unserialize = GetFn<SerializeFn>("retro_unserialize");
+            IntPtr fastSavePtr = GetProcAddress(_handle, "retro_fast_state_save");
+            if (fastSavePtr != IntPtr.Zero)
+                _fastStateSave = (FastStateSaveFn)Marshal.GetDelegateForFunctionPointer(fastSavePtr, typeof(FastStateSaveFn));
+            IntPtr fastSaveIntoPtr = GetProcAddress(_handle, "retro_fast_state_save_into");
+            if (fastSaveIntoPtr != IntPtr.Zero)
+                _fastStateSaveInto = (FastStateSaveIntoFn)Marshal.GetDelegateForFunctionPointer(fastSaveIntoPtr, typeof(FastStateSaveIntoFn));
+            IntPtr fastLoadPtr = GetProcAddress(_handle, "retro_fast_state_load");
+            if (fastLoadPtr != IntPtr.Zero)
+                _fastStateLoad = (FastStateLoadFn)Marshal.GetDelegateForFunctionPointer(fastLoadPtr, typeof(FastStateLoadFn));
+            IntPtr fastDeltaResetPtr = GetProcAddress(_handle, "retro_fast_state_delta_reset");
+            if (fastDeltaResetPtr != IntPtr.Zero)
+                _fastDeltaReset = (FastDeltaVoidFn)Marshal.GetDelegateForFunctionPointer(fastDeltaResetPtr, typeof(FastDeltaVoidFn));
+            IntPtr fastDeltaSyncPtr = GetProcAddress(_handle, "retro_fast_state_delta_sync_shadow");
+            if (fastDeltaSyncPtr != IntPtr.Zero)
+                _fastDeltaSyncShadow = (FastDeltaVoidFn)Marshal.GetDelegateForFunctionPointer(fastDeltaSyncPtr, typeof(FastDeltaVoidFn));
+            IntPtr fastDeltaSavePtr = GetProcAddress(_handle, "retro_fast_state_save_delta_into");
+            if (fastDeltaSavePtr != IntPtr.Zero)
+                _fastDeltaSaveInto = (FastDeltaSaveIntoFn)Marshal.GetDelegateForFunctionPointer(fastDeltaSavePtr, typeof(FastDeltaSaveIntoFn));
+            IntPtr fastDeltaRestorePtr = GetProcAddress(_handle, "retro_fast_state_restore_delta");
+            if (fastDeltaRestorePtr != IntPtr.Zero)
+                _fastDeltaRestore = (FastDeltaRestoreFn)Marshal.GetDelegateForFunctionPointer(fastDeltaRestorePtr, typeof(FastDeltaRestoreFn));
+            IntPtr localStartPtr = GetProcAddress(_handle, "retro_local_link_start");
+            if (localStartPtr != IntPtr.Zero)
+                _localLinkStart = (LocalLinkStartFn)Marshal.GetDelegateForFunctionPointer(localStartPtr, typeof(LocalLinkStartFn));
+            IntPtr localStopPtr = GetProcAddress(_handle, "retro_local_link_stop");
+            if (localStopPtr != IntPtr.Zero)
+                _localLinkStop = (LocalLinkStopFn)Marshal.GetDelegateForFunctionPointer(localStopPtr, typeof(LocalLinkStopFn));
+            IntPtr localStatsPtr = GetProcAddress(_handle, "retro_local_link_stats");
+            if (localStatsPtr != IntPtr.Zero)
+                _localLinkStats = (LocalLinkStatsFn)Marshal.GetDelegateForFunctionPointer(localStatsPtr, typeof(LocalLinkStatsFn));
             _getMemoryData = GetFn<MemDataFn>("retro_get_memory_data");
             _getMemorySize = GetFn<MemSizeFn>("retro_get_memory_size");
             _setControllerPort = GetFn<SetControllerFn>("retro_set_controller_port_device");
@@ -836,6 +1011,11 @@ namespace RetroTool
             if (pumpPtr != IntPtr.Zero)
             {
                 _pumpLink = (PumpLinkFn)Marshal.GetDelegateForFunctionPointer(pumpPtr, typeof(PumpLinkFn));
+            }
+            IntPtr cancelPtr = GetProcAddress(_handle, "retro_tt_mp_cancel");
+            if (cancelPtr != IntPtr.Zero)
+            {
+                _npCancel = (NetpacketCancelFn)Marshal.GetDelegateForFunctionPointer(cancelPtr, typeof(NetpacketCancelFn));
             }
             IntPtr syncPtr = GetProcAddress(_handle, "retro_netlink_sync_frame");
             if (syncPtr != IntPtr.Zero)
@@ -852,6 +1032,76 @@ namespace RetroTool
             if (rtcPtr != IntPtr.Zero)
             {
                 _rtcFlush = (RtcFlushFn)Marshal.GetDelegateForFunctionPointer(rtcPtr, typeof(RtcFlushFn));
+            }
+            // Cemu 双屏：直接切布局（官方核心没有这个导出，调用方会回退到重载 ROM）。
+            IntPtr layoutPtr = GetProcAddress(_handle, "retro_set_screen_layout");
+            if (layoutPtr != IntPtr.Zero)
+            {
+                _setScreenLayout = (ScreenLayoutFn)Marshal.GetDelegateForFunctionPointer(layoutPtr, typeof(ScreenLayoutFn));
+            }
+            IntPtr swkbdPtr = GetProcAddress(_handle, "retro_swkbd_active");
+            if (swkbdPtr != IntPtr.Zero)
+            {
+                _swkbdActive = (BoolFn)Marshal.GetDelegateForFunctionPointer(swkbdPtr, typeof(BoolFn));
+            }
+            // 改造版核心把 Cemu 的 imgui 软键盘画进画面；这个计数用来判断
+            // “原生键盘真的画出来了”，没有就回退到前端窗口。
+            IntPtr swkbdNativePtr = GetProcAddress(_handle, "retro_swkbd_native_frames");
+            if (swkbdNativePtr != IntPtr.Zero)
+            {
+                _swkbdNativeFrames = (UInt32Fn)Marshal.GetDelegateForFunctionPointer(swkbdNativePtr, typeof(UInt32Fn));
+            }
+        }
+
+        /// <summary>WiiU 软件键盘是否在等待输入（改造版 Cemu 才有这个导出）。</summary>
+        internal bool SoftwareKeyboardActive
+        {
+            get
+            {
+                if (_swkbdActive == null || !_loaded) return false;
+                try { return _swkbdActive(); } catch { return false; }
+            }
+        }
+
+        /// <summary>
+        /// 核心已经把 Cemu 自带 imgui 软键盘画进画面的帧数（改造版 Cemu 才有）。
+        /// 大于 0 说明原生键盘在 PAD 画面上，前端不要再弹自己的输入窗口。
+        /// </summary>
+        internal int SoftwareKeyboardNativeFrames
+        {
+            get
+            {
+                if (_swkbdNativeFrames == null || !_loaded) return 0;
+                try { return (int)_swkbdNativeFrames(); } catch { return 0; }
+            }
+        }
+
+        /// <summary>这个核心是否支持前端键盘回调（WiiU 软键盘/名字输入用）。</summary>
+        internal bool KeyboardCallbackAvailable { get { return _keyboardEventCb != null; } }
+
+        /// <summary>把一次键盘事件交给核心（核心只在软件键盘打开时使用）。</summary>
+        internal void SendKeyboardEvent(bool down, uint keycode, uint character)
+        {
+            KeyboardEventCb cb = _keyboardEventCb;
+            if (cb == null) return;
+            try { cb(down, keycode, character); } catch { }
+        }
+
+        /// <summary>这个核心是否支持运行时直切屏幕布局（Cemu 双屏改造版才有）。</summary>
+        internal bool SupportsScreenLayoutSwitch { get { return _setScreenLayout != null; } }
+
+        /// <summary>运行时直切布局；核心不支持时返回 false（调用方需要重载 ROM 才生效）。</summary>
+        internal bool SetScreenLayout(int layout)
+        {
+            if (_setScreenLayout == null || !_loaded) return false;
+            try
+            {
+                _setScreenLayout((uint)layout);
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -952,6 +1202,12 @@ namespace RetroTool
         public void StopNetpacket()
         {
             if (_npClientId < 0) return;
+            StopNetpacketWorker();
+            if (_npWorker != null && _npWorker.IsAlive)
+            {
+                // worker 没能在取消后退出时绝不能并发调用核心 stop/unload（会破坏核心状态）。
+                return;
+            }
             try
             {
                 if (_npStopCb != null) _npStopCb();
@@ -960,6 +1216,144 @@ namespace RetroTool
             {
             }
             _npClientId = -1;
+        }
+
+        /// <summary>
+        /// 启动 NDS 联机异步模拟 worker。要求 StartNetpacket 已成功，且核心里有
+        /// retro_tt_mp_cancel（用于让阻塞在 NextPacketBlock 的 worker 安全返回）。
+        /// leadFrames=0 时读 RETROTOOL_MP_ASYNC_LEAD_FRAMES，默认 4 帧（约 67ms 抖动缓冲）。
+        /// 用户实测 30 帧（约 500ms）延迟属于故障，而且大 lead 会让 2P 首次入会成功率很低；
+        /// 4 帧 + 核心 6→12ms 等待是低延迟/入会成功率的折中（见 handover 3.3 §2.44）。
+        /// </summary>
+        public bool StartNetpacketAsync(int leadFrames = 0)
+        {
+            if (_npClientId < 0 || _npCancel == null || !_loaded) return false;
+            lock (_npWorkerGate)
+            {
+                if (_npWorker != null && _npWorker.IsAlive) return true;
+                if (leadFrames <= 0)
+                {
+                    int.TryParse(Environment.GetEnvironmentVariable("RETROTOOL_MP_ASYNC_LEAD_FRAMES") ?? "4", out leadFrames);
+                }
+                if (leadFrames < 1) leadFrames = 1;
+                if (leadFrames > 30) leadFrames = 30;
+                _npAsyncLead = leadFrames;
+                _npWorkerStop = false;
+                System.Threading.Interlocked.Exchange(ref _npAsyncCompleted, 0);
+                System.Threading.Interlocked.Exchange(ref _npAsyncPresented, 0);
+                System.Threading.Interlocked.Exchange(ref _npAsyncUnderflows, 0);
+                _npAsyncActive = true;
+                System.Threading.Thread t = new System.Threading.Thread(NetpacketWorkerLoop);
+                t.IsBackground = true;
+                t.Name = "RetroTool-NDS-netpacket";
+                _npWorker = t;
+                t.Start();
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// worker 自己调用核心的 RunNativeFrame；主呈现线程只调用 Run() 的呈现 tick。
+        /// 当已比呈现 tick 多跑 lead 帧时在 gate 上休眠；呈现 tick 前进或 Stop 时被唤醒。
+        /// </summary>
+        private void NetpacketWorkerLoop()
+        {
+            try
+            {
+                while (true)
+                {
+                    lock (_npWorkerGate)
+                    {
+                        while (!_npWorkerStop &&
+                               System.Threading.Interlocked.Read(ref _npAsyncCompleted) >=
+                               System.Threading.Interlocked.Read(ref _npAsyncPresented) + _npAsyncLead)
+                        {
+                            System.Threading.Monitor.Wait(_npWorkerGate, 2);
+                        }
+                        if (_npWorkerStop) break;
+                    }
+
+                    Action<long> before = NetpacketAsyncBeforeFrame;
+                    if (before != null)
+                    {
+                        try { before(System.Threading.Interlocked.Read(ref _npAsyncCompleted)); }
+                        catch { }
+                    }
+                    PumpNetpacket();
+                    RunNativeFrame();
+
+                    lock (_npWorkerGate)
+                    {
+                        System.Threading.Interlocked.Increment(ref _npAsyncCompleted);
+                        System.Threading.Monitor.PulseAll(_npWorkerGate);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 绝不能静默吞掉：把异常写进 notes\netpacket-async.log（只在出错时写）。
+                try
+                {
+                    string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                    Directory.CreateDirectory(dir);
+                    File.AppendAllText(Path.Combine(dir, "netpacket-async.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff") + " worker exception: " + ex + "\r\n", Encoding.UTF8);
+                }
+                catch { }
+            }
+            finally
+            {
+                lock (_npWorkerGate)
+                {
+                    _npAsyncActive = false;
+                    System.Threading.Monitor.PulseAll(_npWorkerGate);
+                }
+            }
+        }
+
+        /// <summary>让异步 worker 退出并等它 join；只能在主线程/UI 线程调用，不能从 worker 里调。</summary>
+        private void StopNetpacketWorker()
+        {
+            System.Threading.Thread t;
+            lock (_npWorkerGate)
+            {
+                _npWorkerStop = true;
+                t = _npWorker;
+                System.Threading.Monitor.PulseAll(_npWorkerGate);
+            }
+            if (t == null) return;
+            try
+            {
+                if (_npCancel != null) _npCancel();
+            }
+            catch { }
+            if (!t.Join(5000) && t.IsAlive)
+            {
+                // 再通知一次并给一个更长的兜底；正常核心在收到 cancel 后 <1 帧就会退出。
+                try { if (_npCancel != null) _npCancel(); } catch { }
+                t.Join(5000);
+            }
+            lock (_npWorkerGate)
+            {
+                if (System.Object.ReferenceEquals(_npWorker, t) && !t.IsAlive)
+                {
+                    _npWorker = null;
+                }
+            }
+        }
+
+        /// <summary>异步模式下主呈现线程每帧调用的呈现 tick（不进入核心）。</summary>
+        private void PresentNetpacketFrame()
+        {
+            lock (_npWorkerGate)
+            {
+                long tick = System.Threading.Interlocked.Increment(ref _npAsyncPresented);
+                if (System.Threading.Interlocked.Read(ref _npAsyncCompleted) < tick)
+                {
+                    System.Threading.Interlocked.Increment(ref _npAsyncUnderflows);
+                }
+                System.Threading.Monitor.PulseAll(_npWorkerGate);
+            }
         }
 
         /// <summary>
@@ -1038,6 +1432,46 @@ namespace RetroTool
             while (NdsLink.TryReceive(out packet))
             {
                 DeliverNetpacket(packet, (ushort)NdsLink.LastSenderId);
+            }
+        }
+
+        /// <summary>3DS 本地双开联机由自编译 Azahar 核心提供房间/成员传输（不走 netpacket）。</summary>
+        internal bool SupportsLocalLink
+        {
+            get { return _localLinkStart != null && _localLinkStop != null; }
+        }
+
+        /// <summary>必须在 Init 之后、LoadGame 之前调用，保证 NWM::UDS 先拿到房间分配的 MAC。</summary>
+        internal bool StartThreeDsLocalLink(int role, int port, uint token)
+        {
+            // 必须在 LoadGame 之前调用（_loaded 此刻仍为 false），因此只看核心句柄/导出是否就绪。
+            if (_handle == IntPtr.Zero || !SupportsLocalLink) return false;
+            return _localLinkStart(role, port, token);
+        }
+
+        internal void StopThreeDsLocalLink()
+        {
+            try
+            {
+                if (_localLinkStop != null) _localLinkStop();
+            }
+            catch
+            {
+            }
+        }
+
+        internal void GetThreeDsLocalLinkStats(out ulong tx, out ulong rx, out int role, out int memberState)
+        {
+            tx = 0;
+            rx = 0;
+            role = 0;
+            memberState = 0;
+            try
+            {
+                if (_localLinkStats != null) _localLinkStats(out tx, out rx, out role, out memberState);
+            }
+            catch
+            {
             }
         }
 
@@ -1135,6 +1569,7 @@ namespace RetroTool
         public bool LoadGameSpecial(int gameType, string[] paths)
         {
             _memoryRegions.Clear();
+            _inputDescriptors.Clear();
             if (paths == null || paths.Length == 0) return false;
 
             byte[] first = File.ReadAllBytes(paths[0]);
@@ -1181,6 +1616,7 @@ namespace RetroTool
         public bool LoadGame(string romPath)
         {
             _memoryRegions.Clear();
+            _inputDescriptors.Clear();
 
             if (_systemInfo.need_fullpath)
             {
@@ -1295,7 +1731,8 @@ namespace RetroTool
             /* 原生双打机种：把 2P 端口也设为手柄。GB/GBC/NDS 等单打机种不设，避免多余端口。 */
             if (Platform == RetroPlatform.FC || Platform == RetroPlatform.SFC ||
                 Platform == RetroPlatform.MD || Platform == RetroPlatform.Pce || Platform == RetroPlatform.PceCd ||
-                Platform == RetroPlatform.PS)
+                Platform == RetroPlatform.PS || Platform == RetroPlatform.Arcade ||
+                Platform == RetroPlatform.NeoGeo)
             {
                 _setControllerPort(1, DEVICE_JOYPAD);
             }
@@ -1402,7 +1839,22 @@ namespace RetroTool
         private long _npPollFirst;
         private long _npPollLast;
 
+        /// <summary>
+        /// 前端每帧调用。普通模式直接跑核心一帧；NDS 联机异步模式下只推进“呈现 tick”，
+        /// 真正的 retro_run 由 NetpacketWorkerLoop 在后台线程执行（慢帧不阻塞呈现/音频）。
+        /// </summary>
         public void Run()
+        {
+            if (_npAsyncActive)
+            {
+                PresentNetpacketFrame();
+                return;
+            }
+            RunNativeFrame();
+        }
+
+        /// <summary>真正调用核心 retro_run 一帧并更新耗时统计（普通 Run 与异步 worker 共用）。</summary>
+        private void RunNativeFrame()
         {
             if (_loaded)
             {
@@ -1581,6 +2033,139 @@ namespace RetroTool
                 byte[] data = new byte[n];
                 Marshal.Copy(buf, data, 0, data.Length);
                 return data;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+
+        /// <summary>
+        /// 快速倒带快照（Azahar ttrewind 核心）：非内存状态 + 稀疏 4KB 内存页，不走 zstd，
+        /// 实测约 15 ms（原生普通 serialize 约 550 ms）。旧核心没有导出时返回 null。
+        /// </summary>
+        public bool SupportsFastState
+        {
+            get { return (_fastStateSave != null || _fastStateSaveInto != null) && _fastStateLoad != null; }
+        }
+
+        /// <summary>快速倒带快照直接写入调用方的固定缓冲区（避免 23 MB 托管数组分配/复制）。</summary>
+        public bool SerializeFastInto(IntPtr dst, int capacity, out int length, out int ms)
+        {
+            length = 0;
+            ms = 0;
+            if (!_loaded || _fastStateSaveInto == null) return false;
+            UIntPtr size;
+            int internalMs;
+            bool ok = _fastStateSaveInto(dst, new UIntPtr((uint)capacity), out size, out internalMs);
+            ms = internalMs;
+            long n = (long)size.ToUInt64();
+            length = n > int.MaxValue ? -1 : (int)n;
+            return ok && length > 0;
+        }
+
+        public byte[] SerializeFast(out int ms)
+        {
+            ms = 0;
+            if (!_loaded || _fastStateSave == null) return null;
+            UIntPtr size = UIntPtr.Zero;
+            int internalMs = 0;
+            IntPtr p = _fastStateSave(out size, out internalMs);
+            ms = internalMs;
+            long n = (long)size.ToUInt64();
+            if (p == IntPtr.Zero || n <= 0 || n > int.MaxValue) return null;
+            byte[] data = new byte[(int)n];
+            Marshal.Copy(p, data, 0, (int)n);
+            return data;
+        }
+
+        /// <summary>反转增量快速快照（ttrewind1.1）：每张只存状态归档 + 相对上一张的旧页内容。</summary>
+        public bool SupportsFastDelta
+        {
+            get { return _fastDeltaReset != null && _fastDeltaSyncShadow != null && _fastDeltaSaveInto != null && _fastDeltaRestore != null; }
+        }
+
+        public void DeltaReset()
+        {
+            if (_fastDeltaReset != null) _fastDeltaReset();
+        }
+
+        public void DeltaSyncShadow()
+        {
+            if (_fastDeltaSyncShadow != null) _fastDeltaSyncShadow();
+        }
+
+        public bool SerializeFastDeltaInto(IntPtr dst, int capacity, out int length, out int ms)
+        {
+            length = 0;
+            ms = 0;
+            if (!_loaded || _fastDeltaSaveInto == null) return false;
+            UIntPtr size;
+            int internalMs;
+            bool ok = _fastDeltaSaveInto(dst, new UIntPtr((uint)capacity), out size, out internalMs);
+            ms = internalMs;
+            long n = (long)size.ToUInt64();
+            length = n > int.MaxValue ? -1 : (int)n;
+            return ok && length > 0;
+        }
+
+        /// <summary>把 live 内存按 reverse 链旧页倒退到 target，然后加载 target 的状态归档。</summary>
+        public bool RestoreFastDelta(byte[] target, int targetLength, byte[][] reverseBlobs, int[] reverseLengths)
+        {
+            if (!_loaded || _fastDeltaRestore == null || target == null || targetLength <= 0 || targetLength > target.Length)
+                return false;
+            int count = reverseBlobs == null ? 0 : reverseBlobs.Length;
+            if (count > 0 && (reverseLengths == null || reverseLengths.Length != count)) return false;
+            GCHandle targetPin = GCHandle.Alloc(target, GCHandleType.Pinned);
+            List<GCHandle> pins = new List<GCHandle>();
+            IntPtr ptrs = IntPtr.Zero, sizes = IntPtr.Zero;
+            try
+            {
+                if (count > 0)
+                {
+                    ptrs = Marshal.AllocHGlobal(IntPtr.Size * count);
+                    sizes = Marshal.AllocHGlobal(IntPtr.Size * count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        GCHandle pin = GCHandle.Alloc(reverseBlobs[i], GCHandleType.Pinned);
+                        pins.Add(pin);
+                        Marshal.WriteIntPtr(ptrs, i * IntPtr.Size, pin.AddrOfPinnedObject());
+                        Marshal.WriteIntPtr(sizes, i * IntPtr.Size, new IntPtr(reverseLengths[i]));
+                    }
+                }
+                return _fastDeltaRestore(targetPin.AddrOfPinnedObject(), new UIntPtr((uint)targetLength),
+                    ptrs, sizes, new UIntPtr((uint)count));
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                for (int i = 0; i < pins.Count; i++) pins[i].Free();
+                if (ptrs != IntPtr.Zero) Marshal.FreeHGlobal(ptrs);
+                if (sizes != IntPtr.Zero) Marshal.FreeHGlobal(sizes);
+                targetPin.Free();
+            }
+        }
+
+        public bool UnserializeFast(byte[] data)
+        {
+            return UnserializeFast(data, data == null ? 0 : data.Length);
+        }
+
+        public bool UnserializeFast(byte[] data, int length)
+        {
+            if (!_loaded || _fastStateLoad == null || data == null || length <= 0 || length > data.Length) return false;
+            IntPtr buf = Marshal.AllocHGlobal(length);
+            try
+            {
+                Marshal.Copy(data, 0, buf, length);
+                return _fastStateLoad(buf, new UIntPtr((uint)length));
+            }
+            catch
+            {
+                return false;
             }
             finally
             {
@@ -2022,6 +2607,82 @@ namespace RetroTool
             }
         }
 
+        /// <summary>SET_INPUT_DESCRIPTORS：retro_input_descriptor 数组，description==NULL 结束。</summary>
+        private void ParseInputDescriptors(IntPtr data)
+        {
+            _inputDescriptors.Clear();
+            if (data == IntPtr.Zero) return;
+            try
+            {
+                int size = Marshal.SizeOf(typeof(RetroInputDescriptor));
+                for (int i = 0; i < 512; i++)
+                {
+                    IntPtr at = new IntPtr(data.ToInt64() + (long)i * size);
+                    RetroInputDescriptor d = (RetroInputDescriptor)Marshal.PtrToStructure(
+                        at, typeof(RetroInputDescriptor));
+                    if (d.description == IntPtr.Zero) break;
+                    _inputDescriptors.Add(new InputDescriptor
+                    {
+                        Port = (int)d.port,
+                        Device = (int)d.device,
+                        Index = (int)d.index,
+                        Id = (int)d.id,
+                        Description = PtrToUtf8(d.description),
+                    });
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>SET_CONTROLLER_INFO：retro_controller_info 数组，num_types==0 结束。</summary>
+        private void ParseControllerInfo(IntPtr data)
+        {
+            _controllerDevices.Clear();
+            if (data == IntPtr.Zero) return;
+            try
+            {
+                int size = Marshal.SizeOf(typeof(RetroControllerInfo));
+                int dsize = Marshal.SizeOf(typeof(RetroControllerDescription));
+                for (int port = 0; port < 16; port++)
+                {
+                    IntPtr at = new IntPtr(data.ToInt64() + (long)port * size);
+                    RetroControllerInfo ci = (RetroControllerInfo)Marshal.PtrToStructure(
+                        at, typeof(RetroControllerInfo));
+                    if (ci.num_types == 0) break;
+                    List<string> names = new List<string>();
+                    for (int i = 0; i < ci.num_types && i < 32; i++)
+                    {
+                        IntPtr dat = new IntPtr(ci.types.ToInt64() + (long)i * dsize);
+                        RetroControllerDescription d = (RetroControllerDescription)Marshal.PtrToStructure(
+                            dat, typeof(RetroControllerDescription));
+                        names.Add(PtrToUtf8(d.desc));
+                    }
+                    _controllerDevices.Add(names);
+                }
+                if (Environment.GetEnvironmentVariable("RETROTOOL_ENV_LOG") == "1")
+                {
+                    StringBuilder sb = new StringBuilder();
+                    for (int p = 0; p < _controllerDevices.Count; p++)
+                    {
+                        sb.Append("P").Append(p + 1).Append(':');
+                        for (int i = 0; i < _controllerDevices[p].Count; i++)
+                        {
+                            sb.Append(i == 0 ? " " : " | ").Append(_controllerDevices[p][i]);
+                        }
+                        sb.Append("\r\n");
+                    }
+                    string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllText(Path.Combine(dir, "controller-info.log"), sb.ToString(), Encoding.UTF8);
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private readonly bool _envLog =
             Environment.GetEnvironmentVariable("RETROTOOL_ENV_LOG") == "1";
 
@@ -2067,6 +2728,19 @@ namespace RetroTool
                     _pixelFormat = (RetroPixelFormat)Marshal.ReadInt32(data);
                     return true;
                 case 11: // SET_INPUT_DESCRIPTORS
+                    /* 街机：FBNeo 在这里报告“这个游戏有哪些键、各映射到 RetroPad 哪个按钮位”，
+                       前端据此把 1~8 号面板键翻成真正的核心按钮（不同基板/不同游戏不一样）。 */
+                    ParseInputDescriptors(data);
+                    return true;
+                case 12: // SET_KEYBOARD_CALLBACK（WiiU 软键盘/名字输入）
+                    if (data == IntPtr.Zero) return false;
+                    {
+                        RetroKeyboardCallback kb = (RetroKeyboardCallback)Marshal.PtrToStructure(
+                            data, typeof(RetroKeyboardCallback));
+                        if (kb.keyboard_event == IntPtr.Zero) return false;
+                        _keyboardEventCb = (KeyboardEventCb)Marshal.GetDelegateForFunctionPointer(
+                            kb.keyboard_event, typeof(KeyboardEventCb));
+                    }
                     return true;
                 case 13: // SET_DISK_CONTROL_INTERFACE（FDS 等换盘）
                     if (data == IntPtr.Zero) return false;
@@ -2117,6 +2791,10 @@ namespace RetroTool
                     _hwVersionMajor = Marshal.ReadInt32(data, 36);
                     _hwVersionMinor = Marshal.ReadInt32(data, 40);
                     if (_hwVersionMajor < 3) { _hwVersionMajor = 3; _hwVersionMinor = 3; }
+                    /* 同一核心换 ROM（Ctrl+R / 同机种再载入）时 _glHost 还在，EnsureHwContext 不会再
+                       新建上下文；不把 pending 置回 true 的话新游戏的第一次 Run 不会调 context_reset，
+                       3DS(Azahar) 重载同一 ROM 会卡死在旧 GL 状态（实测）。 */
+                    _hwResetPending = true;
 
                     _hwGetFboCb = HwGetFramebuffer;
                     _hwProcCb = HwGetProcAddress;
@@ -2218,6 +2896,7 @@ namespace RetroTool
                     ParseSubsystems(data);
                     return true;
                 case 35: // SET_CONTROLLER_INFO
+                    ParseControllerInfo(data);
                     return true;
                 case 36: // SET_MEMORY_MAPS
                     ParseMemoryMap(data);
@@ -2293,9 +2972,18 @@ namespace RetroTool
                     try { StartCameraPump(data); } catch { }
                     return true;
 
-                case 75:
-                case 65565: // GET_MICROPHONE_INTERFACE
+                case 75: // GET_MICROPHONE_INTERFACE（实验变体 65611 掩码后也是 75）
                     if (data == IntPtr.Zero) return false;
+                    /* PCE/PCE CD：核心不实现麦克风，直接拒绝接口，避免任何核心/外部组合
+                       把 DualSense 麦克风打开（它的 0x31 音频帧会被 SDL 当成手柄输入）。 */
+                    if (!Platforms.SupportsMicrophone(Platform))
+                    {
+                        if (Environment.GetEnvironmentVariable("RETROTOOL_MIC_LOG") == "1")
+                        {
+                            MicLog("denied platform=" + Platform);
+                        }
+                        return false;
+                    }
                     if (_micOpenCb == null)
                     {
                         _micOpenCb = new MicOpenCb(MicOpen);
@@ -2316,6 +3004,7 @@ namespace RetroTool
                         iface.read_mic = Marshal.GetFunctionPointerForDelegate(_micReadCb);
                         Marshal.StructureToPtr(iface, data, false);
                     }
+                    MicInterfaceProvided = true;
                     return true;
 
                 default:
@@ -2390,6 +3079,30 @@ namespace RetroTool
             return true;
         }
 
+        private static readonly object RecentLogLock = new object();
+        private static readonly List<string> _recentLog = new List<string>();
+
+        private static void RecentLogAdd(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            lock (RecentLogLock)
+            {
+                _recentLog.Add(text);
+                if (_recentLog.Count > 400) _recentLog.RemoveRange(0, _recentLog.Count - 400);
+            }
+        }
+
+        /// <summary>最近的核心日志（内存里，最多 400 行）；街机载入失败时用来给用户看原文。</summary>
+        public static string[] RecentLog
+        {
+            get { lock (RecentLogLock) { return _recentLog.ToArray(); } }
+        }
+
+        public static void ClearRecentLog()
+        {
+            lock (RecentLogLock) { _recentLog.Clear(); }
+        }
+
         private static string LogLevelName(int level)
         {
             switch (level)
@@ -2402,27 +3115,24 @@ namespace RetroTool
             }
         }
 
-        /// <summary>核心日志回调（变参，实际只用前两个字符串参数，见 RetroLogCallback）。</summary>
-        private static void CoreLogPrintf(int level, IntPtr fmt, IntPtr arg1, IntPtr arg2)
+        /// <summary>
+        /// 核心日志回调（x64 变参）。libretro 的 log_cb 是 printf 风格，除了 %s 还有
+        /// %d/%08x（FBNeo 报“缺哪个 ROM、CRC 多少”就靠它），所以这里做一个小格式化器。
+        /// </summary>
+        private static void CoreLogPrintf(int level, IntPtr fmt, IntPtr arg1, IntPtr arg2, IntPtr arg3, IntPtr arg4)
         {
-            if (!CoreLogToFile) return;
             try
             {
                 string f = fmt == IntPtr.Zero ? "" : Marshal.PtrToStringAnsi(fmt);
                 if (f == null) f = "";
-                string a1 = arg1 == IntPtr.Zero ? "(null)" : Marshal.PtrToStringAnsi(arg1);
-                string a2 = arg2 == IntPtr.Zero ? "(null)" : Marshal.PtrToStringAnsi(arg2);
-                string text = f;
-                int seen = 0;
-                while (seen < 2)
-                {
-                    int at = text.IndexOf("%s", StringComparison.Ordinal);
-                    if (at < 0) break;
-                    string v = seen == 0 ? a1 : a2;
-                    text = text.Substring(0, at) + (v ?? "(null)") + text.Substring(at + 2);
-                    seen++;
-                }
+                IntPtr[] args = new IntPtr[4] { arg1, arg2, arg3, arg4 };
+                string text = FormatCoreLog(f, args);
                 text = text.Replace("\r", "").Replace("\n", " ");
+
+                /* 街机载入失败时要把 FBNeo 的 "missing file" / "Romset is unknown" 原文给用户看，
+                   所以最近 400 行无论是否落盘都留在内存里。 */
+                RecentLogAdd(text);
+                if (!CoreLogToFile) return;
 
                 /* 安静模式（PSV 即时存档实验自动开启日志时）：丢掉每帧级别的高频行。
                    present-src 约 26 行/秒，逐行开关文件会压在渲染热路径上。 */
@@ -2447,6 +3157,120 @@ namespace RetroTool
             catch
             {
             }
+        }
+
+        /// <summary>printf 风格日志的小格式化器：支持 %s %d %u %x %08x %c %p 与宽度。</summary>
+        private static string FormatCoreLog(string fmt, IntPtr[] args)
+        {
+            if (fmt.Length == 0) return "";
+            if (fmt.IndexOf('%') < 0) return fmt;
+            StringBuilder sb = new StringBuilder(fmt.Length + 32);
+            int ai = 0;
+            for (int i = 0; i < fmt.Length; i++)
+            {
+                char c = fmt[i];
+                if (c != '%')
+                {
+                    sb.Append(c);
+                    continue;
+                }
+                if (i + 1 >= fmt.Length)
+                {
+                    sb.Append('%');
+                    break;
+                }
+                int start = i;
+                i++;
+                /* EKA2L1 / spdlog 风格：log_cb(level, "%.*s\n", len, text)。
+                   精度由下一个 int 参数给出，随后才是字符串指针；不支持时日志全变成 "%*s"。 */
+                if (i + 2 < fmt.Length && fmt[i] == '.' && fmt[i + 1] == '*' && fmt[i + 2] == 's')
+                {
+                    if (ai + 1 >= args.Length)
+                    {
+                        sb.Append("%.*s");
+                    }
+                    else
+                    {
+                        int prec = (int)args[ai++];
+                        IntPtr sp = args[ai++];
+                        if (sp == IntPtr.Zero) sb.Append("(null)");
+                        else if (prec > 0)
+                        {
+                            if (prec > 16384) prec = 16384;
+                            byte[] bytes = new byte[prec];
+                            Marshal.Copy(sp, bytes, 0, prec);
+                            sb.Append(Encoding.UTF8.GetString(bytes));
+                        }
+                    }
+                    i += 2;
+                    continue;
+                }
+                while (i < fmt.Length && "-+ #0".IndexOf(fmt[i]) >= 0) i++;
+                string width = "";
+                while (i < fmt.Length && fmt[i] >= '0' && fmt[i] <= '9')
+                {
+                    width += fmt[i];
+                    i++;
+                }
+                if (i < fmt.Length && fmt[i] == '.')
+                {
+                    i++;
+                    while (i < fmt.Length && fmt[i] >= '0' && fmt[i] <= '9') i++;
+                }
+                while (i < fmt.Length && (fmt[i] == 'l' || fmt[i] == 'h' || fmt[i] == 'z' || fmt[i] == 'j')) i++;
+                if (i >= fmt.Length)
+                {
+                    sb.Append(fmt.Substring(start));
+                    break;
+                }
+                char conv = fmt[i];
+                if (conv == '%')
+                {
+                    sb.Append('%');
+                    continue;
+                }
+                if (ai >= args.Length)
+                {
+                    sb.Append('%').Append(conv);
+                    continue;
+                }
+                IntPtr v = args[ai++];
+                switch (char.ToLowerInvariant(conv))
+                {
+                    case 's':
+                        sb.Append(v == IntPtr.Zero ? "(null)" : Marshal.PtrToStringAnsi(v));
+                        break;
+                    case 'c':
+                        sb.Append((char)(int)v);
+                        break;
+                    case 'd':
+                    case 'i':
+                        sb.Append(((int)v).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        break;
+                    case 'u':
+                        sb.Append(((uint)v).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        break;
+                    case 'x':
+                    case 'X':
+                        {
+                            string w = width.TrimStart('0');
+                            string hex = w.Length == 0
+                                ? ((uint)v).ToString("x")
+                                : ((uint)v).ToString("x" + w);
+                            if (conv == 'X') hex = hex.ToUpperInvariant();
+                            sb.Append(hex);
+                            break;
+                        }
+                    case 'p':
+                        sb.Append("0x").Append(((ulong)v).ToString("x"));
+                        break;
+                    default:
+                        sb.Append('%').Append(conv);
+                        ai--;
+                        break;
+                }
+            }
+            return sb.ToString();
         }
 
         /// <summary>
@@ -2981,6 +3805,12 @@ namespace RetroTool
         private short OnInputState(uint port, uint device, uint index, uint id)
         {
             if (port >= MaxPorts) return 0;
+            /* 2026-12-15：RETRO_DEVICE_KEYBOARD（N-Gage 数字键等）。键盘端口固定 0。 */
+            if (device == DEVICE_KEYBOARD)
+            {
+                if (port == 0 && id < _keyStates.Length && _keyStates[id]) return 1;
+                return 0;
+            }
             bool[] pad = PadFor(port);
             if (pad == null) return 0;
             if (device == DEVICE_JOYPAD && id < pad.Length && pad[id])
@@ -3049,6 +3879,21 @@ namespace RetroTool
             return 0;
         }
         private int _inputLogCount;
+        /* 前端喂给核心 RETRO_DEVICE_KEYBOARD 的按下位图（retro_key 0..511）。 */
+        private readonly bool[] _keyStates = new bool[512];
+
+        /// <summary>设置/清除一个 retro_key 的按下状态（由 MainForm 的按键映射调用）。</summary>
+        public void SetKeyState(int retroKey, bool down)
+        {
+            if (retroKey < 0 || retroKey >= _keyStates.Length) return;
+            _keyStates[retroKey] = down;
+        }
+
+        public void ClearKeyStates()
+        {
+            Array.Clear(_keyStates, 0, _keyStates.Length);
+        }
+
         private short _pointerX;
         private short _pointerY;
         private bool _pointerDown;
@@ -3387,6 +4232,9 @@ namespace RetroTool
         private bool _micActive;
         private Random _micRandom = new Random(20261127);
 
+        /// <summary>核心是否向本前端要过麦克风接口（WiiU 麦克风桥的握手证据）。</summary>
+        internal bool MicInterfaceProvided;
+
         public MicSource MicrophoneSource
         {
             get { return _micSource; }
@@ -3621,8 +4469,22 @@ namespace RetroTool
 
         private volatile bool _disposed;
 
+        private static void TeardownTrace(string step)
+        {
+            if (Environment.GetEnvironmentVariable("RETROTOOL_TEARDOWN_TRACE") != "1") return;
+            try
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "teardown.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " " + step + "\r\n", Encoding.UTF8);
+            }
+            catch { }
+        }
+
         public void Dispose()
         {
+            TeardownTrace("dispose begin " + CoreName + " " + CoreVersion);
             _disposed = true;
             if (object.ReferenceEquals(ActiveInstance, this)) ActiveInstance = null;
             if (_handle == IntPtr.Zero) return;
@@ -3631,7 +4493,9 @@ namespace RetroTool
             {
                 if (_glHost != null)
                 {
+                    TeardownTrace("glHost dispose begin");
                     _glHost.Dispose();
+                    TeardownTrace("glHost dispose end");
                     _glHost = null;
                 }
             }
@@ -3664,8 +4528,11 @@ namespace RetroTool
             try
             {
                 StopNetpacket();
+                TeardownTrace("unload begin");
                 UnloadGame();
+                TeardownTrace("unload end; deinit begin");
                 _deinit();
+                TeardownTrace("deinit end");
             }
             catch
             {

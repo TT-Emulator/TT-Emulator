@@ -1,0 +1,1729 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -475,7 +475,9 @@
+         set(PLATFORM_LIBRARIES ${PLATFORM_LIBRARIES} ${MOLTENVK_LIBRARY})
+     endif()
+ elseif (WIN32)
+-    set(PLATFORM_LIBRARIES winmm ws2_32)
++    # ws2_32 is linked at the end of citra_libretro (see src/citra_libretro/CMakeLists.txt):
++    # GNU ld resolves static libs left-to-right, and network/input_common come after this list.
++    set(PLATFORM_LIBRARIES )
+     if (MINGW)
+         # PSAPI is the Process Status API
+         set(PLATFORM_LIBRARIES ${PLATFORM_LIBRARIES} psapi imm32 version)
+--- a/externals/CMakeLists.txt
++++ b/externals/CMakeLists.txt
+@@ -369,6 +369,10 @@
+ endif()
+ target_compile_options(httplib INTERFACE -DCPPHTTPLIB_OPENSSL_SUPPORT)
+ target_link_libraries(httplib INTERFACE ${OPENSSL_LIBRARIES})
++if (WIN32)
++    # Static OpenSSL on MSYS2 needs these after its own archives on the link line.
++    target_link_libraries(httplib INTERFACE bcrypt crypt32 ws2_32)
++endif()
+ 
+ if (UNIX AND NOT APPLE)
+     add_subdirectory(gamemode EXCLUDE_FROM_ALL)
+--- a/src/common/file_util.cpp
++++ b/src/common/file_util.cpp
+@@ -47,6 +47,7 @@
+ #define fstat _fstat64
+ #elif defined(HAVE_LIBRETRO)
+ typedef struct _stat64 file_stat_t;
++#define fstat _fstat64
+ #else
+ typedef struct stat file_stat_t;
+ #endif
+--- a/src/input_common/CMakeLists.txt
++++ b/src/input_common/CMakeLists.txt
+@@ -45,6 +45,10 @@
+ create_target_directory_groups(input_common)
+ target_link_libraries(input_common PUBLIC citra_core PRIVATE citra_common ${Boost_LIBRARIES})
+ 
++if (WIN32)
++    target_link_libraries(input_common PRIVATE ws2_32)
++endif()
++
+ if (CITRA_USE_PRECOMPILED_HEADERS)
+     target_precompile_headers(input_common PRIVATE precompiled_headers.h)
+ endif()
+--- a/src/core/memory.h
++++ b/src/core/memory.h
+@@ -10,6 +10,7 @@
+ #include <boost/serialization/array.hpp>
+ #include <boost/serialization/vector.hpp>
+ #include "common/common_types.h"
++#include "core/fast_state.h"
+ #include "common/memory_ref.h"
+ #include "common/swap.h"
+ 
+@@ -133,9 +134,11 @@
+ private:
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+-        ar & pointers.refs;
+-        ar & attributes;
+-        ar & watchpoint_pages_map;
++        if (!Core::FastStateSkipPageTables) {
++            ar & pointers.refs;
++            ar & attributes;
++            ar & watchpoint_pages_map;
++        }
+         for (std::size_t i = 0; i < PAGE_TABLE_NUM_ENTRIES; i++) {
+             pointers.raw[i] = pointers.refs[i].GetPtr();
+         }
+@@ -269,6 +272,16 @@
+     explicit MemorySystem(Core::System& system);
+     ~MemorySystem();
+ 
++    /// RetroTool rewind: a contiguous guest RAM block that is part of a fast savestate.
++    struct FastStateRegion {
++        u8* data;
++        std::size_t size;
++    };
++
++    /// Returns the four guest RAM blocks serialized by fast savestates (VRAM, FCRAM,
++    /// N3DS extra RAM, DSP RAM), sized according to the current system model.
++    std::vector<FastStateRegion> GetFastStateRegions() const;
++
+     /**
+      * Maps an allocated buffer onto a region of the emulated process address space.
+      *
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -19,6 +19,7 @@
+ #include "core/arm/arm_interface.h"
+ #include "core/arm/exception_handler.h"
+ #include "core/core.h"
++#include "core/fast_state.h"
+ #ifdef ENABLE_GDBSTUB
+ #include "core/gdbstub/gdbstub.h"
+ #endif
+@@ -349,12 +350,14 @@
+     void serialize(Archive& ar, const unsigned int file_version) {
+         bool save_n3ds_ram = Settings::values.is_new_3ds.GetValue();
+         ar & save_n3ds_ram;
+-        ar& boost::serialization::make_binary_object(vram.get(), Memory::VRAM_SIZE);
+-        ar& boost::serialization::make_binary_object(
+-            fcram.get(), save_n3ds_ram ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE);
+-        ar& boost::serialization::make_binary_object(
+-            n3ds_extra_ram.get(), save_n3ds_ram ? Memory::N3DS_EXTRA_RAM_SIZE : 0);
+-        ar& boost::serialization::make_binary_object(dsp_ram.get(), Memory::DSP_RAM_SIZE);
++        if (!Core::FastStateSkipRawMemory) {
++            ar& boost::serialization::make_binary_object(vram.get(), Memory::VRAM_SIZE);
++            ar& boost::serialization::make_binary_object(
++                fcram.get(), save_n3ds_ram ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE);
++            ar& boost::serialization::make_binary_object(
++                n3ds_extra_ram.get(), save_n3ds_ram ? Memory::N3DS_EXTRA_RAM_SIZE : 0);
++            ar& boost::serialization::make_binary_object(dsp_ram.get(), Memory::DSP_RAM_SIZE);
++        }
+         ar & cache_marker;
+         ar & page_table_list;
+         // dsp is set from Core::System at startup
+@@ -403,6 +406,16 @@
+ MemorySystem::MemorySystem(Core::System& system) : impl(std::make_unique<Impl>(system)) {}
+ MemorySystem::~MemorySystem() = default;
+ 
++std::vector<MemorySystem::FastStateRegion> MemorySystem::GetFastStateRegions() const {
++    const bool new3ds = Settings::values.is_new_3ds.GetValue();
++    return {
++        {impl->vram.get(), Memory::VRAM_SIZE},
++        {impl->fcram.get(), new3ds ? Memory::FCRAM_N3DS_SIZE : Memory::FCRAM_SIZE},
++        {impl->n3ds_extra_ram.get(), new3ds ? Memory::N3DS_EXTRA_RAM_SIZE : 0},
++        {impl->dsp_ram.get(), Memory::DSP_RAM_SIZE},
++    };
++}
++
+ template <class Archive>
+ void MemorySystem::serialize(Archive& ar, const unsigned int file_version) {
+     ar&* impl.get();
+--- a/src/core/core.h
++++ b/src/core/core.h
+@@ -397,7 +397,17 @@
+ 
+     std::vector<u8> SaveStateBuffer() const;
+ 
++    /// RetroTool rewind: fast in-memory state (non-RAM archive + sparse RAM pages).
++    /// Writes into `out` (reusing its capacity) and returns the valid byte length.
++    std::size_t SaveStateBufferFast(std::vector<u8>& out) const;
++    /// Reverse-delta fast state: archive + old page contents changed since the previous snapshot.
++    std::size_t SaveStateBufferDelta(std::vector<u8>& out);
++    bool LoadStateBufferDelta(const u8* target_blob, std::size_t target_size,
++                              const u8* const* reverse_blobs, const std::size_t* reverse_sizes,
++                              std::size_t reverse_count);
++
+     bool LoadStateBuffer(std::vector<u8> buffer);
++    bool LoadStateBufferFast(std::vector<u8> buffer);
+ 
+     /// Applies any changes to settings to this core instance.
+     void ApplySettings();
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -32,6 +32,7 @@
+ #include "core/dumping/backend.h"
+ #include "core/file_sys/ncch_container.h"
+ #include "core/frontend/image_interface.h"
++#include "core/fast_state.h"
+ #ifdef ENABLE_GDBSTUB
+ #include "core/gdbstub/gdbstub.h"
+ #endif
+@@ -1013,9 +1014,15 @@
+     }
+ 
+     ar&* memory.get();
++    if (Archive::is_loading::value && Core::FastStateSkipRawMemory) {
++        Core::FastStateRestoreMemory();
++    }
+     ar&* kernel.get();
+     ar&* gpu.get();
+     ar & movie;
++    if (Archive::is_loading::value && Core::FastStateSkipPageTables) {
++        Core::FastStateRebuildPageTables();
++    }
+ 
+     // This needs to be set from somewhere - might as well be here!
+     if (Archive::is_loading::value) {
+--- a/src/core/savestate.cpp
++++ b/src/core/savestate.cpp
+@@ -2,8 +2,16 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <algorithm>
++#include <atomic>
+ #include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ #include <sstream>
++#include <thread>
++#include <xxhash.h>
++#include "audio_core/hle/hle.h"
+ #include <cryptopp/hex.h>
+ #include <fmt/ranges.h>
+ #include "common/archives.h"
+@@ -13,10 +21,18 @@
+ #include "common/swap.h"
+ #include "common/zstd_compression.h"
+ #include "core/core.h"
++#include "core/core_timing.h"
++#include "core/fast_state.h"
++#include "core/hle/kernel/kernel.h"
++#include "core/hle/kernel/process.h"
++#include "core/hle/service/fs/archive.h"
++#include "core/hle/service/service.h"
+ #include "core/loader/loader.h"
++#include "core/memory.h"
+ #include "core/movie.h"
+ #include "core/savestate.h"
+ #include "network/network.h"
++#include "video_core/gpu.h"
+ 
+ namespace Core {
+ 
+@@ -322,4 +338,1041 @@
+     return true;
+ }
+ 
++
++// ------------------------------------------------------------------------------------------------
++// RetroTool rewind: fast in-memory savestate.
++// The normal SaveStateBuffer() writes ~134 MB (Old 3DS) / ~266 MB (New 3DS) of guest RAM plus
++// large derived buffers (page tables, executable image, GSP VRAM backup, APT framebuffer backup)
++// into a boost archive and then zstd-compresses it, which takes ~0.55 s on the emulation thread.
++// This path skips those huge/derived buffers in the archive and stores the RAM blocks (and the
++// aux backup buffers) separately as sparse 4KB pages (only pages that are not all zero).
++// Page tables are rebuilt from the VMA maps after loading; CodeSet::memory is static program data
++// already present in guest RAM.
++// Blob layout (little-endian, packed):
++//   FastStateHeader, FastStateRegionDesc[region_count], non-memory payload,
++//   per region: bitmap, then one 4KB page per set bit.
++// The non-memory payload is a CST header followed by an uncompressed boost archive.
++// ------------------------------------------------------------------------------------------------
++
++bool FastStateSkipRawMemory = false;
++bool FastStateSkipPageTables = false;
++bool FastStateSkipCodeMemory = false;
++bool FastStateSkipAuxMemory = false;
++
++namespace {
++
++constexpr u32 FastStateMagic = 0x53465452; // 'RTFS'
++constexpr u32 FastStateVersion = 2;
++constexpr u32 FastStatePageSize = 4096;
++constexpr u32 FastStateChunkPages = 16;
++
++#pragma pack(push, 1)
++struct FastStateHeader {
++    u32 magic = FastStateMagic;
++    u32 version = FastStateVersion;
++    u32 region_count = 0;
++    u32 non_memory_size = 0;
++    u64 total_size = 0;
++    u64 reserved = 0;
++};
++
++struct FastStateRegionDesc {
++    u64 size = 0;
++    u64 bitmap_offset = 0;
++    u64 data_offset = 0;
++    u32 page_count = 0;
++    u32 bitmap_bytes = 0;
++    u32 data_pages = 0;
++    u32 kind = 0; // 0 = MemorySystem region, 1 = aux backup buffer
++    char name[32] = {};
++};
++#pragma pack(pop)
++static_assert(sizeof(FastStateHeader) == 32, "FastStateHeader size");
++static_assert(sizeof(FastStateRegionDesc) == 72, "FastStateRegionDesc size");
++
++struct AuxEntry {
++    std::string id;
++    unsigned char* data;
++    std::size_t size;
++};
++std::vector<AuxEntry> g_aux_regions;
++
++struct PendingFastLoad {
++    bool active = false;
++    const u8* blob = nullptr;
++    std::vector<FastStateRegionDesc> regions;
++};
++PendingFastLoad g_pending_fast_load;
++
++struct CollectedRegion {
++    std::string name;
++    const u8* data;
++    std::size_t size;
++    u32 kind;
++};
++
++void CopyRegionName(char (&dst)[32], const std::string& name) {
++    std::memset(dst, 0, sizeof(dst));
++    std::memcpy(dst, name.c_str(), std::min<std::size_t>(name.size(), sizeof(dst) - 1));
++}
++
++std::vector<CollectedRegion> CollectRegions(
++    const std::vector<Memory::MemorySystem::FastStateRegion>& mem) {
++    static const char* const mem_names[4] = {"memory.vram", "memory.fcram", "memory.n3ds_extra",
++                                             "memory.dsp"};
++    std::vector<CollectedRegion> out;
++    out.reserve(mem.size() + 16);
++    for (std::size_t i = 0; i < mem.size() && i < 4; ++i) {
++        out.push_back({mem_names[i], mem[i].data, mem[i].size, 0});
++    }
++    for (const FastStateAuxRegion& aux : FastStateGetAuxRegions()) {
++        out.push_back({aux.id, aux.data, aux.size, 1});
++    }
++    return out;
++}
++
++CSTHeader MakeCstHeader(u64 title_id) {
++    CSTHeader header{};
++    header.filetype = header_magic_bytes;
++    header.program_id = title_id;
++    std::string rev_bytes;
++    CryptoPP::StringSource ss(Common::g_scm_rev, true,
++                              new CryptoPP::HexDecoder(new CryptoPP::StringSink(rev_bytes)));
++    std::memset(header.revision.data(), 0, header.revision.size());
++    std::memcpy(header.revision.data(), rev_bytes.data(),
++                std::min(rev_bytes.size(), header.revision.size()));
++    header.time = std::chrono::duration_cast<std::chrono::seconds>(
++                      std::chrono::system_clock::now().time_since_epoch())
++                      .count();
++    const std::string build_fullname = Common::g_build_fullname;
++    std::memset(header.build_name.data(), 0, sizeof(header.build_name));
++    std::memcpy(header.build_name.data(), build_fullname.c_str(),
++                std::min(build_fullname.length(), sizeof(header.build_name) - 1));
++    const std::string build_version = Common::g_build_version;
++    std::memset(header.build_version.data(), 0, sizeof(header.build_version));
++    std::memcpy(header.build_version.data(), build_version.c_str(),
++                std::min(build_version.length(), sizeof(header.build_version) - 1));
++    return header;
++}
++
++bool PageIsZero(const u8* p, std::size_t n) {
++    static constexpr u8 zero[FastStatePageSize] = {};
++    return std::memcmp(p, zero, n) == 0;
++}
++
++template <typename Fn>
++void ParallelForChunks(u32 chunk_count, Fn&& fn) {
++    if (chunk_count == 0)
++        return;
++    static const unsigned configured_threads = [] {
++        unsigned hw = std::thread::hardware_concurrency();
++        unsigned n = hw ? hw : 4u;
++        if (const char* env = std::getenv("AZAHAR_FAST_STATE_THREADS")) {
++            const int v = std::atoi(env);
++            if (v > 0)
++                n = static_cast<unsigned>(v);
++        }
++        return std::min<unsigned>(16u, std::max<unsigned>(1u, n));
++    }();
++    unsigned n = configured_threads;
++    if (n > chunk_count)
++        n = chunk_count;
++    if (n <= 1) {
++        for (u32 c = 0; c < chunk_count; ++c)
++            fn(c);
++        return;
++    }
++    std::atomic<u32> next{0};
++    auto worker = [&]() {
++        for (;;) {
++            const u32 c = next.fetch_add(1);
++            if (c >= chunk_count)
++                break;
++            fn(c);
++        }
++    };
++    std::vector<std::thread> threads;
++    threads.reserve(n - 1);
++    for (unsigned i = 1; i < n; ++i)
++        threads.emplace_back(worker);
++    worker();
++    for (auto& t : threads)
++        t.join();
++}
++
++void WriteFastLog(const char* line) {
++    if (const char* path = std::getenv("AZAHAR_FAST_STATE_LOG")) {
++        if (path[0]) {
++            if (FILE* f = std::fopen(path, "a")) {
++                std::fputs(line, f);
++                std::fputc('\n', f);
++                std::fclose(f);
++            }
++        }
++    }
++}
++
++double MsSince(std::chrono::steady_clock::time_point a,
++               std::chrono::steady_clock::time_point b) {
++    return std::chrono::duration<double, std::milli>(b - a).count();
++}
++
++} // namespace
++
++void FastStateRegisterAuxRegion(const std::string& id, unsigned char* data, std::size_t size) {
++    for (AuxEntry& e : g_aux_regions) {
++        if (e.id == id) {
++            e.data = data;
++            e.size = size;
++            return;
++        }
++    }
++    g_aux_regions.push_back({id, data, size});
++}
++
++void FastStateUnregisterAuxRegion(const unsigned char* data) {
++    g_aux_regions.erase(
++        std::remove_if(g_aux_regions.begin(), g_aux_regions.end(),
++                       [data](const AuxEntry& e) { return e.data == data; }),
++        g_aux_regions.end());
++}
++
++std::vector<FastStateAuxRegion> FastStateGetAuxRegions() {
++    std::vector<FastStateAuxRegion> out;
++    out.reserve(g_aux_regions.size());
++    for (const AuxEntry& e : g_aux_regions) {
++        out.push_back({e.id, e.data, e.size});
++    }
++    return out;
++}
++
++void FastStateRestoreMemory() {
++    if (FastStateRestorePendingDeltaMemory())
++        return;
++    if (!g_pending_fast_load.active || g_pending_fast_load.blob == nullptr)
++        return;
++    System& system = System::GetInstance();
++    const std::vector<CollectedRegion> current =
++        CollectRegions(system.Memory().GetFastStateRegions());
++    const u8* blob = g_pending_fast_load.blob;
++    for (const FastStateRegionDesc& d : g_pending_fast_load.regions) {
++        const CollectedRegion* target = nullptr;
++        for (const CollectedRegion& cr : current) {
++            if (cr.kind == d.kind && cr.size == d.size &&
++                std::strncmp(cr.name.c_str(), d.name, sizeof(d.name) - 1) == 0) {
++                target = &cr;
++                break;
++            }
++        }
++        if (target == nullptr)
++            continue;
++        u8* base = const_cast<u8*>(target->data);
++        if (d.size > 0)
++            std::memset(base, 0, static_cast<std::size_t>(d.size));
++        const u8* bitmap = blob + d.bitmap_offset;
++        const u8* data = blob + d.data_offset;
++        u32 ordinal = 0;
++        for (u32 page = 0; page < d.page_count; ++page) {
++            const std::size_t off = static_cast<std::size_t>(page) * FastStatePageSize;
++            const std::size_t len =
++                std::min<std::size_t>(FastStatePageSize, static_cast<std::size_t>(d.size) - off);
++            if (bitmap[page >> 3] & (1u << (page & 7))) {
++                std::memcpy(base + off, data + static_cast<std::size_t>(ordinal) * FastStatePageSize,
++                            len);
++                ++ordinal;
++            }
++        }
++    }
++}
++
++std::size_t System::SaveStateBufferFast(std::vector<u8>& result) const {
++    using clock = std::chrono::steady_clock;
++    const auto t_start = clock::now();
++
++    std::ostringstream sstream{std::ios_base::binary};
++    FastStateSkipRawMemory = true;
++    FastStateSkipPageTables = true;
++    FastStateSkipCodeMemory = true;
++    FastStateSkipAuxMemory = true;
++    try {
++        oarchive oa{sstream};
++        oa&* this;
++    } catch (...) {
++        FastStateSkipRawMemory = false;
++        FastStateSkipPageTables = false;
++        FastStateSkipCodeMemory = false;
++        FastStateSkipAuxMemory = false;
++        throw;
++    }
++    FastStateSkipRawMemory = false;
++    FastStateSkipPageTables = false;
++    FastStateSkipCodeMemory = false;
++    FastStateSkipAuxMemory = false;
++    const std::string archive = sstream.str();
++    const auto t_archive = clock::now();
++
++    if (std::getenv("AZAHAR_FAST_STATE_DEBUG")) {
++        FastStateSkipRawMemory = true;
++        FastStateSkipPageTables = true;
++        FastStateSkipCodeMemory = true;
++        FastStateSkipAuxMemory = true;
++        auto measure = [&](const char* name, auto&& fn) {
++            std::ostringstream ss{std::ios_base::binary};
++            const auto t0 = clock::now();
++            try {
++                oarchive oa{ss};
++                fn(oa);
++            } catch (const std::exception& e) {
++                char eb[256];
++                std::snprintf(eb, sizeof(eb), "  part %s FAILED %s", name, e.what());
++                WriteFastLog(eb);
++                return;
++            }
++            const auto t1 = clock::now();
++            char buf[256];
++            std::snprintf(buf, sizeof(buf), "  part %s size=%zu ms=%.2f", name,
++                          ss.str().size(), MsSince(t0, t1));
++            WriteFastLog(buf);
++        };
++        measure("timing", [&](oarchive& oa) { oa&* timing; });
++        for (std::size_t i = 0; i < cpu_cores.size(); ++i) {
++            const std::string n = "cpu" + std::to_string(i);
++            measure(n.c_str(), [&](oarchive& oa) { oa&* cpu_cores[i]; });
++        }
++        measure("service_manager", [&](oarchive& oa) { oa&* service_manager; });
++        measure("archive_manager", [&](oarchive& oa) { oa&* archive_manager; });
++        if (auto* hle = dynamic_cast<AudioCore::DspHle*>(dsp_core.get())) {
++            measure("dsp_hle", [&](oarchive& oa) { oa&* hle; });
++        }
++        measure("memory_meta", [&](oarchive& oa) { oa&* memory; });
++        measure("kernel", [&](oarchive& oa) { oa&* kernel; });
++        measure("gpu", [&](oarchive& oa) { oa&* gpu; });
++        measure("movie", [&](oarchive& oa) { oa & movie; });
++        FastStateSkipRawMemory = false;
++        FastStateSkipPageTables = false;
++        FastStateSkipCodeMemory = false;
++        FastStateSkipAuxMemory = false;
++    }
++
++    const CSTHeader cst_header = MakeCstHeader(title_id);
++    std::vector<u8> non_memory;
++    non_memory.reserve(sizeof(cst_header) + archive.size());
++    non_memory.insert(non_memory.end(), reinterpret_cast<const u8*>(&cst_header),
++                      reinterpret_cast<const u8*>(&cst_header) + sizeof(cst_header));
++    non_memory.insert(non_memory.end(), reinterpret_cast<const u8*>(archive.data()),
++                      reinterpret_cast<const u8*>(archive.data()) + archive.size());
++
++    const std::vector<CollectedRegion> regions =
++        CollectRegions(memory->GetFastStateRegions());
++    const std::size_t region_count = regions.size();
++
++    struct RegionScan {
++        u32 page_count = 0;
++        u32 nonzero = 0;
++        std::vector<u8> bitmap;
++    };
++    std::vector<RegionScan> scans(region_count);
++    for (std::size_t r = 0; r < region_count; ++r) {
++        scans[r].page_count =
++            static_cast<u32>((regions[r].size + FastStatePageSize - 1) / FastStatePageSize);
++        scans[r].bitmap.assign((scans[r].page_count + 7) / 8, 0);
++    }
++
++    struct ChunkInfo {
++        u32 region;
++        u32 page0;
++        u32 page1;
++        u32 ordinal = 0;
++    };
++    std::vector<ChunkInfo> chunks;
++    for (std::size_t r = 0; r < region_count; ++r) {
++        for (u32 p0 = 0; p0 < scans[r].page_count; p0 += FastStateChunkPages) {
++            chunks.push_back({static_cast<u32>(r), p0,
++                              std::min(scans[r].page_count, p0 + FastStateChunkPages), 0});
++        }
++    }
++    ParallelForChunks(static_cast<u32>(chunks.size()), [&](u32 ci) {
++        const ChunkInfo& ch = chunks[ci];
++        const CollectedRegion& rg = regions[ch.region];
++        RegionScan& scan = scans[ch.region];
++        for (u32 page = ch.page0; page < ch.page1; ++page) {
++            const std::size_t off = static_cast<std::size_t>(page) * FastStatePageSize;
++            const std::size_t len = std::min<std::size_t>(FastStatePageSize, rg.size - off);
++            if (!PageIsZero(rg.data + off, len)) {
++                scan.bitmap[page >> 3] |= static_cast<u8>(1u << (page & 7));
++            }
++        }
++    });
++    for (std::size_t r = 0; r < region_count; ++r) {
++        u32 nz = 0;
++        for (u8 b : scans[r].bitmap)
++            nz += static_cast<u32>(__builtin_popcount(static_cast<unsigned>(b)));
++        scans[r].nonzero = nz;
++    }
++    const auto t_scan = clock::now();
++
++    std::vector<FastStateRegionDesc> descs(region_count);
++    for (std::size_t r = 0; r < region_count; ++r) {
++        descs[r].size = regions[r].size;
++        descs[r].page_count = scans[r].page_count;
++        descs[r].bitmap_bytes = static_cast<u32>(scans[r].bitmap.size());
++        descs[r].data_pages = scans[r].nonzero;
++        descs[r].kind = regions[r].kind;
++        CopyRegionName(descs[r].name, regions[r].name);
++    }
++    const std::size_t header_size = sizeof(FastStateHeader);
++    const std::size_t table_size = region_count * sizeof(FastStateRegionDesc);
++    u64 offset = header_size + table_size + non_memory.size();
++    for (std::size_t r = 0; r < region_count; ++r) {
++        descs[r].bitmap_offset = offset;
++        offset += scans[r].bitmap.size();
++    }
++    for (std::size_t r = 0; r < region_count; ++r) {
++        descs[r].data_offset = offset;
++        offset += static_cast<u64>(descs[r].data_pages) * FastStatePageSize;
++    }
++    const u64 total_size = offset;
++    if (result.size() < total_size)
++        result.resize(static_cast<std::size_t>(total_size));
++    FastStateHeader fh{};
++    fh.region_count = static_cast<u32>(region_count);
++    fh.non_memory_size = static_cast<u32>(non_memory.size());
++    fh.total_size = total_size;
++    std::memcpy(result.data(), &fh, sizeof(fh));
++    std::memcpy(result.data() + header_size, descs.data(), table_size);
++    std::memcpy(result.data() + header_size + table_size, non_memory.data(),
++                non_memory.size());
++    for (std::size_t r = 0; r < region_count; ++r) {
++        if (!scans[r].bitmap.empty())
++            std::memcpy(result.data() + descs[r].bitmap_offset, scans[r].bitmap.data(),
++                        scans[r].bitmap.size());
++    }
++
++    {
++        std::vector<u32> running(region_count, 0);
++        for (ChunkInfo& ch : chunks) {
++            ch.ordinal = running[ch.region];
++            const RegionScan& scan = scans[ch.region];
++            for (u32 page = ch.page0; page < ch.page1; ++page) {
++                if (scan.bitmap[page >> 3] & (1u << (page & 7)))
++                    ++running[ch.region];
++            }
++        }
++    }
++    ParallelForChunks(static_cast<u32>(chunks.size()), [&](u32 ci) {
++        const ChunkInfo& ch = chunks[ci];
++        const CollectedRegion& rg = regions[ch.region];
++        const RegionScan& scan = scans[ch.region];
++        const FastStateRegionDesc& d = descs[ch.region];
++        u32 ordinal = ch.ordinal;
++        for (u32 page = ch.page0; page < ch.page1; ++page) {
++            if (scan.bitmap[page >> 3] & (1u << (page & 7))) {
++                const std::size_t off = static_cast<std::size_t>(page) * FastStatePageSize;
++                const std::size_t len =
++                    std::min<std::size_t>(FastStatePageSize, rg.size - off);
++                std::memcpy(result.data() + static_cast<std::size_t>(d.data_offset) +
++                                static_cast<std::size_t>(ordinal) * FastStatePageSize,
++                            rg.data + off, len);
++                ++ordinal;
++            }
++        }
++    });
++    const auto t_end = clock::now();
++
++    char line[512];
++    std::snprintf(line, sizeof(line),
++                  "fast_save archive=%.2fms scan=%.2fms copy=%.2fms total=%.2fms state=%zu "
++                  "blob=%zu regions=%zu",
++                  MsSince(t_start, t_archive), MsSince(t_archive, t_scan), MsSince(t_scan, t_end),
++                  MsSince(t_start, t_end), non_memory.size(), result.size(), region_count);
++    WriteFastLog(line);
++    return static_cast<std::size_t>(total_size);
++}
++
++bool System::LoadStateBufferFast(std::vector<u8> buffer) {
++    if (buffer.size() < sizeof(FastStateHeader))
++        return false;
++    FastStateHeader hdr{};
++    std::memcpy(&hdr, buffer.data(), sizeof(hdr));
++    if (hdr.magic != FastStateMagic || hdr.version != FastStateVersion ||
++        hdr.total_size != buffer.size())
++        return false;
++    const std::size_t table_bytes =
++        static_cast<std::size_t>(hdr.region_count) * sizeof(FastStateRegionDesc);
++    if (sizeof(FastStateHeader) + table_bytes + static_cast<std::size_t>(hdr.non_memory_size) >
++        buffer.size())
++        return false;
++    if (hdr.non_memory_size < sizeof(CSTHeader))
++        return false;
++    std::vector<FastStateRegionDesc> descs(hdr.region_count);
++    std::memcpy(descs.data(), buffer.data() + sizeof(FastStateHeader), table_bytes);
++    const std::vector<CollectedRegion> current =
++        CollectRegions(memory->GetFastStateRegions());
++    for (const FastStateRegionDesc& d : descs) {
++        const u32 pages =
++            static_cast<u32>((d.size + FastStatePageSize - 1) / FastStatePageSize);
++        if (d.page_count != pages || d.bitmap_bytes != (pages + 7) / 8 || d.kind > 1)
++            return false;
++        if (d.bitmap_offset + d.bitmap_bytes > buffer.size())
++            return false;
++        if (d.data_offset + static_cast<u64>(d.data_pages) * FastStatePageSize > buffer.size())
++            return false;
++        if (d.kind == 0) {
++            bool found = false;
++            for (const CollectedRegion& cr : current) {
++                if (cr.kind == 0 && cr.size == d.size &&
++                    std::strncmp(cr.name.c_str(), d.name, sizeof(d.name) - 1) == 0) {
++                    found = true;
++                    break;
++                }
++            }
++            if (!found)
++                return false;
++        }
++    }
++    const u8* non_memory = buffer.data() + sizeof(FastStateHeader) + table_bytes;
++    CSTHeader cst{};
++    std::memcpy(&cst, non_memory, sizeof(cst));
++    if (cst.filetype != header_magic_bytes) {
++        LOG_ERROR(Core, "Fast state: invalid header");
++        return false;
++    }
++    if (cst.program_id != title_id) {
++        LOG_ERROR(Core, "Fast state isn't for the current game");
++        return false;
++    }
++    const std::string revision = fmt::format("{:02x}", fmt::join(cst.revision, ""));
++    if (revision != Common::g_scm_rev) {
++        LOG_ERROR(Core, "Fast state created from a different core revision");
++        return false;
++    }
++    std::string archive(
++        reinterpret_cast<const char*>(non_memory + sizeof(CSTHeader)),
++        static_cast<std::size_t>(hdr.non_memory_size) - sizeof(CSTHeader));
++    g_pending_fast_load = PendingFastLoad{};
++    g_pending_fast_load.active = true;
++    g_pending_fast_load.blob = buffer.data();
++    g_pending_fast_load.regions = descs;
++    FastStateSkipRawMemory = true;
++    FastStateSkipPageTables = true;
++    FastStateSkipCodeMemory = true;
++    FastStateSkipAuxMemory = true;
++    bool ok = false;
++    try {
++        std::istringstream sstream{std::move(archive), std::ios_base::binary};
++        iarchive ia{sstream};
++        ia&* this;
++        ok = true;
++    } catch (const std::exception& e) {
++        LOG_ERROR(Core, "Fast state load failed: {}", e.what());
++    }
++    FastStateSkipRawMemory = false;
++    FastStateSkipPageTables = false;
++    FastStateSkipCodeMemory = false;
++    FastStateSkipAuxMemory = false;
++    g_pending_fast_load.active = false;
++    g_pending_fast_load.blob = nullptr;
++    g_pending_fast_load.regions.clear();
++    return ok;
++}
++
++void FastStateRebuildPageTables() {
++    System& system = System::GetInstance();
++    if (!system.KernelRunning())
++        return;
++    for (const std::shared_ptr<Kernel::Process>& process : system.Kernel().GetProcessList()) {
++        if (process) {
++            process->vm_manager.RebuildPageTableForFastState();
++        }
++    }
++}
++
++// ------------------------------------------------------------------------------------------------
++// RetroTool rewind: reverse-delta fast snapshots.
++// A full sparse state in a real MK7 race is ~51 MB and changes ~3.4 MB (≈850 pages) per second.
++// Storing every snapshot in full costs 10 x 51 MB. Here each snapshot after the first stores only:
++//   its non-memory state (CST + boost archive, ~2 MB) and, for every page that differs from the
++//   previous snapshot, the OLD page content (reverse delta). Rewinding to snapshot k applies the
++//   old pages of snapshots n..k+1 to the live memory, then loads snapshot k's archive.
++// The oldest snapshot can simply be dropped: its old-page delta is no longer needed, unlike a
++// forward delta chain which would require rebasing.
++// A fixed shadow copy of the previous snapshot's memory (273 MB raw on New 3DS) is used to detect
++// changed pages. It replaces the per-snapshot raw page copies in the frontend.
++// ------------------------------------------------------------------------------------------------
++
++namespace {
++
++constexpr u32 FastDeltaMagic = 0x44465452; // 'RTFD'
++constexpr u32 FastDeltaVersion = 1;
++
++#pragma pack(push, 1)
++struct FastDeltaHeader {
++    u32 magic = FastDeltaMagic;
++    u32 version = FastDeltaVersion;
++    u32 record_count = 0;
++    u32 non_memory_size = 0;
++    u64 total_size = 0;
++    u64 reserved = 0;
++};
++
++struct FastDeltaRecord {
++    u32 region = 0;
++    u32 page = 0;
++    u32 flags = 0; // bit0: the OLD page is all zero (no 4096 data bytes follow)
++    u32 reserved = 0;
++};
++#pragma pack(pop)
++static_assert(sizeof(FastDeltaHeader) == 32, "FastDeltaHeader size");
++static_assert(sizeof(FastDeltaRecord) == 16, "FastDeltaRecord size");
++
++struct FastDeltaPart {
++    std::string name;
++    u32 kind = 0;
++    u64 offset = 0;
++    u64 size = 0;
++    u64 page_base = 0;
++    u32 page_count = 0;
++};
++
++struct FastDeltaMemory {
++    bool valid = false;
++    std::vector<u8> raw;
++    std::vector<FastDeltaPart> parts;
++    std::vector<u64> hashes; // XXH3_64bits per 4 KB page, in parts order
++};
++
++FastDeltaMemory g_delta_shadow;
++FastDeltaMemory g_pending_delta_memory;
++std::vector<FastDeltaRecord> g_delta_changed;
++
++void ComputeDeltaHashes(FastDeltaMemory& m) {
++    u64 total_pages = 0;
++    for (FastDeltaPart& p : m.parts) {
++        p.page_count =
++            static_cast<u32>((p.size + FastStatePageSize - 1) / FastStatePageSize);
++        p.page_base = total_pages;
++        total_pages += p.page_count;
++    }
++    m.hashes.resize(static_cast<std::size_t>(total_pages));
++    struct HashChunk {
++        u32 part;
++        u32 page0;
++        u32 page1;
++    };
++    std::vector<HashChunk> chunks;
++    for (std::size_t i = 0; i < m.parts.size(); ++i) {
++        const u32 pages = m.parts[i].page_count;
++        for (u32 p0 = 0; p0 < pages; p0 += 32)
++            chunks.push_back({static_cast<u32>(i), p0, std::min(pages, p0 + 32)});
++    }
++    ParallelForChunks(static_cast<u32>(chunks.size()), [&](u32 ci) {
++        const HashChunk& ch = chunks[ci];
++        const FastDeltaPart& part = m.parts[ch.part];
++        for (u32 page = ch.page0; page < ch.page1; ++page) {
++            const u64 off = part.offset + static_cast<u64>(page) * FastStatePageSize;
++            const std::size_t len = std::min<std::size_t>(
++                FastStatePageSize, static_cast<std::size_t>(part.size) -
++                                       static_cast<std::size_t>(page) * FastStatePageSize);
++            m.hashes[static_cast<std::size_t>(part.page_base) + page] =
++                XXH3_64bits(m.raw.data() + off, len);
++        }
++    });
++}
++
++FastDeltaMemory CaptureDeltaMemory() {
++    System& system = System::GetInstance();
++    const std::vector<CollectedRegion> regs = CollectRegions(system.Memory().GetFastStateRegions());
++    u64 total = 0;
++    for (const CollectedRegion& r : regs)
++        total += r.size;
++    FastDeltaMemory m;
++    m.raw.resize(static_cast<std::size_t>(total));
++    u64 off = 0;
++    for (const CollectedRegion& r : regs) {
++        m.parts.push_back({r.name, r.kind, off, r.size});
++        if (r.size)
++            std::memcpy(m.raw.data() + off, r.data, static_cast<std::size_t>(r.size));
++        off += r.size;
++    }
++    ComputeDeltaHashes(m);
++    m.valid = true;
++    return m;
++}
++
++bool ParseDeltaBlob(const u8* b, std::size_t n, FastDeltaHeader& h, const u8*& nonmem,
++                    const FastDeltaRecord*& recs, const u8*& olddata, std::size_t& oldbytes) {
++    if (b == nullptr || n < sizeof(FastDeltaHeader))
++        return false;
++    std::memcpy(&h, b, sizeof(h));
++    if (h.magic != FastDeltaMagic || h.version != FastDeltaVersion || h.total_size != n)
++        return false;
++    const u64 recbytes = static_cast<u64>(h.record_count) * sizeof(FastDeltaRecord);
++    const u64 nonoff = sizeof(FastDeltaHeader) + recbytes;
++    if (h.non_memory_size < sizeof(CSTHeader) || nonoff + h.non_memory_size > n)
++        return false;
++    recs = reinterpret_cast<const FastDeltaRecord*>(b + sizeof(FastDeltaHeader));
++    nonmem = b + nonoff;
++    olddata = nonmem + h.non_memory_size;
++    u64 bytes = 0;
++    for (u32 i = 0; i < h.record_count; ++i) {
++        if (recs[i].flags & ~1u)
++            return false;
++        if (!(recs[i].flags & 1u))
++            bytes += FastStatePageSize;
++    }
++    if (nonoff + h.non_memory_size + bytes > n)
++        return false;
++    oldbytes = static_cast<std::size_t>(bytes);
++    return true;
++}
++
++} // namespace
++
++void FastStateDeltaReset() {
++    g_delta_shadow = FastDeltaMemory{};
++    g_pending_delta_memory = FastDeltaMemory{};
++    g_delta_changed.clear();
++}
++
++bool FastStateRestorePendingDeltaMemory() {
++    if (!g_pending_delta_memory.valid)
++        return false;
++    System& system = System::GetInstance();
++    const std::vector<CollectedRegion> current =
++        CollectRegions(system.Memory().GetFastStateRegions());
++    for (const FastDeltaPart& part : g_pending_delta_memory.parts) {
++        for (const CollectedRegion& cr : current) {
++            if (cr.kind == part.kind && cr.size == part.size && cr.name == part.name) {
++                if (part.size)
++                    std::memcpy(const_cast<u8*>(cr.data),
++                                g_pending_delta_memory.raw.data() + part.offset,
++                                static_cast<std::size_t>(part.size));
++                break;
++            }
++        }
++    }
++    return true;
++}
++
++void FastStateDeltaSyncShadow() {
++    g_delta_shadow = CaptureDeltaMemory();
++    g_delta_changed.clear();
++}
++
++void FastStateDeltaCommit() {
++    if (g_delta_changed.empty())
++        return;
++    System& system = System::GetInstance();
++    const std::vector<CollectedRegion> regions =
++        CollectRegions(system.Memory().GetFastStateRegions());
++    if (!g_delta_shadow.valid)
++        return;
++    for (const FastDeltaRecord& rec : g_delta_changed) {
++        if (rec.region >= regions.size())
++            continue;
++        const CollectedRegion& rg = regions[rec.region];
++        // Shadow parts are matched by name+kind (region order is stable for a running game).
++        for (FastDeltaPart& p : g_delta_shadow.parts) {
++            if (p.kind == rg.kind && p.size == rg.size &&
++                p.name == rg.name) {
++                const u64 off = static_cast<u64>(rec.page) * FastStatePageSize;
++                const std::size_t len =
++                    std::min<std::size_t>(FastStatePageSize, static_cast<std::size_t>(p.size - off));
++                if (off < p.size)
++                {
++                    std::memcpy(g_delta_shadow.raw.data() + p.offset + off,
++                                rg.data + static_cast<std::size_t>(off), len);
++                    g_delta_shadow.hashes[p.page_base + rec.page] =
++                        XXH3_64bits(rg.data + static_cast<std::size_t>(off), len);
++                }
++                break;
++            }
++        }
++    }
++    g_delta_changed.clear();
++}
++
++std::size_t System::SaveStateBufferDelta(std::vector<u8>& result) {
++    using clock = std::chrono::steady_clock;
++    const auto t_start = clock::now();
++
++    std::ostringstream sstream{std::ios_base::binary};
++    FastStateSkipRawMemory = true;
++    FastStateSkipPageTables = true;
++    FastStateSkipCodeMemory = true;
++    FastStateSkipAuxMemory = true;
++    try {
++        oarchive oa{sstream};
++        oa&* this;
++    } catch (...) {
++        FastStateSkipRawMemory = false;
++        FastStateSkipPageTables = false;
++        FastStateSkipCodeMemory = false;
++        FastStateSkipAuxMemory = false;
++        throw;
++    }
++    FastStateSkipRawMemory = false;
++    FastStateSkipPageTables = false;
++    FastStateSkipCodeMemory = false;
++    FastStateSkipAuxMemory = false;
++    const std::string archive = sstream.str();
++    const auto t_archive = clock::now();
++
++    const CSTHeader cst_header = MakeCstHeader(title_id);
++    std::vector<u8> non_memory;
++    non_memory.reserve(sizeof(cst_header) + archive.size());
++    non_memory.insert(non_memory.end(), reinterpret_cast<const u8*>(&cst_header),
++                      reinterpret_cast<const u8*>(&cst_header) + sizeof(cst_header));
++    non_memory.insert(non_memory.end(), reinterpret_cast<const u8*>(archive.data()),
++                      reinterpret_cast<const u8*>(archive.data()) + archive.size());
++
++    const std::vector<CollectedRegion> regions =
++        CollectRegions(memory->GetFastStateRegions());
++    std::vector<FastDeltaRecord> records;
++    std::vector<u8> old_data;
++
++    bool need_init = !g_delta_shadow.valid;
++    std::vector<std::size_t> shadow_index(regions.size(), static_cast<std::size_t>(-1));
++    if (!need_init) {
++        for (std::size_t r = 0; r < regions.size(); ++r) {
++            for (std::size_t s = 0; s < g_delta_shadow.parts.size(); ++s) {
++                const FastDeltaPart& p = g_delta_shadow.parts[s];
++                if (p.kind == regions[r].kind && p.size == regions[r].size && p.name == regions[r].name) {
++                    shadow_index[r] = s;
++                    break;
++                }
++            }
++            if (shadow_index[r] == static_cast<std::size_t>(-1))
++                need_init = true;
++        }
++    }
++    if (need_init) {
++        g_delta_shadow = CaptureDeltaMemory();
++        g_delta_changed.clear();
++    } else {
++        struct DeltaRegionScan {
++            u32 page_count = 0;
++            std::vector<u8> changed;
++        };
++        std::vector<DeltaRegionScan> scans(regions.size());
++        struct DeltaChunk {
++            u32 region;
++            u32 page0;
++            u32 page1;
++        };
++        std::vector<DeltaChunk> chunks;
++        for (std::size_t r = 0; r < regions.size(); ++r) {
++            const u32 pages =
++                static_cast<u32>((regions[r].size + FastStatePageSize - 1) / FastStatePageSize);
++            scans[r].page_count = pages;
++            scans[r].changed.assign((pages + 7) / 8, 0);
++            for (u32 p0 = 0; p0 < pages; p0 += FastStateChunkPages)
++                chunks.push_back({static_cast<u32>(r), p0,
++                                  std::min(pages, p0 + FastStateChunkPages)});
++        }
++        ParallelForChunks(static_cast<u32>(chunks.size()), [&](u32 ci) {
++            const DeltaChunk& ch = chunks[ci];
++            const CollectedRegion& rg = regions[ch.region];
++            const FastDeltaPart& sp = g_delta_shadow.parts[shadow_index[ch.region]];
++            const u64* oldhashes = g_delta_shadow.hashes.data() + sp.page_base;
++            std::vector<u8>& changed = scans[ch.region].changed;
++            for (u32 page = ch.page0; page < ch.page1; ++page) {
++                const std::size_t off = static_cast<std::size_t>(page) * FastStatePageSize;
++                const std::size_t len = std::min<std::size_t>(FastStatePageSize, rg.size - off);
++                // Hash the live page and compare with the cached hash of the shadow page:
++                // only one memory read stream instead of memcmp(current, shadow).
++                if (XXH3_64bits(rg.data + off, len) != oldhashes[page])
++                    changed[page >> 3] |= static_cast<u8>(1u << (page & 7));
++            }
++        });
++        std::size_t rec_count = 0, old_count = 0;
++        for (std::size_t r = 0; r < regions.size(); ++r) {
++            const CollectedRegion& rg = regions[r];
++            const FastDeltaPart& sp = g_delta_shadow.parts[shadow_index[r]];
++            const u8* oldbase = g_delta_shadow.raw.data() + sp.offset;
++            for (u32 page = 0; page < scans[r].page_count; ++page) {
++                if (!(scans[r].changed[page >> 3] & (1u << (page & 7))))
++                    continue;
++                ++rec_count;
++                const std::size_t off = static_cast<std::size_t>(page) * FastStatePageSize;
++                const std::size_t len = std::min<std::size_t>(FastStatePageSize, rg.size - off);
++                if (!PageIsZero(oldbase + off, len))
++                    old_count += len;
++            }
++        }
++        records.reserve(rec_count);
++        old_data.reserve(old_count);
++        for (std::size_t r = 0; r < regions.size(); ++r) {
++            const CollectedRegion& rg = regions[r];
++            const FastDeltaPart& sp = g_delta_shadow.parts[shadow_index[r]];
++            const u8* oldbase = g_delta_shadow.raw.data() + sp.offset;
++            for (u32 page = 0; page < scans[r].page_count; ++page) {
++                if (!(scans[r].changed[page >> 3] & (1u << (page & 7))))
++                    continue;
++                const std::size_t off = static_cast<std::size_t>(page) * FastStatePageSize;
++                const std::size_t len = std::min<std::size_t>(FastStatePageSize, rg.size - off);
++                FastDeltaRecord rec;
++                rec.region = static_cast<u32>(r);
++                rec.page = page;
++                if (PageIsZero(oldbase + off, len)) {
++                    rec.flags = 1;
++                } else {
++                    rec.flags = 0;
++                    old_data.insert(old_data.end(), oldbase + off, oldbase + off + len);
++                }
++                records.push_back(rec);
++            }
++        }
++    }    const auto t_scan = clock::now();
++
++    const u64 total_size = sizeof(FastDeltaHeader) +
++                           static_cast<u64>(records.size()) * sizeof(FastDeltaRecord) +
++                           non_memory.size() + old_data.size();
++    if (result.size() < static_cast<std::size_t>(total_size))
++        result.resize(static_cast<std::size_t>(total_size));
++    FastDeltaHeader fh{};
++    fh.record_count = static_cast<u32>(records.size());
++    fh.non_memory_size = static_cast<u32>(non_memory.size());
++    fh.total_size = total_size;
++    std::memcpy(result.data(), &fh, sizeof(fh));
++    if (!records.empty())
++        std::memcpy(result.data() + sizeof(FastDeltaHeader), records.data(),
++                    records.size() * sizeof(FastDeltaRecord));
++    std::memcpy(result.data() + sizeof(FastDeltaHeader) +
++                    records.size() * sizeof(FastDeltaRecord),
++                non_memory.data(), non_memory.size());
++    if (!old_data.empty())
++        std::memcpy(result.data() + sizeof(FastDeltaHeader) +
++                        records.size() * sizeof(FastDeltaRecord) + non_memory.size(),
++                    old_data.data(), old_data.size());
++    g_delta_changed = records;
++    const auto t_end = clock::now();
++
++    char line[512];
++    std::snprintf(line, sizeof(line),
++                  "fast_delta archive=%.2fms scan=%.2fms finish=%.2fms total=%.2fms state=%zu "
++                  "blob=%zu records=%zu olddata=%zu shadow_valid=%d",
++                  MsSince(t_start, t_archive), MsSince(t_archive, t_scan), MsSince(t_scan, t_end),
++                  MsSince(t_start, t_end), non_memory.size(), static_cast<std::size_t>(total_size),
++                  records.size(), old_data.size(), g_delta_shadow.valid ? 1 : 0);
++    WriteFastLog(line);
++    return static_cast<std::size_t>(total_size);
++}
++
++bool System::LoadStateBufferDelta(const u8* target_blob, std::size_t target_size,
++                                  const u8* const* reverse_blobs,
++                                  const std::size_t* reverse_sizes, std::size_t reverse_count) {
++    using clock = std::chrono::steady_clock;
++    const auto t_start = clock::now();
++    FastDeltaHeader th{};
++    const u8* target_nonmem = nullptr;
++    const FastDeltaRecord* target_recs = nullptr;
++    const u8* target_old = nullptr;
++    std::size_t target_oldbytes = 0;
++    if (!ParseDeltaBlob(target_blob, target_size, th, target_nonmem, target_recs, target_old,
++                        target_oldbytes))
++        return false;
++    CSTHeader cst{};
++    std::memcpy(&cst, target_nonmem, sizeof(cst));
++    if (cst.filetype != header_magic_bytes || cst.program_id != title_id)
++        return false;
++    const std::string revision = fmt::format("{:02x}", fmt::join(cst.revision, ""));
++    if (revision != Common::g_scm_rev)
++        return false;
++    if (reverse_count > 0 && (reverse_blobs == nullptr || reverse_sizes == nullptr))
++        return false;
++
++    if (!g_delta_shadow.valid)
++        return false;
++    // The shadow is exactly the live memory captured after the last snapshot (AddSnapshotLocked
++    // is called just before rewinding). Move it instead of making another 273 MB copy.
++    FastDeltaMemory pending = std::move(g_delta_shadow);
++    g_delta_shadow = FastDeltaMemory{};
++    bool ok = true;
++    for (std::size_t bi = reverse_count; bi-- > 0;) {
++        FastDeltaHeader rh{};
++        const u8* rnonmem = nullptr;
++        const FastDeltaRecord* rrecs = nullptr;
++        const u8* rold = nullptr;
++        std::size_t roldbytes = 0;
++        if (!ParseDeltaBlob(reverse_blobs[bi], reverse_sizes[bi], rh, rnonmem, rrecs, rold,
++                            roldbytes)) {
++            ok = false;
++            break;
++        }
++        std::size_t cur = 0;
++        for (u32 ri = 0; ri < rh.record_count; ++ri) {
++            const FastDeltaRecord& rec = rrecs[ri];
++            if (rec.region >= pending.parts.size()) {
++                ok = false;
++                break;
++            }
++            const FastDeltaPart& part = pending.parts[rec.region];
++            const u64 poff = static_cast<u64>(rec.page) * FastStatePageSize;
++            if (poff >= part.size) {
++                ok = false;
++                break;
++            }
++            const std::size_t len =
++                std::min<std::size_t>(FastStatePageSize, static_cast<std::size_t>(part.size - poff));
++            if (rec.flags & 1u) {
++                std::memset(pending.raw.data() + part.offset + poff, 0, len);
++            } else {
++                if (cur + len > roldbytes) {
++                    ok = false;
++                    break;
++                }
++                std::memcpy(pending.raw.data() + part.offset + poff, rold + cur, len);
++                cur += len;
++            }
++        }
++        if (!ok)
++            break;
++    }
++    if (!ok) {
++        g_delta_shadow = std::move(pending);
++        return false;
++    }
++    // Reverse deltas changed some pages of the pending memory; refresh its page hashes so the
++    // next delta save compares against the restored state.
++    ComputeDeltaHashes(pending);
++    pending.valid = true;
++    g_pending_delta_memory = std::move(pending);
++    const auto t_apply = clock::now();
++
++    std::string archive(
++        reinterpret_cast<const char*>(target_nonmem + sizeof(CSTHeader)),
++        static_cast<std::size_t>(th.non_memory_size) - sizeof(CSTHeader));
++    FastStateSkipRawMemory = true;
++    FastStateSkipPageTables = true;
++    FastStateSkipCodeMemory = true;
++    FastStateSkipAuxMemory = true;
++    bool loaded = false;
++    try {
++        std::istringstream sstream{std::move(archive), std::ios_base::binary};
++        iarchive ia{sstream};
++        ia&* this;
++        loaded = true;
++    } catch (const std::exception& e) {
++        LOG_ERROR(Core, "Fast delta state load failed: {}", e.what());
++    }
++    FastStateSkipRawMemory = false;
++    FastStateSkipPageTables = false;
++    FastStateSkipCodeMemory = false;
++    FastStateSkipAuxMemory = false;
++    if (loaded) {
++        g_delta_shadow = std::move(g_pending_delta_memory);
++        g_delta_shadow.valid = true;
++        g_delta_changed.clear();
++    }
++    g_pending_delta_memory = FastDeltaMemory{};
++    const auto t_end = clock::now();
++    char line[256];
++    std::snprintf(line, sizeof(line), "fast_delta_load reverse=%zu apply=%.2fms total=%.2fms ok=%d",
++                  reverse_count, MsSince(t_start, t_apply), MsSince(t_start, t_end),
++                  loaded ? 1 : 0);
++    WriteFastLog(line);
++    return loaded;
++}
++
+ } // namespace Core
+--- a/src/core/fast_state.h
++++ b/src/core/fast_state.h
+@@ -0,0 +1,45 @@
++// Copyright 2026 Azahar Emulator Project
++// Licensed under GPLv2 or any later version
++// Refer to the LICENSE.txt file included.
++
++#pragma once
++
++#include <cstddef>
++#include <string>
++#include <vector>
++
++// RetroTool rewind support:
++// Fast in-memory savestates that skip the huge guest RAM blobs inside the boost archive and
++// store only non-zero 4KB pages separately (see core/savestate.cpp). While this flag is true,
++// MemorySystem::Impl::serialize() omits / does not consume VRAM, FCRAM, N3DS extra RAM and
++// DSP RAM. Only the fast save/load paths may set it.
++namespace Core {
++
++extern bool FastStateSkipRawMemory;
++extern bool FastStateSkipPageTables;
++extern bool FastStateSkipCodeMemory;
++extern bool FastStateSkipAuxMemory;
++
++/// Extra large mutable buffers that live outside MemorySystem (e.g. GSP VRAM backup banks,
++/// APT framebuffer backup). They are captured in the fast state next to guest RAM.
++struct FastStateAuxRegion {
++    std::string id;
++    unsigned char* data;
++    std::size_t size;
++};
++void FastStateRegisterAuxRegion(const std::string& id, unsigned char* data, std::size_t size);
++void FastStateUnregisterAuxRegion(const unsigned char* data);
++std::vector<FastStateAuxRegion> FastStateGetAuxRegions();
++
++/// Restores the pending fast-state RAM snapshot into the current MemorySystem.
++/// Called from System::serialize() while loading, right after the memory section.
++void FastStateRestoreMemory();
++bool FastStateRestorePendingDeltaMemory();
++void FastStateDeltaReset();
++void FastStateDeltaSyncShadow();
++void FastStateDeltaCommit();
++
++/// Rebuilds all process page tables from their VMA maps after a fast-state load.
++void FastStateRebuildPageTables();
++
++} // namespace Core
+--- a/src/core/hle/kernel/vm_manager.h
++++ b/src/core/hle/kernel/vm_manager.h
+@@ -185,6 +185,9 @@
+      */
+     void Unlock();
+ 
++    /// RetroTool rewind: rebuild this process' page table from vma_map (fast-state load).
++    void RebuildPageTableForFastState();
++
+ private:
+     using VMAIter = decltype(vma_map)::iterator;
+ 
+--- a/src/core/hle/kernel/vm_manager.cpp
++++ b/src/core/hle/kernel/vm_manager.cpp
+@@ -407,4 +407,15 @@
+ }
+ SERIALIZE_IMPL(VMManager)
+ 
++void VMManager::RebuildPageTableForFastState() {
++    if (!page_table)
++        return;
++    page_table->Clear();
++    for (const auto& [base, vma] : vma_map) {
++        if (vma.type == VMAType::BackingMemory) {
++            memory.MapMemoryRegion(*page_table, vma.base, vma.size, vma.backing_memory);
++        }
++    }
++}
++
+ } // namespace Kernel
+--- a/src/core/hle/kernel/process.cpp
++++ b/src/core/hle/kernel/process.cpp
+@@ -16,6 +16,7 @@
+ #include "common/logging/log.h"
+ #include "common/serialization/boost_vector.hpp"
+ #include "core/core.h"
++#include "core/fast_state.h"
+ #ifdef ENABLE_GDBSTUB
+ #include "core/gdbstub/gdbstub.h"
+ #endif
+@@ -86,7 +87,9 @@
+ template <class Archive>
+ void CodeSet::serialize(Archive& ar, const unsigned int) {
+     ar& boost::serialization::base_object<Object>(*this);
+-    ar & memory;
++    if (!Core::FastStateSkipCodeMemory) {
++        ar & memory;
++    }
+     ar & segments;
+     ar & entrypoint;
+     ar & name;
+--- a/src/core/hle/service/sm/sm.h
++++ b/src/core/hle/service/sm/sm.h
+@@ -60,6 +60,9 @@
+     // For IPC Recorder
+     std::string GetServiceNameByPortId(u32 port) const;
+ 
++    /// RetroTool diagnostic: log the serialized size/time of every registered service port.
++    void DebugLogServiceSizes() const;
++
+     template <typename T>
+     std::shared_ptr<T> GetService(const std::string& service_name) const {
+         static_assert(std::is_base_of_v<Kernel::SessionRequestHandler, T>,
+@@ -90,6 +93,9 @@
+     template <class Archive>
+     void save(Archive& ar, const unsigned int file_version) const {
+         DEBUG_SERIALIZATION_POINT;
++        if (std::getenv("AZAHAR_FAST_STATE_DEBUG")) {
++            DebugLogServiceSizes();
++        }
+         ar << registered_services;
+     }
+ 
+--- a/src/core/hle/service/sm/sm.cpp
++++ b/src/core/hle/service/sm/sm.cpp
+@@ -9,6 +9,11 @@
+ #include "core/hle/result.h"
+ #include "core/hle/service/sm/sm.h"
+ #include "core/hle/service/sm/srv.h"
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <sstream>
++#include "common/archives.h"
+ 
+ namespace Service::SM {
+ 
+@@ -20,6 +25,29 @@
+ 
+ ServiceManager::ServiceManager(Core::System& system) : system(system) {}
+ 
++void ServiceManager::DebugLogServiceSizes() const {
++    const char* path = std::getenv("AZAHAR_FAST_STATE_DEBUG_LOG");
++    if (!path || !path[0])
++        return;
++    FILE* f = std::fopen(path, "a");
++    if (!f)
++        return;
++    for (const auto& [name, port] : registered_services) {
++        std::ostringstream ss{std::ios_base::binary};
++        const auto t0 = std::chrono::steady_clock::now();
++        try {
++            oarchive oa{ss};
++            oa & port;
++        } catch (...) {
++            continue;
++        }
++        const auto t1 = std::chrono::steady_clock::now();
++        std::fprintf(f, "  service %s size=%zu ms=%.2f\n", name.c_str(), ss.str().size(),
++                     std::chrono::duration<double, std::milli>(t1 - t0).count());
++    }
++    std::fclose(f);
++}
++
+ void ServiceManager::InstallInterfaces(Core::System& system) {
+     ASSERT(system.ServiceManager().srv_interface.expired());
+ 
+--- a/src/core/hle/service/gsp/gsp_gpu.h
++++ b/src/core/hle/service/gsp/gsp_gpu.h
+@@ -15,6 +15,7 @@
+ #include "common/bit_field.h"
+ #include "common/common_types.h"
+ #include "core/hle/kernel/event.h"
++#include "core/fast_state.h"
+ #include "core/hle/kernel/hle_ipc.h"
+ #include "core/hle/service/gsp/gsp_command.h"
+ #include "core/hle/service/gsp/gsp_interrupt.h"
+@@ -131,8 +132,16 @@
+ class VramBackupHandler {
+ public:
+     VramBackupHandler() : system(Core::Global<Core::System>()) {
+-        for (auto& v : vram_backup) {
++        for (std::size_t i = 0; i < vram_backup.size(); i++) {
++            auto& v = vram_backup[i];
+             v.resize(VRAM_BACKUP_BANK_SIZE);
++            Core::FastStateRegisterAuxRegion("gsp.vram_backup." + std::to_string(i), v.data(),
++                                             v.size());
++        }
++    }
++    ~VramBackupHandler() {
++        for (const auto& v : vram_backup) {
++            Core::FastStateUnregisterAuxRegion(v.data());
+         }
+     }
+ 
+@@ -181,8 +190,10 @@
+ 
+     template <class Archive>
+     void serialize(Archive& ar, const unsigned int) {
+-        for (size_t i = 0; i < BANK_COUNT; i++) {
+-            ar& vram_backup[i];
++        if (!Core::FastStateSkipAuxMemory) {
++            for (size_t i = 0; i < BANK_COUNT; i++) {
++                ar& vram_backup[i];
++            }
+         }
+ 
+         ar & curr_state;
+--- a/src/core/hle/service/apt/applet_manager.h
++++ b/src/core/hle/service/apt/applet_manager.h
+@@ -14,6 +14,7 @@
+ #include <boost/serialization/shared_ptr.hpp>
+ #include <boost/serialization/vector.hpp>
+ #include "core/frontend/input.h"
++#include "core/fast_state.h"
+ #include "core/global.h"
+ #include "core/hle/kernel/event.h"
+ #include "core/hle/result.h"
+@@ -578,7 +579,9 @@
+         ar & home_menu_tid_to_start;
+         ar & capture_info_suspended_app;
+         ar & capture_info;
+-        ar & framebuffer_backup;
++        if (!Core::FastStateSkipAuxMemory) {
++            ar & framebuffer_backup;
++        }
+         ar & active_slot;
+         ar & last_library_launcher_slot;
+         ar & last_prepared_library_applet;
+--- a/src/core/hle/service/apt/applet_manager.cpp
++++ b/src/core/hle/service/apt/applet_manager.cpp
+@@ -1771,6 +1771,8 @@
+ }
+ 
+ AppletManager::AppletManager(Core::System& system) : system(system) {
++    Core::FastStateRegisterAuxRegion("apt.framebuffer_backup", framebuffer_backup.data(),
++                                     framebuffer_backup.size());
+     lock = system.Kernel().CreateMutex(false, "APT_U:Lock");
+     for (std::size_t slot = 0; slot < applet_slots.size(); ++slot) {
+         auto& slot_data = applet_slots[slot];
+@@ -1796,6 +1798,7 @@
+ }
+ 
+ AppletManager::~AppletManager() {
++    Core::FastStateUnregisterAuxRegion(framebuffer_backup.data());
+     system.CoreTiming().RemoveEvent(hle_applet_update_event);
+     system.CoreTiming().RemoveEvent(button_update_event);
+ }
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -532,7 +532,7 @@
+     // the HW renderer setup. Without this, failures (encrypted ROMs, bad files)
+     // are only detected in context_reset after retro_load_game already returned
+     // true, leaving the frontend stuck on a black screen.
+-    // GetLoader + LoadKernelMemoryMode only read ROM headers — no renderer needed.
++    // GetLoader + LoadKernelMemoryMode only read ROM headers 鈥?no renderer needed.
+     {
+         auto loader = Loader::GetLoader(LibRetro::settings.file_path);
+         if (!loader) {
+@@ -760,3 +760,174 @@
+ void retro_cheat_reset() {}
+ 
+ void retro_cheat_set(unsigned index, bool enabled, const char* code) {}
++
++// ---------------------------------------------------------------------------------------------
++// RetroTool rewind extension API. Not part of the libretro API; called directly by the frontend
++// when the core exports these symbols. retro_fast_state_save returns a pointer to an internal
++// buffer that stays valid until the next call; the caller must copy it.
++// ---------------------------------------------------------------------------------------------
++#if defined(_WIN32)
++#define RETROTOOL_FAST_EXPORT __declspec(dllexport)
++#else
++#define RETROTOOL_FAST_EXPORT __attribute__((visibility("default")))
++#endif
++
++static std::vector<u8> fast_savestate = {};
++
++extern "C" RETROTOOL_FAST_EXPORT const unsigned char* retro_fast_state_save(size_t* out_size,
++                                                                          int* out_ms) {
++    if (out_size)
++        *out_size = 0;
++    if (out_ms)
++        *out_ms = 0;
++    auto& system = Core::System::GetInstance();
++    if (!system.IsPoweredOn())
++        return nullptr;
++    if (!DrainAsyncOperations(system)) {
++        fast_savestate.clear();
++        return nullptr;
++    }
++    try {
++        const auto start = std::chrono::steady_clock::now();
++        const std::size_t length = system.SaveStateBufferFast(fast_savestate);
++        const auto end = std::chrono::steady_clock::now();
++        if (out_ms)
++            *out_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count());
++        if (out_size)
++            *out_size = length;
++        return fast_savestate.data();
++    } catch (const std::exception& e) {
++        LOG_ERROR(Frontend, "Fast state save failed: {}", e.what());
++        fast_savestate.clear();
++        return nullptr;
++    }
++}
++
++extern "C" RETROTOOL_FAST_EXPORT bool retro_fast_state_load(const unsigned char* data,
++                                                            size_t size) {
++    auto& system = Core::System::GetInstance();
++    if (!system.IsPoweredOn() || data == nullptr || size == 0)
++        return false;
++    if (!DrainAsyncOperations(system))
++        return false;
++    try {
++        std::vector<u8> buffer(data, data + size);
++        const auto start = std::chrono::steady_clock::now();
++        const bool ok = system.LoadStateBufferFast(std::move(buffer));
++        const auto end = std::chrono::steady_clock::now();
++        if (const char* path = std::getenv("AZAHAR_FAST_STATE_LOG")) {
++            if (path[0]) {
++                if (FILE* f = std::fopen(path, "a")) {
++                    std::fprintf(f, "fast_load total=%.2fms ok=%d\n",
++                                 std::chrono::duration<double, std::milli>(end - start).count(),
++                                 ok ? 1 : 0);
++                    std::fclose(f);
++                }
++            }
++        }
++        return ok;
++    } catch (const std::exception& e) {
++        LOG_ERROR(Frontend, "Fast state load failed: {}", e.what());
++        return false;
++    }
++}
++
++// Same as retro_fast_state_save but copies the blob directly into the caller's (pinned) buffer,
++// so the frontend does not need a second 23 MB managed copy on the emulation thread.
++extern "C" RETROTOOL_FAST_EXPORT bool retro_fast_state_save_into(unsigned char* dst, size_t cap,
++                                                               size_t* out_size, int* out_ms) {
++    if (out_size)
++        *out_size = 0;
++    if (out_ms)
++        *out_ms = 0;
++    auto& system = Core::System::GetInstance();
++    if (!system.IsPoweredOn())
++        return false;
++    if (!DrainAsyncOperations(system)) {
++        fast_savestate.clear();
++        return false;
++    }
++    try {
++        const auto start = std::chrono::steady_clock::now();
++        const std::size_t length = system.SaveStateBufferFast(fast_savestate);
++        const auto end = std::chrono::steady_clock::now();
++        if (out_ms)
++            *out_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count());
++        if (out_size)
++            *out_size = length;
++        if (dst == nullptr || cap < length)
++            return false;
++        std::memcpy(dst, fast_savestate.data(), length);
++        return true;
++    } catch (const std::exception& e) {
++        LOG_ERROR(Frontend, "Fast state save failed: {}", e.what());
++        fast_savestate.clear();
++        return false;
++    }
++}
++
++// ------------------------------------------------------------------------------------------------
++// RetroTool rewind: reverse-delta fast state exports (see core/savestate.cpp).
++// ------------------------------------------------------------------------------------------------
++static std::vector<u8> fast_delta_state = {};
++
++extern "C" RETROTOOL_FAST_EXPORT void retro_fast_state_delta_reset() {
++    Core::FastStateDeltaReset();
++}
++
++extern "C" RETROTOOL_FAST_EXPORT void retro_fast_state_delta_sync_shadow() {
++    Core::FastStateDeltaSyncShadow();
++}
++
++extern "C" RETROTOOL_FAST_EXPORT bool retro_fast_state_save_delta_into(unsigned char* dst,
++                                                                      size_t cap,
++                                                                      size_t* out_size,
++                                                                      int* out_ms) {
++    if (out_size)
++        *out_size = 0;
++    if (out_ms)
++        *out_ms = 0;
++    auto& system = Core::System::GetInstance();
++    if (!system.IsPoweredOn())
++        return false;
++    if (!DrainAsyncOperations(system))
++        return false;
++    try {
++        const auto start = std::chrono::steady_clock::now();
++        const std::size_t length = system.SaveStateBufferDelta(fast_delta_state);
++        const auto end = std::chrono::steady_clock::now();
++        if (out_ms)
++            *out_ms = static_cast<int>(
++                std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count());
++        if (out_size)
++            *out_size = length;
++        if (dst == nullptr || cap < length)
++            return false; // shadow NOT committed; frontend enlarges its buffer and retries
++        std::memcpy(dst, fast_delta_state.data(), length);
++        Core::FastStateDeltaCommit();
++        return true;
++    } catch (const std::exception& e) {
++        LOG_ERROR(Frontend, "Fast delta state save failed: {}", e.what());
++        return false;
++    }
++}
++
++extern "C" RETROTOOL_FAST_EXPORT bool retro_fast_state_restore_delta(
++    const unsigned char* target_blob, size_t target_size,
++    const unsigned char* const* reverse_blobs, const size_t* reverse_sizes,
++    size_t reverse_count) {
++    auto& system = Core::System::GetInstance();
++    if (!system.IsPoweredOn() || target_blob == nullptr || target_size == 0)
++        return false;
++    if (!DrainAsyncOperations(system))
++        return false;
++    try {
++        return system.LoadStateBufferDelta(target_blob, target_size, reverse_blobs, reverse_sizes,
++                                           reverse_count);
++    } catch (const std::exception& e) {
++        LOG_ERROR(Frontend, "Fast delta state restore failed: {}", e.what());
++        return false;
++    }
++}
+\ No newline at end of file
+--- a/src/citra_libretro/CMakeLists.txt
++++ b/src/citra_libretro/CMakeLists.txt
+@@ -82,6 +82,7 @@
+ 
+ if(MINGW)
+   target_link_libraries(citra_libretro PRIVATE crypt32)
++  target_link_options(citra_libretro PRIVATE -static)
+ endif()
+ 
+ if(IOS)
+--- a/src/network/CMakeLists.txt
++++ b/src/network/CMakeLists.txt
+@@ -27,6 +27,10 @@
+ 
+ target_link_libraries(network PRIVATE citra_common enet Boost::serialization httplib)
+ 
++if (WIN32)
++    target_link_libraries(network PRIVATE ws2_32 winmm crypt32)
++endif()
++
+ if (CITRA_USE_PRECOMPILED_HEADERS)
+     target_precompile_headers(network PRIVATE precompiled_headers.h)
+ endif()
+--- a/GIT-COMMIT
++++ b/GIT-COMMIT
+@@ -0,0 +1 @@
++fd4c9abd98345dbefff9cef07aadaf61ee1f683d
+--- a/GIT-TAG
++++ b/GIT-TAG
+@@ -0,0 +1 @@
++2127.0.1-ttrewind2

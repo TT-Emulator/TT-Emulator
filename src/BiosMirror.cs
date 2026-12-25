@@ -36,6 +36,11 @@ namespace RetroTool
                     "iplromxvi.dat", "cgrom.dat", "rom30.dat", "scsiexrom.dat", "scsiinrom.dat" } },
             new Spec { PlatformId = "xbox", SubDir = "xemu",
                 Names = new[] { "mcpx_1.0.bin", "Complex_4627v1.03.bin" } },
+            /* 2026-12-15：N-Gage 的 EKA2L1 libretro 核心强制把数据根放到 <system>\eka2l1，
+               retro_init 只在 eka2l1\firmware 里扫描固件；根目录 SYM.ROM 镜像过去（临时）。
+               注意：eka2l1\devices.yml、drives\、config.yml 是设备长期数据，不在 Names 里，不会被清理。 */
+            new Spec { PlatformId = "ngage", SubDir = Path.Combine("eka2l1", "firmware"),
+                Names = new[] { "SYM.ROM" } },
         };
 
         private static readonly object Lock = new object();

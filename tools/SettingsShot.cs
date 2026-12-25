@@ -91,11 +91,9 @@ namespace RetroTool
             for (int i = 0; i < list.Count; i++)
             {
                 Control a = list[i];
-                if (Container(a)) continue;
                 for (int j = i + 1; j < list.Count; j++)
                 {
                     Control b = list[j];
-                    if (Container(b)) continue;
                     Rectangle r = Rectangle.Intersect(a.Bounds, b.Bounds);
                     if (r.IsEmpty) continue;
                     long inter = (long)r.Width * r.Height;

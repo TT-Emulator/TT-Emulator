@@ -98,3 +98,10 @@ X68000\SugoiDennouClub\Sugoi Dennou Club (Japan) (Track 5).bin	35120064	4FFD782F
 X68000\SugoiDennouClub\Sugoi Dennou Club (Japan).cue	1261568	CE14D769D4BB48E1E556B5B4A3BC564BF72095EBBCC0E7F31F8CECFEBF8C7236	D:\迅雷云盘\Sugoi Dennou Club (Japan).zip	X68000 真实游戏（缺 BIOS 未启动）	Sugoi Dennou Club (Japan)
 Xbox\DeadOrAlive3-Taikenban\Dead or Alive 3 (Japan) (Taikenban).iso	7825162240	D29DB9FBBA4393FD2267FF780DA2F65DAB58F85915BC2A0C7599F834F41FFF49	D:\迅雷下载\Dead or Alive 3 (Japan) (Taikenban).zip	Xbox 真实游戏验收（40s 59.9fps）	Dead or Alive 3 体验版；redump 整盘 ISO（XDVDFS 在 0x18310000）
 Xbox\Dummy.xiso	131072	FA43239BCEE7B97CA62F007CC68487560A39E19F74F3DDE7486DB3F98DF8E471	(自制 128 KB)	Xbox 平台识别/缺文件提示	仅含 MICROSOFT*XBOX*MEDIA 标志，不是游戏
+WS\C\Final Fantasy IV (Japan).wsc	4194304	EC2204974B46729B18BA9D9831029B42B48EAACA5E484E2DCB5507121A1DE28F	用户提供	WS/C 真实游戏验收（画面/输入/即时存档/倒带）	Final Fantasy IV，WSC 日版，4 MB
+WS\C\Digital Monster - D-Project (Japan).wsc	4194304	A88C0E50C75547FE79F98D56A793B95D6B9D52E44D4C21448C0C6DBD1BBF0A8C	用户提供	WS/C 真实游戏验收（标题/世界地图）	Digital Monster D-Project，WSC 日版；按 START 出 ROM 自带「ハックされました」提示，疑似改造 ROM
+WS\one_last_lap.wsc	131072	959EC1AC80C794FF62E5B3660F245FA152118736B10935AA716AC3C14E531274	https://github.com/RegionallyFamous/SwanSong-Originals	WS/C homebrew 即时存档/倒带验收	SwanSong-Originals v3.3.0，开源 homebrew
+
+3DO\Sword  Sorcery (Japan).chd	136006330	B3E6A68587A9EB71C050D3EE0AA06E8DFC15EF570064DD1F0391A7C5326976F0	用户提供	3DO 真实 ROM 验收（原版 BIOS panafz10.bin + Kanji；CHD LZMA + chdman 识别）	Sword & Sorcery（ソード & ソーサリー）日版，已装原版 BIOS/Kanji；已到标题/片头，声音卡顿已修
+ATARI2600\Atlantis II (USA).a26	4096	40D430EDDFD294E56FC8DDD4956509244B2902CD14EDF23EC0064F9ED5BD73C1	用户提供	Atari 2600 真实 ROM 验收（Stella 核心）	Atlantis II（USA）4K 卡带；无 BIOS
+NGAGE\Call of Duty (USA Europe) (EnFrDeEsIt) (Review Kit 110) (v1.2).zip	23117732	536FA619CF54B10E1693FF8313DAC01B8A32FF68864FBF282C66D5E562BC66B5	用户提供	N-Gage 真实 ROM 验收（EKA2L1 libretro 核心）	Call of Duty（USA Europe）Review Kit 110 v1.2；含 system/apps 的 N-Gage 游戏包；已装 SYM.ROM 18,612,224 B，已跑出片头/主菜单/难度选择

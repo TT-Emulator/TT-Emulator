@@ -243,6 +243,9 @@ namespace RetroTool
             string id = (platformId ?? "").ToLowerInvariant();
             if (id == "ps") return "ps1";
             if (id == "ws") return "";
+            /* PCE 用 6 键 Avenue Pad 6 的线稿：仓库里的 pce.png 是标准 2 键手柄，
+               按上去没有 III~VI 的按钮位（2026-12-13）。 */
+            if (id == "pce") return "";
             return id;
         }
 
@@ -322,6 +325,8 @@ namespace RetroTool
                     _family = Family.Joystick; BuildNeoGeo(); break;
                 case "msx": case "x68000":
                     _family = Family.Joystick; BuildJoystick(); break;
+                case "pce":
+                    _family = Family.SimplePad; BuildPce6(); break;
                 default:
                     _family = Family.SimplePad; BuildSimplePad(); break;
             }
@@ -335,6 +340,24 @@ namespace RetroTool
             A("left", 0.16f, 0.50f); A("right", 0.28f, 0.50f);
             A("a", 0.74f, 0.48f); A("b", 0.82f, 0.56f);
             A("start", 0.53f, 0.68f); A("select", 0.47f, 0.68f);
+        }
+
+        /// <summary>
+        /// PCE Avenue Pad 6：底排从左到右 III、II、I（真机是 I/II/III 从右往左排），
+        /// 上排从左到右 IV、V、VI；Select / Run 在中间下方。
+        /// </summary>
+        private void BuildPce6()
+        {
+            A("up", 0.24f, 0.42f); A("down", 0.24f, 0.58f);
+            A("left", 0.18f, 0.50f); A("right", 0.30f, 0.50f);
+            A("a", 0.80f, 0.57f);   // I（右下）
+            A("b", 0.72f, 0.57f);   // II
+            A("y", 0.64f, 0.57f);   // III（左下）
+            A("x", 0.64f, 0.43f);   // IV
+            A("l", 0.72f, 0.43f);   // V
+            A("r", 0.80f, 0.43f);   // VI
+            A("select", 0.46f, 0.70f);
+            A("start", 0.54f, 0.70f);
         }
 
         private void BuildPlayStation()
@@ -891,16 +914,22 @@ namespace RetroTool
         {
             using (GraphicsPath body = new GraphicsPath())
             {
-                AddRound(body, new RectangleF(.20f * w, .38f * h, .60f * w, .30f * h), .08f * w);
+                AddRound(body, new RectangleF(.14f * w, .34f * h, .72f * w, .38f * h), .08f * w);
                 FillAndDraw(g, body, pen);
             }
-            DrawCross(g, pen, .26f, .53f, .052f, w, h);
-            DrawCircle(g, pen, .70f, .48f, .032f, w, h);
-            DrawCircle(g, pen, .78f, .56f, .032f, w, h);
-            DrawTextAt(g, "I", .70f, .48f, 6f, w, h);
-            DrawTextAt(g, "II", .78f, .56f, 6f, w, h);
-            DrawPill(g, pen, .46f, .64f, .030f, w, h);
-            DrawPill(g, pen, .54f, .64f, .030f, w, h);
+            DrawCross(g, pen, .24f, .50f, .056f, w, h);
+            /* 底排 III / II / I，上排 IV / V / VI（Avenue Pad 6 真机排列）。 */
+            DrawSixButtons(g, pen,
+                .64f, .57f, .72f, .57f, .80f, .57f,
+                .64f, .43f, .72f, .43f, .80f, .43f, w, h);
+            DrawTextAt(g, "III", .64f, .57f, 5f, w, h);
+            DrawTextAt(g, "II", .72f, .57f, 5f, w, h);
+            DrawTextAt(g, "I", .80f, .57f, 5f, w, h);
+            DrawTextAt(g, "IV", .64f, .43f, 5f, w, h);
+            DrawTextAt(g, "V", .72f, .43f, 5f, w, h);
+            DrawTextAt(g, "VI", .80f, .43f, 5f, w, h);
+            DrawPill(g, pen, .46f, .70f, .028f, w, h);
+            DrawPill(g, pen, .54f, .70f, .028f, w, h);
         }
 
         private void DrawSmsPad(Graphics g, Pen pen, Pen thin, int w, int h)

@@ -1,0 +1,265 @@
+diff --git a/src/citra_libretro/CMakeLists.txt b/src/citra_libretro/CMakeLists.txt
+index 59394b3..bbe7d71 100644
+--- a/src/citra_libretro/CMakeLists.txt
++++ b/src/citra_libretro/CMakeLists.txt
+@@ -49,7 +49,7 @@ target_compile_definitions(video_core PRIVATE HAVE_LIBRETRO)
+ target_compile_definitions(audio_core PRIVATE HAVE_LIBRETRO)
+ target_compile_definitions(input_common PRIVATE HAVE_LIBRETRO)
+ 
+-target_link_libraries(citra_libretro PRIVATE citra_common citra_core)
++target_link_libraries(citra_libretro PRIVATE citra_common citra_core network)
+ target_link_libraries(citra_libretro PRIVATE Boost::boost dds-ktx libretro tsl::robin_map)
+ if(ENABLE_VULKAN)
+   target_link_libraries(citra_libretro PRIVATE sirit vulkan-headers vma)
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index f2628bb..8a63216 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -5,10 +5,15 @@
+ #include <list>
+ #include <numeric>
+ #include <vector>
++#include <atomic>
++#include <chrono>
++#include <cstdio>
+ #include <math.h>
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string>
++#include <thread>
+ 
+ #ifdef ENABLE_OPENGL
+ #include "glad/glad.h"
+@@ -50,6 +55,10 @@
+ #include "core/hle/kernel/process.h"
+ #include "core/loader/loader.h"
+ #include "core/memory.h"
++#include "network/network.h"
++#include "network/room.h"
++#include "network/room_member.h"
++#include "network/verify_user.h"
+ 
+ #ifdef HAVE_LIBRETRO_VFS
+ #include <streams/file_stream_transforms.h>
+@@ -68,6 +77,113 @@ public:
+ 
+ CitraLibRetro* emu_instance;
+ 
++#if defined(_WIN32)
++#define RETROTOOL_LINK_EXPORT __declspec(dllexport)
++#else
++#define RETROTOOL_LINK_EXPORT __attribute__((visibility("default")))
++#endif
++
++namespace {
++struct RetroLocalLinkState {
++    int role = 0;
++    bool room_created = false;
++};
++
++RetroLocalLinkState g_retro_local_link;
++bool g_retro_network_ready = false;
++}
++
++// Defined in nwm_uds.cpp, counted only while a room member is connected.
++extern std::atomic<unsigned long long> g_retro_local_link_tx;
++extern std::atomic<unsigned long long> g_retro_local_link_rx;
++
++static void RetireRetroLocalLink() {
++    const bool dbg = std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr;
++    if (dbg) std::fprintf(stderr, "[rtll] retire enter role=%d room_created=%d\n", g_retro_local_link.role, g_retro_local_link.room_created ? 1 : 0);
++    if (auto member = Network::GetRoomMember().lock()) {
++        if (dbg) std::fprintf(stderr, "[rtll] member state=%d connected=%d\n", static_cast<int>(member->GetState()), member->IsConnected() ? 1 : 0);
++        if (member->IsConnected()) {
++            member->Leave();
++            if (dbg) std::fprintf(stderr, "[rtll] member left\n");
++        }
++    }
++    if (g_retro_local_link.room_created) {
++        if (auto room = Network::GetRoom().lock()) {
++            if (room->GetState() == Network::Room::State::Open) {
++                room->Destroy();
++                if (dbg) std::fprintf(stderr, "[rtll] room destroyed\n");
++            }
++        }
++    }
++    g_retro_local_link.role = 0;
++    g_retro_local_link.room_created = false;
++}
++
++extern "C" RETROTOOL_LINK_EXPORT bool retro_local_link_start(int role, int port, unsigned int token) {
++    if (!g_retro_network_ready) return false;
++    if (role < 1 || role > 2 || port <= 0 || port > 65535) return false;
++    if (g_retro_local_link.role == role) return true;
++    if (g_retro_local_link.role != 0) RetireRetroLocalLink();
++
++    auto room = Network::GetRoom().lock();
++    auto member = Network::GetRoomMember().lock();
++    if (!room || !member) return false;
++
++    if (role == 1) {
++        if (room->GetState() == Network::Room::State::Open) room->Destroy();
++        if (!room->Create("RetroTool 3DS Local", "RetroTool local two-window wireless",
++                          "127.0.0.1", static_cast<u16>(port), "", 2, "RetroTool-P1", "", 0,
++                          std::make_unique<Network::VerifyUser::NullBackend>(), {})) {
++            LOG_ERROR(Frontend, "3DS local link: could not create room on port {}", port);
++            return false;
++        }
++        g_retro_local_link.room_created = true;
++    }
++
++    const std::string nickname = (role == 1) ? "RetroTool-P1" : "RetroTool-P2";
++    char console_hash[64]{};
++    std::snprintf(console_hash, sizeof(console_hash), "retro-local-%08X-%d", token, role);
++    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
++    while (std::chrono::steady_clock::now() < deadline) {
++        member->Join(nickname, console_hash, "127.0.0.1", static_cast<u16>(port), 0,
++                     Network::NoPreferredMac, "", "");
++        const auto attempt_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
++        while (std::chrono::steady_clock::now() < attempt_deadline) {
++            const auto state = member->GetState();
++            if (state == Network::RoomMember::State::Joined ||
++                state == Network::RoomMember::State::Moderator) {
++                g_retro_local_link.role = role;
++                LOG_INFO(Frontend, "3DS local link: role={} port={} joined", role, port);
++                return true;
++            }
++            if (state == Network::RoomMember::State::Idle) break;
++            std::this_thread::sleep_for(std::chrono::milliseconds(5));
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    LOG_ERROR(Frontend, "3DS local link: role={} port={} join timed out", role, port);
++    RetireRetroLocalLink();
++    return false;
++}
++
++extern "C" RETROTOOL_LINK_EXPORT void retro_local_link_stop() {
++    if (std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr) std::fprintf(stderr, "[rtll] stop export called\n");
++    RetireRetroLocalLink();
++}
++
++extern "C" RETROTOOL_LINK_EXPORT void retro_local_link_stats(uint64_t* tx, uint64_t* rx,
++                                                              int* role, int* member_state) {
++    if (tx) *tx = g_retro_local_link_tx.load(std::memory_order_relaxed);
++    if (rx) *rx = g_retro_local_link_rx.load(std::memory_order_relaxed);
++    if (role) *role = g_retro_local_link.role;
++    if (member_state) {
++        *member_state = 0;
++        if (auto member = Network::GetRoomMember().lock()) {
++            *member_state = static_cast<int>(member->GetState());
++        }
++    }
++}
++
+ void retro_init() {
+     emu_instance = new CitraLibRetro();
+     Common::Log::LibRetroStart(LibRetro::GetLoggingBackend());
+@@ -88,6 +204,10 @@ void retro_init() {
+         std::make_shared<Frontend::ImageInterface>());
+ 
+     LibRetro::Input::Init();
++    g_retro_network_ready = Network::Init();
++    if (!g_retro_network_ready) {
++        LOG_ERROR(Frontend, "Network::Init failed (3DS local link unavailable)");
++    }
+ }
+ 
+ void retro_deinit() {
+@@ -100,7 +220,18 @@ void retro_deinit() {
+ 
+     delete emu_instance;
+ 
++    if (g_retro_network_ready) {
++        if (std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr) std::fprintf(stderr, "[rtll] deinit network cleanup begin\n");
++        RetireRetroLocalLink();
++        if (std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr) std::fprintf(stderr, "[rtll] deinit Network::Shutdown begin\n");
++        Network::Shutdown();
++        if (std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr) std::fprintf(stderr, "[rtll] deinit Network::Shutdown done\n");
++        g_retro_network_ready = false;
++    }
++
++    if (std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr) std::fprintf(stderr, "[rtll] deinit Log::Stop begin\n");
+     Common::Log::Stop();
++    if (std::getenv("RETROTOOL_3DSLINK_LOG") != nullptr) std::fprintf(stderr, "[rtll] deinit done\n");
+ }
+ 
+ unsigned retro_api_version() {
+@@ -930,4 +1061,4 @@ extern "C" RETROTOOL_FAST_EXPORT bool retro_fast_state_restore_delta(
+         LOG_ERROR(Frontend, "Fast delta state restore failed: {}", e.what());
+         return false;
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/core/hle/service/dlp/dlp_clt_base.cpp b/src/core/hle/service/dlp/dlp_clt_base.cpp
+index 335d66d..a04c3b5 100644
+--- a/src/core/hle/service/dlp/dlp_clt_base.cpp
++++ b/src/core/hle/service/dlp/dlp_clt_base.cpp
+@@ -569,6 +569,8 @@ void DLP_Clt_Base::CacheBeaconTitleInfo(Network::WifiPacket& beacon) {
+         reinterpret_cast<DLPBroadcastPacket5*>(broadcast_packet_idx_buf[4].data());
+ 
+     // apply title filter
++    LOG_INFO(Service_DLP, "title filter={:016x} broadcast={:016x}",
++             static_cast<u64>(scan_title_id_filter), static_cast<u64>(broad_pk1->child_title_id));
+     if (scan_title_id_filter && broad_pk1->child_title_id != scan_title_id_filter) {
+         LOG_WARNING(Service_DLP, "Got title info, but it did not match title id filter");
+         return;
+diff --git a/src/core/hle/service/dlp/dlp_srvr.cpp b/src/core/hle/service/dlp/dlp_srvr.cpp
+index c7b23c3..71c79be 100644
+--- a/src/core/hle/service/dlp/dlp_srvr.cpp
++++ b/src/core/hle/service/dlp/dlp_srvr.cpp
+@@ -106,6 +106,12 @@ bool DLP_SRVR::CacheContentFileInMemory(u32 process_id) {
+ 
+     if (file_result.Failed()) {
+         LOG_ERROR(Service_DLP, "Could not open DLP child archive");
++        // RetroTool (TT): a directly-loaded CXI (no game-card CCI container) has no
++        // DLP child archive. Multi-card local play still needs the title id in the
++        // DLP broadcast so peers' title-id filter accepts the group; no download
++        // payload is actually transferred when every player has a game card.
++        title_broadcast_info.title_id =
++            (title_info->program_id & 0xFFFFFFFF) | DLP_CHILD_TID_HIGH;
+         return false;
+     }
+ 
+diff --git a/src/core/hle/service/nwm/nwm_uds.cpp b/src/core/hle/service/nwm/nwm_uds.cpp
+index 8285ef4..ff85054 100644
+--- a/src/core/hle/service/nwm/nwm_uds.cpp
++++ b/src/core/hle/service/nwm/nwm_uds.cpp
+@@ -3,6 +3,7 @@
+ // Refer to the LICENSE.txt file included.
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cstring>
+ #include <boost/serialization/list.hpp>
+ #include <boost/serialization/map.hpp>
+@@ -30,6 +31,11 @@
+ SERIALIZE_EXPORT_IMPL(Service::NWM::NWM_UDS)
+ SERVICE_CONSTRUCT_IMPL(Service::NWM::NWM_UDS)
+ 
++// RetroTool (TT): inexpensive counters for the libretro local-link diagnostic export.
++// Only incremented while a room member is actually connected; zero otherwise.
++std::atomic<unsigned long long> g_retro_local_link_tx{0};
++std::atomic<unsigned long long> g_retro_local_link_rx{0};
++
+ namespace Service::NWM {
+ 
+ template <class Archive>
+@@ -85,6 +91,7 @@ void SendPacket(Network::WifiPacket& packet) {
+ 
+             packet.transmitter_address = room_member->GetMacAddress();
+             room_member->SendWifiPacket(packet);
++            g_retro_local_link_tx.fetch_add(1, std::memory_order_relaxed);
+         }
+     }
+ }
+@@ -551,6 +558,7 @@ void NWM_UDS::HandleDataFrame(const Network::WifiPacket& packet) {
+ 
+ /// Callback to parse and handle a received wifi packet.
+ void NWM_UDS::OnWifiPacketReceived(const Network::WifiPacket& packet) {
++    g_retro_local_link_rx.fetch_add(1, std::memory_order_relaxed);
+     if (!initialized) {
+         return;
+     }

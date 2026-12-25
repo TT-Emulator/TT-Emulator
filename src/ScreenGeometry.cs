@@ -5,13 +5,53 @@ using System.Drawing.Drawing2D;
 namespace RetroTool
 {
     /// <summary>
-    /// 双屏（NDS / 3DS）在核心输出帧里的上屏/下屏矩形。
-    /// 这两台机器的屏幕尺寸不同，前端不能假设“上下各一半、宽度相同”。
+    /// 双屏（NDS / 3DS / WiiU）在核心输出帧里的上屏/下屏矩形。
+    /// 这几台机器的屏幕尺寸不同，前端不能假设“上下各一半、宽度相同”。
     /// </summary>
     internal static class ScreenGeometry
     {
+        /// <summary>Wii U GamePad 画面原生分辨率（真机 854×480）。</summary>
+        public const int WiiUGamePadWidth = 854;
+        public const int WiiUGamePadHeight = 480;
+
         /// <summary>
-        /// 上屏矩形（帧坐标）。3DS 的上屏是 400×240（5:3），NDS 是 256×192（4:3）。
+        /// WiiU 的兼容布局：电视在左、PAD 在右，两者都按原生分辨率放在同一帧里
+        /// （帧宽 ≈ 2134，高 720）。用比例判定，避免分辨率倍率变化时误判。
+        /// </summary>
+        public static bool IsWiiUTwoScreenFrame(Bitmap frame)
+        {
+            if (frame == null || frame.Width < 2 || frame.Height < 2) return false;
+            return frame.Width >= (int)(frame.Height * 2.0);
+        }
+
+        /// <summary>WiiU 电视画面在核心帧里的矩形（左半边，占满帧高）。</summary>
+        public static Rectangle WiiUTvRect(Bitmap frame)
+        {
+            if (frame == null || frame.Width < 2 || frame.Height < 2) return Rectangle.Empty;
+            if (!IsWiiUTwoScreenFrame(frame)) return new Rectangle(0, 0, frame.Width, frame.Height);
+            int padW = WiiUPadWidth(frame.Height);
+            return new Rectangle(0, 0, Math.Max(1, frame.Width - padW), frame.Height);
+        }
+
+        /// <summary>WiiU GamePad 画面在核心帧里的矩形（右侧 854×480，垂直居中）。</summary>
+        public static Rectangle WiiUPadRect(Bitmap frame)
+        {
+            if (frame == null || frame.Width < 2 || frame.Height < 2) return Rectangle.Empty;
+            if (!IsWiiUTwoScreenFrame(frame)) return new Rectangle(0, 0, frame.Width, frame.Height);
+            int padH = Math.Min(frame.Height, WiiUGamePadHeight);
+            int padW = WiiUPadWidth(frame.Height);
+            return new Rectangle(Math.Max(0, frame.Width - padW), (frame.Height - padH) / 2, padW, padH);
+        }
+
+        private static int WiiUPadWidth(int frameHeight)
+        {
+            int padH = Math.Min(Math.Max(1, frameHeight), WiiUGamePadHeight);
+            return Math.Max(1, (int)Math.Round((double)padH * WiiUGamePadWidth / WiiUGamePadHeight));
+        }
+
+        /// <summary>
+        /// 上屏矩形（帧坐标）。3DS 的上屏是 400×240（5:3），NDS 是 256×192（4:3），
+        /// WiiU 是电视画面（帧左侧）。
         /// </summary>
         public static Rectangle TopRect(Bitmap frame, RetroPlatform platform)
         {
@@ -19,6 +59,8 @@ namespace RetroTool
 
             int w = frame.Width;
             int h = frame.Height;
+
+            if (platform == RetroPlatform.WiiU) return WiiUTvRect(frame);
 
             if (platform == RetroPlatform.ThreeDS)
             {
@@ -38,6 +80,8 @@ namespace RetroTool
 
             int w = frame.Width;
             int h = frame.Height;
+
+            if (platform == RetroPlatform.WiiU) return WiiUPadRect(frame);
 
             if (platform == RetroPlatform.ThreeDS)
             {

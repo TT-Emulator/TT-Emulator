@@ -72,7 +72,8 @@ namespace RetroTool
 
             _status = new Label();
             _status.SetBounds(Dpi.S(16), Dpi.S(212), Dpi.S(688), Dpi.S(56));
-            _status.Text = "选择一个 .wux/.wud，密钥会先从本机密钥库自动匹配。";
+            _status.Text = "选择一个 .wux/.wud，密钥会先从本机密钥库自动匹配。\r\n" +
+                "输出默认放在：程序目录\\game\\WiiU\\WUA（可在 系统设置 → WiiU → 数据目录 修改）。";
             Controls.Add(_status);
 
             _start = new Button();
@@ -130,6 +131,19 @@ namespace RetroTool
             return true;
         }
 
+        private static string DefaultOutputPath(string input)
+        {
+            try
+            {
+                return Path.Combine(PlatformData.OutputDir(PlatformData.WiiUId),
+                    Path.GetFileNameWithoutExtension(input) + ".wua");
+            }
+            catch
+            {
+                return Path.ChangeExtension(input, ".wua");
+            }
+        }
+
         private void BrowseInput()
         {
             using (OpenFileDialog dlg = new OpenFileDialog())
@@ -140,8 +154,7 @@ namespace RetroTool
                 _input.Text = dlg.FileName;
                 if (string.IsNullOrEmpty(_output.Text))
                 {
-                    _output.Text = Path.Combine(Path.GetDirectoryName(dlg.FileName),
-                        Path.GetFileNameWithoutExtension(dlg.FileName) + ".wua");
+                    _output.Text = DefaultOutputPath(dlg.FileName);
                 }
                 RefreshKeys();
             }
@@ -157,6 +170,10 @@ namespace RetroTool
                     ? Path.GetFileNameWithoutExtension(_input.Text) + ".wua"
                     : Path.GetFileName(_output.Text);
                 string dir = string.IsNullOrEmpty(_output.Text) ? null : Path.GetDirectoryName(_output.Text);
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+                {
+                    try { dir = PlatformData.OutputDir(PlatformData.WiiUId); } catch { }
+                }
                 if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 _output.Text = dlg.FileName;

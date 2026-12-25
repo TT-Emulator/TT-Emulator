@@ -20,13 +20,14 @@ namespace RetroTool
             if (File.Exists(card)) File.Delete(card);
             MemoryCardManager.Create(card, false);
 
+            /* 旧 core.* 选择传进来也必须被忽略：2026-12-20 起固定核心为 Beetle PSX。 */
             Dictionary<string, string> sel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             sel["ps"] = "pcsx_rearmed_libretro.dll";
             using (SystemSettingsForm f = new SystemSettingsForm(ScaleMode.Fit, InactiveMode.None, 100, "", true,
                 GbDisplay.AutoModel, GbDisplay.DefaultPalette, true, true, null,
                 "Top/Bottom", 0, "Touch", "DS", true, "Split", "", true, "Cubic", false, false, false,
                 false, false, false, "off", 100, true, "none", "", false, "", 2.8f, 6.0f,
-                "480x272", "JIT", false, true, true, sel, card, 2, 3, true))
+                "480x272", "JIT", false, true, true, sel, card, psCard2: null, pad1Index: 2, pad2Index: 3, rumbleEnabled: true))
             {
                 f.Show();
                 Application.DoEvents();
@@ -71,9 +72,13 @@ namespace RetroTool
                     }
                 }
                 typeof(SystemSettingsForm).GetMethod("BtnOkClick", Flags).Invoke(f, new object[] { null, EventArgs.Empty });
-                string picked;
-                f.ResultCoreSelections.TryGetValue("ps", out picked);
-                Console.WriteLine("result_core_ps=" + picked);
+                CoreRegistry.CoreDisplayInfo info = CoreRegistry.GetDisplayInfo("ps");
+                Console.WriteLine("result_core_ps=" + Path.GetFileName(CoreRegistry.CorePath("ps") ?? "") + " version=" + info.Version + " modifier=" + info.Modifier);
+                if (!string.Equals(Path.GetFileName(CoreRegistry.CorePath("ps") ?? ""), "mednafen_psx_libretro.dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("FAIL: old core.* selection was not ignored");
+                    Environment.ExitCode = 1;
+                }
                 f.Close();
             }
             Console.WriteLine("card=" + new FileInfo(card).Length);

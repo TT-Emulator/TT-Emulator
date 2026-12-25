@@ -29,7 +29,7 @@ namespace RetroTool
             Check(Array.IndexOf(Actions.GameActionsFor("gba"), Actions.X) < 0, "GBA 没有 X/Y");
             Check(Actions.GameActionsFor("gba").Length == 10, "GBA 10 项（含 L/R）");
             Check(Actions.GameActionsFor("nds").Length == 12, "NDS 12 项（ABXY+LR）");
-            Check(Actions.GameActionsFor("3ds").Length == 23, "3DS 23 项（12 游戏键 + 4 摇杆 + 6 轴 + 锁定）");
+            Check(Actions.GameActionsFor("3ds").Length == 29, "3DS 29 项（14 游戏键 + 8 摇杆 + 6 轴 + 锁定）");
             Check(Actions.GameActionsFor("ss").Length == 13, "SS 13 项（方向 + A/B/C/X/Y/Z + L/R + Start；没有 Select）");
             Check(Actions.SystemActions.Length == 7, "系统快捷键 7 项");
             KeyBindingConfig sys = KeyBindingConfig.CreateDefault();
@@ -65,15 +65,70 @@ namespace RetroTool
                 int nds = IndexOfTag(f, PlatformRegistry.NdsId);
                 Check(nds > 0 && ListCount(f, nds) == 12, "NDS 页 12 项（" + (nds > 0 ? ListCount(f, nds) : -1) + "）");
                 int th = IndexOfTag(f, PlatformRegistry.ThreeDsId);
-                Check(th > 0 && ListCount(f, th) == 23, "3DS 页 23 项（" + (th > 0 ? ListCount(f, th) : -1) + "）");
+                Check(th > 0 && ListCount(f, th) == 29, "3DS 页 29 项（" + (th > 0 ? ListCount(f, th) : -1) + "）");
                 Check(PadCount(f, gbc) == 8, "GB/C 页手柄映射 8 项（" + PadCount(f, gbc) + "）");
                 Check(PadCount(f, gba) == 10, "GBA 页手柄映射 10 项（" + PadCount(f, gba) + "）");
                 int ss = IndexOfTag(f, PlatformRegistry.SsId);
                 Check(ss > 0 && ListCount(f, ss) == 13, "SS 页 13 项（" + (ss > 0 ? ListCount(f, ss) : -1) + "）");
                 Check(ss > 0 && PadCount(f, ss) == 13, "SS 页手柄映射 13 项（" + (ss > 0 ? PadCount(f, ss) : -1) + "）");
+                int pce = IndexOfTag(f, PlatformRegistry.PceId);
+                Check(pce > 0 && ListCount(f, pce) == 12, "PCE 页 12 项（I~VI + Run/Select + 方向；" + (pce > 0 ? ListCount(f, pce) : -1) + "）");
+                Check(pce > 0 && PadCount(f, pce) == 12, "PCE 页手柄映射 12 项（" + (pce > 0 ? PadCount(f, pce) : -1) + "）");
+                int arcade = IndexOfTag(f, PlatformRegistry.ArcadeId);
+                Check(arcade > 0 && ListCount(f, arcade) == 14, "街机页 14 项（方向 + 1~8 号键 + 开始 + 投币；" + (arcade > 0 ? ListCount(f, arcade) : -1) + "）");
+                Check(arcade > 0 && PadCount(f, arcade) == 14, "街机页手柄映射 14 项（" + (arcade > 0 ? PadCount(f, arcade) : -1) + "）");
+                int atari = IndexOfTag(f, PlatformRegistry.Atari2600Id);
+                Check(atari > 0 && ListCount(f, atari) == 13, "Atari 2600 页 13 项（方向+开火+Select/Reset+难度/彩色；" + (atari > 0 ? ListCount(f, atari) : -1) + "）");
+                Check(atari > 0 && PadCount(f, atari) == 13, "Atari 2600 页手柄映射 13 项（" + (atari > 0 ? PadCount(f, atari) : -1) + "）");
+                int ngage = IndexOfTag(f, PlatformRegistry.NGageId);
+                Check(ngage > 0 && ListCount(f, ngage) == 23, "N-Gage 页 23 项（方向+OK+0~9+* #+软键/功能键；" + (ngage > 0 ? ListCount(f, ngage) : -1) + "）");
+                Check(ngage > 0 && PadCount(f, ngage) == 23, "N-Gage 页手柄映射 23 项（含走核心键盘的数字键；" + (ngage > 0 ? PadCount(f, ngage) : -1) + "）");
+                int threeDo = IndexOfTag(f, PlatformRegistry.ThreeDoId);
+                Check(threeDo > 0 && ListCount(f, threeDo) == 11, "3DO 页 11 项（方向+A/B/C+L/R+P/X；" + (threeDo > 0 ? ListCount(f, threeDo) : -1) + "）");
+                Check(threeDo > 0 && PadCount(f, threeDo) == 11, "3DO 页手柄映射 11 项（" + (threeDo > 0 ? PadCount(f, threeDo) : -1) + "）");
                 Check(Actions.LabelFor("ss", Actions.MdZ) == "Z", "SS 的 MdZ 显示为 Z");
                 Check(PadCount(f, 0) < 0, "系统页没有手柄映射（只放快捷键）");
                 Check(ListCount(f, 0) > 0 && navs[0].Line2.Contains("快进"), "系统页说明含“快进”");
+                bool navDefaultCursor = true;
+                foreach (SettingsNavButton nb in navs) if (nb.Cursor != Cursors.Default) navDefaultCursor = false;
+                Check(navDefaultCursor, "左侧导航保持默认箭头光标（悬停不缩成小手）");
+                bool iconOk = true;
+                string[] iconIds = { "arcade", "3do", "atari2600", "ngage" };
+                foreach (string iconId in iconIds)
+                {
+                    int found = -1;
+                    for (int ti = 0; ti < f.TabCount; ti++)
+                        if (string.Equals(f.Tabs.TabPages[ti].Tag as string, iconId, StringComparison.Ordinal)) found = ti;
+                    SettingsNavButton nb = found >= 0 ? navs[found] : null;
+                    if (nb == null || nb.Icon == null || nb.Icon.Width < 16) iconOk = false;
+                }
+                Check(iconOk, "按键设置左侧导航有 街机/3DO/ATARI2600/N-GAGE 图标");
+
+                /* 2026-12-15：玩家选项卡放大到 96×40 / 10.5pt 粗体，且键列表在选项卡下方。 */
+                int ps = IndexOfTag(f, "ps");
+                TabControl pt = ps > 0 ? PlayerTabs(f, ps) : null;
+                Check(pt != null && pt.ItemSize.Width >= 80 && pt.ItemSize.Height >= 36,
+                    "玩家选项卡放大到 >=80×36（实际 " + (pt == null ? "无" : pt.ItemSize.Width + "×" + pt.ItemSize.Height) + "）");
+                Check(pt != null && pt.Font.Size >= 10f,
+                    "玩家选项卡字体 >=10pt（实际 " + (pt == null ? 0 : pt.Font.Size) + "）");
+                Check(ps > 0 && KeyListTop(f, ps) >= pt.Bottom - 1,
+                    "键列表在玩家选项卡下方（列表顶 " + (ps > 0 ? KeyListTop(f, ps) : -1) + " / 选项卡底 " + (pt == null ? -1 : pt.Bottom) + "）");
+            }
+
+            /* 2026-12-15：打开按键设置自动跳到运行中的机种；无 ROM 默认系统键位。 */
+            using (KeySettingsForm f = new KeySettingsForm(sys, map, pads, null, null, 0, 1, "ps"))
+            {
+                Check(SelectedTag(f) == "ps", "传入运行机种 ps 时打开即跳到 ps 页（实际 " + SelectedTag(f) + "）");
+            }
+            using (KeySettingsForm f = new KeySettingsForm(sys, map, pads, null, null, 0, 1, null))
+            {
+                Check(SelectedTag(f) == PlatformRegistry.GeneralId,
+                    "没有运行 ROM 时默认第 0 页系统键位（实际 " + SelectedTag(f) + "）");
+            }
+            using (KeySettingsForm f = new KeySettingsForm(sys, map, pads, null, null, 0, 1, "不存在的机种"))
+            {
+                Check(SelectedTag(f) == PlatformRegistry.GeneralId,
+                    "找不到对应机种时回退系统键位（实际 " + SelectedTag(f) + "）");
             }
 
             /* 分文件保存/读取 */
@@ -120,6 +175,33 @@ namespace RetroTool
             foreach (Control c in f.Tabs.TabPages[page].Controls)
             {
                 if (c is ListBox) return ((ListBox)c).Items.Count;
+            }
+            return -1;
+        }
+
+        private static string SelectedTag(KeySettingsForm f)
+        {
+            TabPage page = f.Tabs.SelectedTab;
+            return page == null ? null : (page.Tag as string);
+        }
+
+        private static TabControl PlayerTabs(KeySettingsForm f, int page)
+        {
+            if (page < 0 || page >= f.TabCount) return null;
+            foreach (Control c in f.Tabs.TabPages[page].Controls)
+            {
+                TabControl tc = c as TabControl;
+                if (tc != null) return tc;
+            }
+            return null;
+        }
+
+        private static int KeyListTop(KeySettingsForm f, int page)
+        {
+            if (page < 0 || page >= f.TabCount) return -1;
+            foreach (Control c in f.Tabs.TabPages[page].Controls)
+            {
+                if (c.Name == "keyList") return c.Top;
             }
             return -1;
         }

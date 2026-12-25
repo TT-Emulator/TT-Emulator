@@ -65,6 +65,35 @@ namespace RetroTool
         public const string MotionRollLeft = "mrollleft";
         public const string MotionRollRight = "mrollright";
         public const string MotionLock = "mlock";
+        /* 街机 1~8 号键（真机双排：上排 1/2/3/4，下排 5/6/7/8）。
+           这两个值不是 libretro 的按钮位，而是“面板槽位 16..23”，
+           载入游戏后由 MainForm 按核心报告的实际按键数翻成真正的按钮位。 */
+        public const string Arc1 = "arc1";
+        public const string Arc2 = "arc2";
+        public const string Arc3 = "arc3";
+        public const string Arc4 = "arc4";
+        public const string Arc5 = "arc5";
+        public const string Arc6 = "arc6";
+        public const string Arc7 = "arc7";
+        public const string Arc8 = "arc8";
+        /* N-Gage 数字键里只能走核心 RETRO_DEVICE_KEYBOARD 的那几个（5/7/0 已有 RetroPad 位）。 */
+        public const string Ng1 = "ng1";
+        public const string Ng2 = "ng2";
+        public const string Ng3 = "ng3";
+        public const string Ng4 = "ng4";
+        public const string Ng6 = "ng6";
+        public const string Ng8 = "ng8";
+        public const string Ng9 = "ng9";
+
+        public static readonly string[] ArcActions = new string[]
+        {
+            Arc1, Arc2, Arc3, Arc4, Arc5, Arc6, Arc7, Arc8
+        };
+
+        public static readonly string[] CoreKeyActions = new string[]
+        {
+            Ng1, Ng2, Ng3, Ng4, Ng6, Ng8, Ng9
+        };
 
         /// <summary>机型自己的游戏按键（每台掌机可以单独一套）。</summary>
         public static readonly string[] GameActions = new string[]
@@ -108,7 +137,9 @@ namespace RetroTool
             StickUp, StickDown, StickLeft, StickRight,
             Stick2Up, Stick2Down, Stick2Left, Stick2Right,
             MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
-            MotionRollLeft, MotionRollRight
+            MotionRollLeft, MotionRollRight,
+            Arc1, Arc2, Arc3, Arc4, Arc5, Arc6, Arc7, Arc8,
+            Ng1, Ng2, Ng3, Ng4, Ng6, Ng8, Ng9
         };
 
         public static string Label(string id)
@@ -158,6 +189,21 @@ namespace RetroTool
                 case MotionRollLeft: return "左滚动";
                 case MotionRollRight: return "右滚动";
                 case MotionLock: return "锁定姿态（开/关）";
+                case Arc1: return "1 号键（上排 1）";
+                case Arc2: return "2 号键（上排 2）";
+                case Arc3: return "3 号键（上排 3）";
+                case Arc4: return "4 号键（上排 4）";
+                case Arc5: return "5 号键（下排 1）";
+                case Arc6: return "6 号键（下排 2）";
+                case Arc7: return "7 号键（下排 3）";
+                case Arc8: return "8 号键（下排 4）";
+                case Ng1: return "1";
+                case Ng2: return "2";
+                case Ng3: return "3";
+                case Ng4: return "4";
+                case Ng6: return "6";
+                case Ng8: return "8";
+                case Ng9: return "9";
                 default: return id;
             }
         }
@@ -165,12 +211,27 @@ namespace RetroTool
         /// <summary>按机种给按键名做本地化：PSP 没有 ABXY，对应 △○×□。</summary>
         public static string LabelFor(string platformId, string id)
         {
+            if (string.Equals(platformId ?? "", "md", StringComparison.OrdinalIgnoreCase))
+            {
+                /* MD 6 键手柄的真机丝印就是 A/B/C/X/Y/Z、MODE、START。 */
+                switch (id)
+                {
+                    case MdX: return "X";
+                    case MdY: return "Y";
+                    case MdZ: return "Z";
+                    case MdMode: return "MODE";
+                }
+            }
             if (string.Equals(platformId ?? "", "pce", StringComparison.OrdinalIgnoreCase))
             {
                 switch (id)
                 {
                     case A: return "I";
                     case B: return "II";
+                    case Y: return "III";
+                    case X: return "IV";
+                    case L: return "V";
+                    case R: return "VI";
                     case Start: return "Run";
                     case Select: return "Select";
                 }
@@ -246,6 +307,7 @@ namespace RetroTool
                     case L3: return "L3（左摇杆按下）";
                     case R3: return "R3（右摇杆按下）";
                     case Start: return "＋（Start）";
+                    case Select: return "－（Minus）";
                 }
             }
             if (string.Equals(platformId ?? "", "dc", StringComparison.OrdinalIgnoreCase))
@@ -259,10 +321,14 @@ namespace RetroTool
             }
             if (string.Equals(platformId ?? "", "sms", StringComparison.OrdinalIgnoreCase))
             {
+                if (id == A) return "1（按键 1）";
+                if (id == B) return "2（按键 2）";
                 if (id == Start) return "PAUSE（主机）";
             }
             if (string.Equals(platformId ?? "", "gg", StringComparison.OrdinalIgnoreCase))
             {
+                if (id == A) return "1（按键 1）";
+                if (id == B) return "2（按键 2）";
                 if (id == Start) return "START（主机）";
             }
             if (string.Equals(platformId ?? "", "ngp", StringComparison.OrdinalIgnoreCase))
@@ -286,7 +352,7 @@ namespace RetroTool
                     case B: return "B";
                     case X: return "C";
                     case Y: return "D";
-                    case Select: return "Select（MVS 投币）";
+                    case Select: return "Select";
                 }
             }
             if (string.Equals(platformId ?? "", "ws", StringComparison.OrdinalIgnoreCase))
@@ -301,6 +367,18 @@ namespace RetroTool
                     case B: return "×（Cross）";
                     case X: return "△（Triangle）";
                     case Y: return "□（Square）";
+                }
+            }
+            if (string.Equals(platformId ?? "", "3ds", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case L2: return "ZL";
+                    case R2: return "ZR";
+                    case Stick2Up: return "C 摇杆 上（New 3DS）";
+                    case Stick2Down: return "C 摇杆 下（New 3DS）";
+                    case Stick2Left: return "C 摇杆 左（New 3DS）";
+                    case Stick2Right: return "C 摇杆 右（New 3DS）";
                 }
             }
             if (string.Equals(platformId ?? "", "ss", StringComparison.OrdinalIgnoreCase))
@@ -349,6 +427,70 @@ namespace RetroTool
                     case Stick2Right: return "C 摇杆 右";
                 }
             }
+            if (string.Equals(platformId ?? "", "arcade", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (id)
+                {
+                    case Start: return "开始（Start）";
+                    case Select: return "投币（Coin）";
+                }
+            }
+            if (string.Equals(platformId ?? "", "3do", StringComparison.OrdinalIgnoreCase))
+            {
+                /* 3DO 标准手柄：A/B/C + L/R 肩键 + P（Play/Pause）+ X（Stop）。 */
+                switch (id)
+                {
+                    case A: return "A";
+                    case B: return "B";
+                    case C: return "C";
+                    case L: return "L（肩键）";
+                    case R: return "R（肩键）";
+                    case Start: return "P（播放/暂停）";
+                    case Select: return "X（Stop）";
+                }
+            }
+            if (string.Equals(platformId ?? "", "atari2600", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Atari 2600：CX40 摇杆 + 主机面板开关（Stella 的实机对应关系）。 */
+                switch (id)
+                {
+                    case B: return "开火（Fire）";
+                    case Start: return "选择（Game Select）";
+                    case Select: return "重置（Game Reset）";
+                    case L: return "左难度 A";
+                    case L2: return "左难度 B";
+                    case R: return "右难度 A";
+                    case R2: return "右难度 B";
+                    case L3: return "彩色（Color）";
+                    case R3: return "黑白（B&W）";
+                }
+            }
+            if (string.Equals(platformId ?? "", "ngage", StringComparison.OrdinalIgnoreCase))
+            {
+                /* N-Gage 真机键（EKA2L1 libretro 的输入描述符/RETRO_DEVICE_KEYBOARD 映射）。 */
+                switch (id)
+                {
+                    case A: return "OK（中央键）";
+                    case B: return "5";
+                    case Y: return "7";
+                    case X: return "0";
+                    case L: return "左软键";
+                    case R: return "右软键";
+                    case L2: return "*";
+                    case R2: return "#";
+                    case L3: return "菜单键";
+                    case R3: return "结束键（红）";
+                    case Start: return "通话键（绿）";
+                    case Select: return "清除键（C）";
+                    case Ng1: return "1";
+                    case Ng2: return "2";
+                    case Ng3: return "3";
+                    case Ng4: return "4";
+                    case Ng6: return "6";
+                    case Ng8: return "8";
+                    case Ng9: return "9";
+                }
+            }
             return Label(id);
         }
 
@@ -379,8 +521,10 @@ namespace RetroTool
                     /* MD 6 键手柄：A/B/C + X/Y/Z + Mode + Start，没有 Select。 */
                     return new string[] { Up, Down, Left, Right, A, B, C, MdX, MdY, MdZ, MdMode, Start };
                 case "pce":
-                    /* PCE 2 键手柄：I/II + Run(=Start) + Select；没有 L/R/X/Y。 */
-                    return new string[] { Up, Down, Left, Right, A, B, Start, Select };
+                    /* PCE 两种手柄：标准 2 键（I/II）和 Avenue Pad 6（I~VI）。
+                       按键设置按 6 键手柄列全；A=I、B=II、Y=III、X=IV、L=V、R=VI
+                       （Beetle PCE 的 RetroPad 映射：A=I、B=II、Y=III、X=IV、L=V、R=VI）。 */
+                    return new string[] { Up, Down, Left, Right, A, B, Y, X, L, R, Start, Select };
                 case "ss":
                     /* Saturn 标准手柄：A/B/C + X/Y/Z + L/R + Start。
                        没有 Select；Mode 只在 3D Control Pad 上，标准手柄没有。 */
@@ -445,9 +589,9 @@ namespace RetroTool
                     return new string[] { Up, Down, Left, Right, A, B, X, Y, L2, R2, Start,
                         StickUp, StickDown, StickLeft, StickRight };
                 case "wiiu":
-                    /* Wii U GamePad/Pro：ABXY + L/R + ZL/ZR + L3/R3 + ＋/－? Cemu 只映射 ＋=Start，
-                       “－”在核心层没有映射，所以不列 Select。 */
-                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, L3, R3, Start,
+                    /* Wii U GamePad/Pro：ABXY + L/R + ZL/ZR + L3/R3 + ＋/－ + 双摇杆。
+                       Cemu libretro 的 GamePad 映射：＋=Start、－=Select（libretro.cpp），所以两个都列。 */
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, L3, R3, Start, Select,
                         StickUp, StickDown, StickLeft, StickRight,
                         Stick2Up, Stick2Down, Stick2Left, Stick2Right };
                 case "gbc":
@@ -460,9 +604,12 @@ namespace RetroTool
                     /* NDS：A/B/X/Y + L/R + Start/Select。 */
                     return new string[] { Up, Down, Left, Right, A, B, X, Y, L, R, Start, Select };
                 case "3ds":
-                    /* 原版 3DS：ABXY + L/R + Start/Select；摇杆 + 6 轴。没有 ZL/ZR、没有右摇杆、没有 L3/R3。 */
-                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, Start, Select,
+                    /* 3DS：ABXY + L/R + Start/Select + 摇杆 + 6 轴。
+                       Azahar 默认机型是 New 3DS（citra_is_new_3ds=New 3DS），真机多 ZL/ZR 和 C 摇杆，
+                       核心把 L2/R2 映射 ZL/ZR、右摇杆映射 C 摇杆（Citra libretro 输入表）。 */
+                    return new string[] { Up, Down, Left, Right, X, A, B, Y, L, R, L2, R2, Start, Select,
                         StickUp, StickDown, StickLeft, StickRight,
+                        Stick2Up, Stick2Down, Stick2Left, Stick2Right,
                         MotionPitchUp, MotionPitchDown, MotionYawLeft, MotionYawRight,
                         MotionRollLeft, MotionRollRight, MotionLock };
                 case "psp":
@@ -472,6 +619,26 @@ namespace RetroTool
                 case "ws":
                     /* WonderSwan/Color：A/B + START + SOUND；没有 Select。SOUND 不做成游戏键。 */
                     return new string[] { Up, Down, Left, Right, A, B, Start };
+                case "arcade":
+                    /* 街机：摇杆 + 开始 + 投币 + 8 个动作键。
+                       真机双排：上排 1/2/3/4，下排 5/6/7/8；实际用几个键由核心在载入后报告。 */
+                    return new string[] { Up, Down, Left, Right,
+                        Arc1, Arc2, Arc3, Arc4, Arc5, Arc6, Arc7, Arc8, Start, Select };
+                case "3do":
+                    /* 3DO 标准手柄：方向 + A/B/C + L/R + P（Play/Pause）+ X（Stop）。 */
+                    return new string[] { Up, Down, Left, Right, A, B, C, L, R, Start, Select };
+                case "atari2600":
+                    /* 1P：CX40 摇杆（方向+开火）+ 主机面板开关；
+                       2P：只有自己的摇杆（方向+开火），面板开关共用在 1P 页。 */
+                    return player == 2
+                        ? new string[] { Up, Down, Left, Right, B }
+                        : new string[] { Up, Down, Left, Right, B, Start, Select,
+                            L, R, L2, R2, L3, R3 };
+                case "ngage":
+                    /* N-Gage：方向 + OK + 5/7/0 + 软键/菜单/结束/通话/清除 + *、#。
+                       数字键 1~4、6、8、9 走核心的 RETRO_DEVICE_KEYBOARD（Actions.CoreKeyFor）。 */
+                    return new string[] { Up, Down, Left, Right, A, Ng1, Ng2, Ng3, Ng4, B, Ng6, Y,
+                        Ng8, Ng9, X, L2, R2, L, R, L3, R3, Start, Select };
                 default:
                     return GameActions;
             }
@@ -484,7 +651,8 @@ namespace RetroTool
             return id == "nes" || id == "snes" || id == "md" || id == "pce" || id == "ps" || id == "ss" ||
                 id == "n64" || id == "gc" || id == "ps2" || id == "xbox" ||
                 id == "neogeo" || id == "msx" || id == "x68000" || id == "sms" || id == "dc" ||
-                id == "ps3" || id == "x360" || id == "psv" || id == "wiiu";
+                id == "ps3" || id == "x360" || id == "psv" || id == "wiiu" ||
+                id == "arcade" || id == "3do" || id == "atari2600";
         }
 
         /// <summary>原生手柄口数：NGC 有 4 口；其余按 1P/2P。</summary>
@@ -521,7 +689,29 @@ namespace RetroTool
 
         public static bool IsGameAction(string id)
         {
-            return LibretroId(id) >= 0;
+            return LibretroId(id) >= 0 || Array.IndexOf(ArcActions, id) >= 0 ||
+                Array.IndexOf(CoreKeyActions, id) >= 0;
+        }
+
+        /// <summary>
+        /// 需要走 libretro RETRO_DEVICE_KEYBOARD 的动作（不是 RetroPad 按钮位）。
+        /// 目前只有 N-Gage 的 1/2/3/4/6/8/9：EKA2L1 libretro 的 KEY_BINDINGS 把这几个数字键
+        /// 放在 RETRO_DEVICE_KEYBOARD（RETROK_1..9）上。返回 retro_key；无则 -1。
+        /// </summary>
+        public static int CoreKeyFor(string platformId, string action)
+        {
+            if (!string.Equals(platformId ?? "", "ngage", StringComparison.OrdinalIgnoreCase)) return -1;
+            switch (action)
+            {
+                case Ng1: return '1';
+                case Ng2: return '2';
+                case Ng3: return '3';
+                case Ng4: return '4';
+                case Ng6: return '6';
+                case Ng8: return '8';
+                case Ng9: return '9';
+            }
+            return -1;
         }
 
         /// <summary>按机种把动作翻译成 libretro 按钮位（MD 的 A/B/C 与 SNES 布局不同）。</summary>
@@ -563,6 +753,23 @@ namespace RetroTool
                 {
                     case A: return 0;   // NES A
                     case B: return 1;   // NES B
+                    case Select: return 2;
+                    case Start: return 3;
+                }
+            }
+            if (string.Equals(platformId ?? "", "pce", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Beetle PCE 的 6 键手柄（Avenue Pad 6）：
+                   RetroPad B=II、A=I、Y=III、X=IV、L=V、R=VI、Select=Select、Start=Run。
+                   （核心 libretro.cpp 的输入描述符原文如此；A/B 与 SNES 同向，X/Y 不要按 Xbox 习惯写反。） */
+                switch (id)
+                {
+                    case A: return 8;   // I
+                    case B: return 0;   // II
+                    case Y: return 1;   // III
+                    case X: return 9;   // IV
+                    case L: return 10;  // V
+                    case R: return 11;  // VI
                     case Select: return 2;
                     case Start: return 3;
                 }
@@ -681,6 +888,80 @@ namespace RetroTool
                     case R2: return 13;
                 }
             }
+            if (string.Equals(platformId ?? "", "arcade", StringComparison.OrdinalIgnoreCase))
+            {
+                /* 街机面板槽位用 16..23 表示（不是 libretro 按钮位）：载入游戏后由 MainForm
+                   按核心报告的按键数翻成真正按钮位（3 键=1/2/3，6 键=1/2/3/5/6/7）。
+                   投币 = RetroPad Select（FBNeo 把 coin 映射到 SELECT），开始 = Start。 */
+                switch (id)
+                {
+                    case Arc1: return 16;
+                    case Arc2: return 17;
+                    case Arc3: return 18;
+                    case Arc4: return 19;
+                    case Arc5: return 20;
+                    case Arc6: return 21;
+                    case Arc7: return 22;
+                    case Arc8: return 23;
+                    case Select: return 2;
+                    case Start: return 3;
+                }
+            }
+            if (string.Equals(platformId ?? "", "3do", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Opera（3DO）RetroPad 映射（libretro 文档）：
+                   RetroPad B=3DO B、Y=3DO A、A=3DO C、Start=P（Play/Pause）、Select=X（Stop）、
+                   L1/R1=L/R 肩键。 */
+                switch (id)
+                {
+                    case B: return 0;
+                    case A: return 1;
+                    case C: return 8;
+                    case Start: return 3;
+                    case Select: return 2;
+                    case L: return 10;
+                    case R: return 11;
+                }
+            }
+            if (string.Equals(platformId ?? "", "atari2600", StringComparison.OrdinalIgnoreCase))
+            {
+                /* Stella（Atari 2600）RetroPad 映射（libretro.cxx）：
+                   B=Fire、Select=Game Select、Start=Game Reset、L/L2=左难度 A/B、
+                   R/R2=右难度 A/B、L3=Color、R3=Black/White。 */
+                switch (id)
+                {
+                    case B: return 0;
+                    case Start: return 2;   // Game Select
+                    case Select: return 3;  // Game Reset
+                    case L: return 10;
+                    case L2: return 12;
+                    case R: return 11;
+                    case R2: return 13;
+                    case L3: return 14;
+                    case R3: return 15;
+                }
+            }
+            if (string.Equals(platformId ?? "", "ngage", StringComparison.OrdinalIgnoreCase))
+            {
+                /* EKA2L1 libretro 的 Joypad 映射（main.cpp 的 input descriptors）：
+                   A=OK、B=5、Y=7、X=0、L=左软键、R=右软键、L2=*、R2=#、
+                   L3=菜单、R3=结束、Start=通话、Select=清除。 */
+                switch (id)
+                {
+                    case A: return 8;
+                    case B: return 0;
+                    case Y: return 1;
+                    case X: return 9;
+                    case L: return 10;
+                    case R: return 11;
+                    case L2: return 12;
+                    case R2: return 13;
+                    case L3: return 14;
+                    case R3: return 15;
+                    case Start: return 3;
+                    case Select: return 2;
+                }
+            }
             return LibretroId(id);
         }
 
@@ -759,6 +1040,22 @@ namespace RetroTool
             _map[Actions.MotionRollLeft] = Keys.Insert;
             _map[Actions.MotionRollRight] = Keys.Delete;
             _map[Actions.MotionLock] = Keys.F8;
+            /* 街机 1~8 号键：键盘按真机双排摆——上排 U I O P，下排 J K L ; */
+            _map[Actions.Arc1] = Keys.U;
+            _map[Actions.Arc2] = Keys.I;
+            _map[Actions.Arc3] = Keys.O;
+            _map[Actions.Arc4] = Keys.P;
+            _map[Actions.Arc5] = Keys.J;
+            _map[Actions.Arc6] = Keys.K;
+            _map[Actions.Arc7] = Keys.L;
+            _map[Actions.Arc8] = Keys.OemSemicolon;
+            _map[Actions.Ng1] = Keys.D1;
+            _map[Actions.Ng2] = Keys.D2;
+            _map[Actions.Ng3] = Keys.D3;
+            _map[Actions.Ng4] = Keys.D4;
+            _map[Actions.Ng6] = Keys.D6;
+            _map[Actions.Ng8] = Keys.D8;
+            _map[Actions.Ng9] = Keys.D9;
         }
 
         /// <summary>只重置系统快捷键。</summary>
@@ -809,7 +1106,11 @@ namespace RetroTool
                 Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
                 Actions.L2, Actions.R2, Actions.L3, Actions.R3,
                 Actions.Start, Actions.Select, Actions.C,
-                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode
+                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode,
+                Actions.Arc1, Actions.Arc2, Actions.Arc3, Actions.Arc4,
+                Actions.Arc5, Actions.Arc6, Actions.Arc7, Actions.Arc8,
+                Actions.Ng1, Actions.Ng2, Actions.Ng3, Actions.Ng4,
+                Actions.Ng6, Actions.Ng8, Actions.Ng9
             };
             foreach (string id in allGame)
             {
@@ -831,6 +1132,7 @@ namespace RetroTool
             bool rightAnalog = platformId != null &&
                 (platformId.Equals("ps", StringComparison.OrdinalIgnoreCase) ||
                  platformId.Equals("ps2", StringComparison.OrdinalIgnoreCase) ||
+                 platformId.Equals("3ds", StringComparison.OrdinalIgnoreCase) ||
                  platformId.Equals("xbox", StringComparison.OrdinalIgnoreCase) ||
                  platformId.Equals("n64", StringComparison.OrdinalIgnoreCase) ||
                  platformId.Equals("gc", StringComparison.OrdinalIgnoreCase) ||
@@ -882,6 +1184,15 @@ namespace RetroTool
             _map[Actions.Stick2Down] = Keys.Oemtilde;
             _map[Actions.Stick2Left] = Keys.OemMinus;
             _map[Actions.Stick2Right] = Keys.Oemplus;
+            /* 街机 2P：数字键 1/2/3/7/9 + 小键盘 0/1/2（避开方向 8/5/4/6 与 Start=0）。 */
+            _map[Actions.Arc1] = Keys.D1;
+            _map[Actions.Arc2] = Keys.D2;
+            _map[Actions.Arc3] = Keys.D3;
+            _map[Actions.Arc4] = Keys.D7;
+            _map[Actions.Arc5] = Keys.D9;
+            _map[Actions.Arc6] = Keys.NumPad0;
+            _map[Actions.Arc7] = Keys.NumPad1;
+            _map[Actions.Arc8] = Keys.NumPad2;
         }
 
         public static KeyBindingConfig CreateDefaultFor(string platformId, int player)
@@ -945,6 +1256,23 @@ namespace RetroTool
             return -1;
         }
 
+        /// <summary>物理键盘键 → 核心 RETRO_DEVICE_KEYBOARD 的 retro_key（目前 N-Gage 数字键）。</summary>
+        public int CoreKeyFor(Keys key, string platformId)
+        {
+            if (key == Keys.None) return -1;
+            string[] allowed = string.IsNullOrEmpty(platformId)
+                ? Actions.All
+                : Actions.GameActionsFor(platformId);
+            for (int i = 0; i < allowed.Length; i++)
+            {
+                string id = allowed[i];
+                int rk = Actions.CoreKeyFor(platformId, id);
+                if (rk < 0) continue;
+                if (Get(id) == key) return rk;
+            }
+            return -1;
+        }
+
         /// <summary>
         /// 把旧配置文件对齐到当前真机布局（2026-12-06）：
         ///  · 机种没有的动作 → None（例如 PSV 的 l2/r2、GBA 的 l2/l3）；
@@ -961,7 +1289,11 @@ namespace RetroTool
                 Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
                 Actions.L2, Actions.R2, Actions.L3, Actions.R3,
                 Actions.Start, Actions.Select, Actions.C,
-                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode
+                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode,
+                Actions.Arc1, Actions.Arc2, Actions.Arc3, Actions.Arc4,
+                Actions.Arc5, Actions.Arc6, Actions.Arc7, Actions.Arc8,
+                Actions.Ng1, Actions.Ng2, Actions.Ng3, Actions.Ng4,
+                Actions.Ng6, Actions.Ng8, Actions.Ng9
             };
             foreach (string id in allGame) NormalizeOne(id, allowed, def);
             foreach (string id in Actions.StickActions) NormalizeOne(id, allowed, def);

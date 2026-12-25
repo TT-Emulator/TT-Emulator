@@ -66,7 +66,7 @@ namespace RetroTool
             Dictionary<string, GamepadMapping> platformGamepads,
             Dictionary<string, KeyBindingConfig> platformKeys2 = null,
             Dictionary<string, GamepadMapping> platformGamepads2 = null,
-            int pad1Index = 0, int pad2Index = 1)
+            int pad1Index = 0, int pad2Index = 1, string initialTabId = null)
         {
             _system = system == null ? KeyBindingConfig.CreateDefault() : system.Clone();
             _pad1Index = Math.Max(0, Math.Min(3, pad1Index));
@@ -157,9 +157,33 @@ namespace RetroTool
             _stickTimer.Start();
 
             Dpi.ScaleForm(this);
-            if (_tabs.TabCount > 0) _tabs.SelectedIndex = 0;
+            if (_tabs.TabCount > 0) _tabs.SelectedIndex = InitialTabIndex(initialTabId);
             UpdateNavSelection();
             Localization.Apply(this);
+        }
+
+        /// <summary>
+        /// 打开按键设置时默认选中当前运行 ROM 的机种页；没有运行 ROM（initialTabId 为空或找不到）
+        /// 时回到第一页“系统键位”。与系统设置“无 ROM 默认总设置”的规则一致。
+        /// </summary>
+        private int InitialTabIndex(string initialTabId)
+        {
+            if (!string.IsNullOrEmpty(initialTabId))
+            {
+                for (int i = 0; i < _tabs.TabCount; i++)
+                {
+                    if (string.Equals((string)_tabs.TabPages[i].Tag, initialTabId, StringComparison.Ordinal))
+                        return i;
+                }
+            }
+            return 0;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            /* 同系统设置：显示后再滚一次，左侧导航高亮项可见。 */
+            UpdateNavSelection();
         }
 
         private static string ExtraKey(string tab, int player)
@@ -222,11 +246,14 @@ namespace RetroTool
         /// </summary>
         private void BuildListPage(TabPage page, bool withPad)
         {
-            int keyListHeight = withPad ? 280 : 430;
+            /* 有玩家选项卡的机种页：键列表从 y=56 开始（玩家选项卡下沿在 56），
+               列表高度相应从 280 收到 262，下面的手柄映射/提示仍在原位置（底部不溢出）。 */
+            int listTop = withPad ? 56 : 42;
+            int keyListHeight = withPad ? 262 : 430;
 
             ListBox keys = new ListBox();
             keys.Name = "keyList";
-            keys.SetBounds(16, 42, 420, keyListHeight);
+            keys.SetBounds(16, listTop, 420, keyListHeight);
             keys.IntegralHeight = false;
             keys.Font = new Font("Microsoft YaHei", 10.5f);
             keys.SelectedIndexChanged += delegate { UpdateCurrent(page); };
@@ -234,12 +261,12 @@ namespace RetroTool
 
             Label current = new Label();
             current.Name = "keyCurrent";
-            current.SetBounds(16, 42 + keyListHeight + 6, 420, 24);
+            current.SetBounds(16, listTop + keyListHeight + 6, 420, 24);
             page.Controls.Add(current);
 
             Label hint = new Label();
             hint.Name = "keyHint";
-            hint.SetBounds(16, 42 + keyListHeight + 32, 630, 28);
+            hint.SetBounds(16, listTop + keyListHeight + 32, 630, 28);
             hint.Text = Localization.T("选中一项 → 点“按下键盘键” → 按下你要的键。Esc 取消。");
             page.Controls.Add(hint);
 
@@ -253,12 +280,12 @@ namespace RetroTool
             {
                 Label padTitle = new Label();
                 padTitle.Text = Localization.T("手柄映射（本机种）");
-                padTitle.SetBounds(16, 42 + keyListHeight + 62, 200, 22);
+                padTitle.SetBounds(16, listTop + keyListHeight + 62, 200, 22);
                 page.Controls.Add(padTitle);
 
                 ListBox pads = new ListBox();
                 pads.Name = "padList";
-                pads.SetBounds(16, 42 + keyListHeight + 88, 420, 150);
+                pads.SetBounds(16, listTop + keyListHeight + 88, 420, 150);
                 pads.IntegralHeight = false;
                 pads.Font = new Font("Microsoft YaHei", 10f);
                 pads.SelectedIndexChanged += delegate { UpdatePadCurrent(page); };
@@ -266,7 +293,7 @@ namespace RetroTool
 
                 Label padHint = new Label();
                 padHint.Name = "padHint";
-                padHint.SetBounds(16, 42 + keyListHeight + 240, 650, 44);
+                padHint.SetBounds(16, listTop + keyListHeight + 240, 650, 44);
                 padHint.Text = Localization.T("选中一行 → 点“按手柄键” → 按下手柄按键。");
                 page.Controls.Add(padHint);
 
@@ -320,10 +347,14 @@ namespace RetroTool
             _pagePlayer[page] = 1;
 
             TabControl players = new TabControl();
-            players.SetBounds(8, 2, 420, 38);
+            /* 2026-12-15：1P/2P 选项卡原来 52×28、9pt，太小难点；
+               加大到 96×40 + 10.5pt 粗体，TabControl 也加高。
+               左侧键列表的起点由 42 下移到 56（见 BuildListPage 的 listTop）。 */
+            players.SetBounds(8, 2, 420, 54);
             players.Appearance = TabAppearance.Normal;
-            players.ItemSize = new Size(52, 28);
+            players.ItemSize = new Size(96, 40);
             players.SizeMode = TabSizeMode.Fixed;
+            players.Font = new Font("Microsoft YaHei", 10.5f, FontStyle.Bold);
             int max = Math.Max(1, Actions.MaxPlayers(id));
             for (int p = 1; p <= max; p++)
             {
@@ -366,7 +397,8 @@ namespace RetroTool
             string[] all = ActionsForPage(page);
             List<string> list = new List<string>();
             for (int i = 0; i < all.Length; i++)
-                if (Actions.LibretroIdFor(id, all[i]) >= 0) list.Add(all[i]);
+                if (Actions.LibretroIdFor(id, all[i]) >= 0 || Actions.CoreKeyFor(id, all[i]) >= 0)
+                    list.Add(all[i]);
             return list.ToArray();
         }
 

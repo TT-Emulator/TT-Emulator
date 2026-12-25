@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -36,6 +37,11 @@ namespace RetroTool
         PS3,
         Xbox360,
         PSV,
+        WonderSwan,
+        Arcade,
+        ThreeDo,
+        Atari2600,
+        NGage,
         None
     }
 
@@ -74,6 +80,11 @@ namespace RetroTool
         public const string Ps3Name = "PS3";
         public const string Xbox360Name = "X360";
         public const string PsvName = "PSV";
+        public const string WonderSwanName = "WS";
+        public const string ArcadeName = "ARCADE";
+        public const string ThreeDoName = "3DO";
+        public const string Atari2600Name = "ATARI 2600";
+        public const string NGageName = "N-GAGE";
 
         public static string Name(RetroPlatform platform)
         {
@@ -107,6 +118,11 @@ namespace RetroTool
                 case RetroPlatform.PS3: return Ps3Name;
                 case RetroPlatform.Xbox360: return Xbox360Name;
                 case RetroPlatform.PSV: return PsvName;
+                case RetroPlatform.WonderSwan: return WonderSwanName;
+                case RetroPlatform.Arcade: return ArcadeName;
+                case RetroPlatform.ThreeDo: return ThreeDoName;
+                case RetroPlatform.Atari2600: return Atari2600Name;
+                case RetroPlatform.NGage: return NGageName;
                 case RetroPlatform.None: return "默认模式";
                 default: return GbaName;
             }
@@ -131,6 +147,7 @@ namespace RetroTool
         /// <summary>原生双人手柄机种：2P 是本地两个手柄，不经过联机，倒带不受联机影响。</summary>
         public static bool IsNativeTwoPlayer(RetroPlatform platform)
         {
+            /* 街机基板原生 1P/2P（PGM 部分游戏 4P，先按 2P 接）。 */
             return platform == RetroPlatform.FC || platform == RetroPlatform.SFC ||
                 platform == RetroPlatform.MD || platform == RetroPlatform.Pce ||
                 platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
@@ -138,12 +155,29 @@ namespace RetroTool
                 platform == RetroPlatform.GameCube || platform == RetroPlatform.PS2 ||
                 platform == RetroPlatform.Xbox || platform == RetroPlatform.MSX ||
                 platform == RetroPlatform.X68000 || platform == RetroPlatform.NeoGeo ||
-                platform == RetroPlatform.MasterSystem || platform == RetroPlatform.Dreamcast;
+                platform == RetroPlatform.MasterSystem || platform == RetroPlatform.Dreamcast ||
+                platform == RetroPlatform.Arcade || platform == RetroPlatform.ThreeDo ||
+                platform == RetroPlatform.Atari2600;
         }
+        /// <summary>
+        /// 这个机种的 libretro 核心是否支持麦克风输入。
+        /// PCE/PCE CD 明确关闭：Beetle PCE 不实现 libretro 麦克风接口（核心二进制里没有
+        /// microphone/karaoke 相关符号，核心选项也没有麦克风项）；ROM² Karaoke 的
+        /// ROM² AMP 麦克风属于真机周边，当前核心不模拟，前端没有可用的输入通道。
+        /// </summary>
+        public static bool SupportsMicrophone(RetroPlatform platform)
+        {
+            return platform != RetroPlatform.Pce && platform != RetroPlatform.PceCd;
+        }
+
         /// <summary>
         /// 倒带靠核心 serialize 做检查点。NDS 6.5 MB；N64 约 16.8 MB 且 mupen 原始序列化实测
         /// 约 100 ms/次（渲染线程会卡出 100 ms 长帧 + 音频欠载），GC/Wii 更大——
         /// 这三个机种先不支持倒带（菜单会提示），即时存档照常可用。
+        /// 3DS（Azahar）原始状态保存约 0.55 秒/次，不能直接用在前端逐秒快照上。
+        /// ttrewind 改造核心（retro_fast_state_save/load）把 266 MB 内存按非零页单独保存，
+        /// 跳过页表/可执行镜像/备份显存等大块（加载后重建），实测单次快照约 15 ms，
+        /// 因此 3DS 重新支持倒带；没有该导出的旧核心会在 AddSnapshotLocked 里自动跳过快照。
         /// </summary>
         public static bool SupportsRewind(RetroPlatform platform)
         {
@@ -151,7 +185,27 @@ namespace RetroTool
                 platform != RetroPlatform.Wii && platform != RetroPlatform.PS2 &&
                 platform != RetroPlatform.Xbox && platform != RetroPlatform.WiiU &&
                 platform != RetroPlatform.PS3 && platform != RetroPlatform.Xbox360 &&
-                platform != RetroPlatform.PSV;
+                platform != RetroPlatform.PSV && platform != RetroPlatform.NGage;
+        }
+
+        /// <summary>设置页按 id 问倒带能力（与 SupportsRewind 保持一致）。</summary>
+        public static bool SupportsRewindTab(string tabId)
+        {
+            switch ((tabId ?? "").ToLowerInvariant())
+            {
+                case "n64":
+                case "gc":
+                case "ps2":
+                case "xbox":
+                case "wiiu":
+                case "ps3":
+                case "x360":
+                case "psv":
+                case "ngage":
+                    return false;
+                default:
+                    return true;
+            }
         }
 
         /// <summary>
@@ -207,11 +261,20 @@ namespace RetroTool
             return Math.Max(1, 60 / rate);
         }
 
+        /// <summary>3DS 的 ttrewind 反转增量快照在真实赛道约 20~30 ms/次；每隔 120 帧存一张
+        /// （2 秒）把周期性停顿次数减半。倒带仍按 RewindStepFrames 精确到帧：选最近的快照后用
+        /// 输入历史重放到目标帧，倒带深度与操作方式不变。</summary>
+        public static int RewindSnapshotIntervalFrames(RetroPlatform platform)
+        {
+            if (platform == RetroPlatform.ThreeDS) return 120;
+            return Math.Max(1, 60 / Math.Max(1, RewindRate(platform)));
+        }
+
         public static string RomFilter
         {
             get
             {
-                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / PS2 / SS / N64 / NGC / Wii / Xbox / MSX / X68000 / NEOGEO / GG / SMS / NGPC / WiiU / PS3 / X360 / PSV ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u;*.n64;*.z64;*.v64;*.ndd;*.gcm;*.rvz;*.wbfs;*.ciso;*.gcz;*.wad;*.dol;*.zso;*.xiso;*.mx1;*.mx2;*.dsk;*.cas;*.rom;*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d;*.zip;*.gg;*.sms;*.ngp;*.ngc;*.ngpc;*.npc;*.wud;*.wux;*.wua;*.rpx;*.pkg;*.xex;*.vpk;*.zip;*.7z;*.rar;*.gdi;*.cdi;*.lst;*.dat|" +
+                return "GBA / GB / NDS / 3DS / PSP / FC / SFC / MD / PCE / PS / PS2 / SS / N64 / NGC / Wii / Xbox / MSX / X68000 / NEOGEO / GG / SMS / NGPC / WS/C / WiiU / PS3 / X360 / PSV / 3DO / ATARI2600 / N-GAGE ROM|*.gba;*.agb;*.gb;*.gbc;*.sgb;*.nds;*.ids;*.dsi;*.3ds;*.cci;*.cxi;*.cia;*.app;*.iso;*.cso;*.pbp;*.elf;*.prx;*.chd;*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.md;*.gen;*.smd;*.bin;*.pce;*.sgx;*.cue;*.ccd;*.img;*.mdx;*.m3u;*.n64;*.z64;*.v64;*.ndd;*.gcm;*.rvz;*.wbfs;*.ciso;*.gcz;*.wad;*.dol;*.zso;*.xiso;*.mx1;*.mx2;*.dsk;*.cas;*.rom;*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d;*.zip;*.gg;*.sms;*.ngp;*.ngc;*.ngpc;*.npc;*.ws;*.wsc;*.pc2;*.wud;*.wux;*.wua;*.rpx;*.pkg;*.xex;*.vpk;*.zip;*.7z;*.rar;*.gdi;*.cdi;*.lst;*.dat;*.a26;*.sis;*.sisx;*.n-gage;*.eka2l1|" +
                        "GBA ROM|*.gba;*.agb|" +
                        "GB / GBC ROM|*.gb;*.gbc;*.sgb|" +
                        "NDS ROM|*.nds;*.ids;*.dsi|" +
@@ -230,15 +293,20 @@ namespace RetroTool
                        "Xbox（初代）|*.iso;*.xiso|" +
                        "MSX|*.mx1;*.mx2;*.dsk;*.cas;*.rom|" +
                        "X68000|*.xdf;*.hdm;*.hdf;*.d88;*.2hd;*.dup;*.dim;*.88d|" +
-                       "NEOGEO（街机 / NeoGeo CD）|*.zip;*.cue|" +
+                        "街机（Arcade，所有基板）|*.zip;*.7z|" +
+                        "NEOGEO（NeoGeo CD 光盘）|*.cue|" +
                        "GG（Game Gear）|*.gg|" +
                        "SMS（Master System / Mark III）|*.sms|" +
                        "DC（Dreamcast）|*.gdi;*.cdi;*.chd;*.cue;*.lst|" +
                        "NGPC（NeoGeo Pocket Color）|*.ngp;*.ngc|" +
+                        "WS/C（WonderSwan / Color）|*.ws;*.wsc;*.pc2|" +
                        "Wii U|*.wud;*.wux;*.wua;*.rpx|" +
                        "PS3|*.pkg;*.iso|" +
                        "Xbox 360|*.xex;*.iso|" +
                        "PSV（PS Vita / NoNpDrm 压缩包）|*.vpk;*.zip;*.7z;*.rar|" +
+                       "3DO|*.iso;*.cue;*.chd;*.bin|" +
+                       "Atari 2600|*.a26;*.bin;*.rom|" +
+                       "N-Gage（游戏包/卡带）|*.sis;*.sisx;*.n-gage;*.eka2l1;*.zip|" +
                        "所有文件|*.*";
             }
         }
@@ -262,10 +330,13 @@ namespace RetroTool
                 || ext == ".mx1" || ext == ".mx2" || ext == ".dsk" || ext == ".cas" || ext == ".rom"
                 || ext == ".xdf" || ext == ".hdm" || ext == ".hdf" || ext == ".d88" || ext == ".2hd" || ext == ".dup" || ext == ".dim" || ext == ".88d"
                 || ext == ".zip" || ext == ".gg" || ext == ".sms" || ext == ".ngp" || ext == ".ngc"
+                || ext == ".7z"
                 || ext == ".ngpc" || ext == ".npc"
+                || ext == ".ws" || ext == ".wsc" || ext == ".pc2"
                 || ext == ".wud" || ext == ".wux" || ext == ".wua" || ext == ".rpx"
                 || ext == ".pkg" || ext == ".xex" || ext == ".vpk"
-                || ext == ".gdi" || ext == ".cdi" || ext == ".lst" || ext == ".dat";
+                || ext == ".gdi" || ext == ".cdi" || ext == ".lst" || ext == ".dat"
+                || ext == ".a26" || ext == ".sis" || ext == ".sisx" || ext == ".n-gage" || ext == ".eka2l1";
         }
 
         /// <summary>扩展名优先；没有扩展名时看 ROM 头（拖文件进来也能判断）。</summary>
@@ -360,10 +431,15 @@ namespace RetroTool
             {
                 return RetroPlatform.X68000;
             }
-            if (ext == ".zip")
+            if (ext == ".zip" || ext == ".7z")
             {
-                /* 街机 ROM 集（FBNeo）：NeoGeo 用 zip（含 neogeo.zip 的 BIOS）。 */
-                return RetroPlatform.NeoGeo;
+                /* 2026-12-15：N-Gage 游戏包是 zip（内含 system/apps/…、.app、game.id 等），
+                   先按内容判成 N-GAGE；其它 zip/7z 仍按街机。 */
+                if (ext == ".zip" && ZipLooksLikeNGage(path)) return RetroPlatform.NGage;
+                /* 街机 ROM 集统一进“街机”品类（FBNeo 一个核心覆盖 CPS/NeoGeo/IGS PGM 等）；
+                   具体基板由核心在载入时按 romset 名识别，前端不要求用户先选机种。
+                   PSV 的 .zip/.7z 压缩包在 Detect 之前就由 PsvArchive 解包成目录，不会走到这里。 */
+                return RetroPlatform.Arcade;
             }
             if (ext == ".gg")
             {
@@ -377,9 +453,21 @@ namespace RetroTool
             {
                 return RetroPlatform.NGPC;
             }
+            if (ext == ".ws" || ext == ".wsc" || ext == ".pc2")
+            {
+                return RetroPlatform.WonderSwan;
+            }
             if (ext == ".wud" || ext == ".wux" || ext == ".wua" || ext == ".rpx")
             {
                 return RetroPlatform.WiiU;
+            }
+            if (ext == ".a26")
+            {
+                return RetroPlatform.Atari2600;
+            }
+            if (ext == ".sis" || ext == ".sisx" || ext == ".n-gage" || ext == ".eka2l1")
+            {
+                return RetroPlatform.NGage;
             }
             if (ext == ".pkg")
             {
@@ -424,6 +512,12 @@ namespace RetroTool
             if (ext == ".m3u")
             {
                 return SniffM3u(path);
+            }
+            if (ext == ".bin" && !File.Exists(Path.ChangeExtension(path, ".cue")) && LooksLikeAtari2600Bin(path))
+            {
+                /* 2026-12-15：Atari 2600 卡带也有 .bin（2K/4K/8K/16K/32K）。与 MD .bin 共用扩展名，
+                   只在很小且不是 CUE 音轨时判为 Atari 2600；>=64K 的 .bin 仍按 MD。 */
+                return RetroPlatform.Atari2600;
             }
             if (ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".bin")
             {
@@ -477,6 +571,50 @@ namespace RetroTool
                 return RetroPlatform.GBA;
             }
             return Sniff(path);
+        }
+
+        /// <summary>
+        /// Atari 2600 卡带 .bin 的保守判断：只有 2K/4K/8K/16K/32K 的标准卡带大小才算。
+        /// MD .bin 一般是 512KB 以上，不会误判；64K 以上的 Atari .bin 请改名 .a26。
+        /// </summary>
+        private static bool LooksLikeAtari2600Bin(string path)
+        {
+            try
+            {
+                long len = new FileInfo(path).Length;
+                return len == 2048 || len == 4096 || len == 8192 || len == 16384 || len == 32768;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// N-Gage 游戏包（zip）：内有 system/apps/… 的 .app，并有 game.id / ngagegamestarter.txt /
+        /// nokia.dat 这类 N-Gage 标记。用户样包：Call of Duty (v1.2).zip（819 项）。
+        /// </summary>
+        private static bool ZipLooksLikeNGage(string path)
+        {
+            try
+            {
+                using (FileStream fs = File.OpenRead(path))
+                using (ZipArchive za = new ZipArchive(fs, ZipArchiveMode.Read))
+                {
+                    bool apps = false;
+                    bool appFile = false;
+                    bool marker = false;
+                    foreach (ZipArchiveEntry e in za.Entries)
+                    {
+                        string n = e.FullName.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
+                        if (n == "game.id" || n == "ngagegamestarter.txt" || n == "nokia.dat") marker = true;
+                        if (n.StartsWith("system/apps/", StringComparison.Ordinal))
+                        {
+                            apps = true;
+                            if (n.EndsWith(".app", StringComparison.Ordinal)) appFile = true;
+                        }
+                    }
+                    return apps && (appFile || marker);
+                }
+            }
+            catch { return false; }
         }
 
         /// <summary>PS1 光盘的 SYSTEM.CNF / PVD 区域有 "PLAYSTATION"；PCE CD 没有。</summary>

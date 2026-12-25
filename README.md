@@ -211,6 +211,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-tools.ps1
 
 > Do not replace `RetroTool.exe` while it is running (`CS0016`). Close the window normally so SRAM is flushed.
 
+### Custom core sources
+
+Our modifications to mGBA, melonDS DS, Azahar, FBNeo, Cemu and Vita3K are archived as source snapshots and patches in [`custom-cores/`](custom-cores/README.md), together with the companion NDS WiFi service. Each core keeps its upstream license. Compiled core DLLs ship with release packages rather than being stored in Git branches.
+
 ## How this project verifies claims
 
 The rule is simple: no "should work". A feature is done when a real game boots in the real main window and the numbers agree.

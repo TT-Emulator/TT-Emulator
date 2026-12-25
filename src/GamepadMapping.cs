@@ -58,6 +58,15 @@ namespace RetroTool
             _map[Actions.Down] = GamepadInput.DPadDown;
             _map[Actions.Left] = GamepadInput.DPadLeft;
             _map[Actions.Right] = GamepadInput.DPadRight;
+            /* 街机 1~8 号键：手柄四键 + 双肩 + 双扳机（面板位置由按键设置里再调）。 */
+            _map[Actions.Arc1] = GamepadInput.A;
+            _map[Actions.Arc2] = GamepadInput.B;
+            _map[Actions.Arc3] = GamepadInput.X;
+            _map[Actions.Arc4] = GamepadInput.Y;
+            _map[Actions.Arc5] = GamepadInput.LeftShoulder;
+            _map[Actions.Arc6] = GamepadInput.RightShoulder;
+            _map[Actions.Arc7] = GamepadInput.LeftTrigger;
+            _map[Actions.Arc8] = GamepadInput.RightTrigger;
         }
 
         public static GamepadMapping CreateDefault()
@@ -194,6 +203,11 @@ namespace RetroTool
             sb.Append(Actions.MdY).Append('=').Append(Get(Actions.MdY).ToString()).Append('\n');
             sb.Append(Actions.MdZ).Append('=').Append(Get(Actions.MdZ).ToString()).Append('\n');
             sb.Append(Actions.MdMode).Append('=').Append(Get(Actions.MdMode).ToString()).Append('\n');
+            for (int i = 0; i < Actions.ArcActions.Length; i++)
+            {
+                string id = Actions.ArcActions[i];
+                sb.Append(id).Append('=').Append(Get(id).ToString()).Append('\n');
+            }
             sb.Append("sensleft=").Append(SensitivityLeft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("sensright=").Append(SensitivityRight.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("swapsticks=").Append(SwapSticks ? "1" : "0").Append('\n');
@@ -211,7 +225,9 @@ namespace RetroTool
                 Actions.A, Actions.B, Actions.X, Actions.Y, Actions.L, Actions.R,
                 Actions.L2, Actions.R2, Actions.L3, Actions.R3,
                 Actions.Start, Actions.Select, Actions.C,
-                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode
+                Actions.MdX, Actions.MdY, Actions.MdZ, Actions.MdMode,
+                Actions.Arc1, Actions.Arc2, Actions.Arc3, Actions.Arc4,
+                Actions.Arc5, Actions.Arc6, Actions.Arc7, Actions.Arc8
             };
             foreach (string id in all)
             {

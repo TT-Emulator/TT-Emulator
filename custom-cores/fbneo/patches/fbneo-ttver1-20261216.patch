@@ -1,0 +1,199 @@
+diff --git a/src/burn/drv/neogeo/d_neogeo.cpp b/src/burn/drv/neogeo/d_neogeo.cpp
+index db462f390eda302a11deaf3b90a84ae25442d5b4..b38ab234d1b1c651c0d1fa70c11076be5628f0d7 100644
+--- a/src/burn/drv/neogeo/d_neogeo.cpp
++++ b/src/burn/drv/neogeo/d_neogeo.cpp
+@@ -9937,6 +9937,14 @@ static INT32 mslug5Init()
+ {
+ 	INT32 nRet;
+ 
++	// Metal Slug 5 uses NEO-CMC 90G06CF7050 (CMC50).  Force the chip's
++	// corrected XOR so the C-ROM key does not depend on the M1 content:
++	// Kawaks-format sets ship a short (64 KB) decrypted M1 instead of the
++	// 512 KB encrypted one, and the key derivation would read garbage.
++	// NeoCMC50Init() converts this value with ^0x5c (0x19 -> 0x45), which
++	// is the verified key for 268-c1c..c8c.
++	nNeoProtectionXor = 0x19;
++
+ 	NeoCallbackActive->pInitialise = mslug5Callback;
+ 
+ 	nRet = NeoPVCInit();
+@@ -10084,6 +10092,9 @@ static INT32 ms5plusInit()
+ {
+ 	INT32 nRet;
+ 
++	// Same CMC50 C-ROMs as mslug5, same fixed key (see mslug5Init).
++	nNeoProtectionXor = 0x19;
++
+ 	NeoCallbackActive->pInitialise = lans2004_sx_decode;
+ 	NeoCallbackActive->pInstallHandlers = ms5plusInstallHandlers;
+ 	NeoCallbackActive->pBankswitch = NeoPVCMapBank;
+diff --git a/src/burn/drv/neogeo/neo_decrypt.cpp b/src/burn/drv/neogeo/neo_decrypt.cpp
+index cac32e4445e96d21085dd875762b1910314d3be6..6ba767a3a29e7cbb773664571351773aef4e936b 100644
+--- a/src/burn/drv/neogeo/neo_decrypt.cpp
++++ b/src/burn/drv/neogeo/neo_decrypt.cpp
+@@ -604,6 +604,62 @@ static void NeoCMCGetExtraXor()
+ //	nUnknown2			= NeoCMCGetXorData(NeoZ80ROMActive,0x12,0x02) ^ NeoCMCGetXorData(NeoZ80ROMActive,0x14,0x08);
+ }
+ 
++// Kawaks-format sets pad a short, already-decrypted M1 by repeating it.
++// Such an M1 is not the encrypted chip data the key derivation expects, so
++// NeoCMCGetExtraXor() reads the wrong bytes.  Detect the repeated layout and
++// use the per-driver key table below instead (values are the corrected
++// "Calculated val" entries, identical to WinKawaks 1.56's init constants).
++static INT32 NeoCMCIsM1Repeated()
++{
++	if (NeoZ80ROMActive == NULL) return 0;
++
++	INT32 size = nNeoM1ROMSize;
++	if (size <= 0 || size > 0x80000) size = 0x80000;
++
++	static const INT32 kPeriods[] = { 0x10000, 0x20000, 0x40000 };
++	for (INT32 p = 0; p < 3; p++) {
++		INT32 period = kPeriods[p];
++		if (period >= size || size % period) continue;
++
++		INT32 bRepeated = 1;
++		for (INT32 b = 1; b < size / period && bRepeated; b++) {
++			for (INT32 i = 0; i < period; i++) {
++				if (NeoZ80ROMActive[b * period + i] != NeoZ80ROMActive[i]) {
++					bRepeated = 0;
++					break;
++				}
++			}
++		}
++		if (bRepeated) return 1;
++	}
++	return 0;
++}
++
++static INT32 NeoCMCGetFixedXor()
++{
++	static const struct { const char *name; INT32 key; } kFixed[] = {
++		// CMC50
++		{ "kof2000",   0x00 }, { "kof2001",   0x1e }, { "jockeygp", 0xac },
++		{ "mslug4",    0x31 }, { "rotd",      0x3f }, { "matrim",   0x6a },
++		{ "kof2002",   0xec }, { "svc",       0x57 }, { "samsho5",  0x0f },
++		{ "mslug5",    0x19 }, { "pnyaa",     0x2e }, { "kof2003",  0x9d },
++		{ "samsh5sp",  0x0d },
++		// CMC42
++		{ "preisle2",  0x9f }, { "nitd",      0xff }, { "s1945p",   0x05 },
++		{ "garou",     0x06 }, { "mslug3",    0xad }, { "zupapa",   0xbd },
++		{ "sengoku3",  0xfe }, { "bangbead",  0xf8 },
++	};
++
++	const char *names[2] = { BurnDrvGetTextA(DRV_NAME), BurnDrvGetTextA(DRV_PARENT) };
++	for (INT32 n = 0; n < 2; n++) {
++		if (names[n] == NULL) continue;
++		for (INT32 i = 0; i < (INT32)(sizeof(kFixed) / sizeof(kFixed[0])); i++) {
++			if (strcmp(names[n], kFixed[i].name) == 0) return kFixed[i].key;
++		}
++	}
++	return -1;
++}
++
+ /* CMC42 protection chip */
+ void NeoCMC42Init()
+ {
+@@ -617,6 +673,11 @@ void NeoCMC42Init()
+ 	address_16_23_xor2 = kof99_address_16_23_xor2;
+ 	address_0_7_xor =    kof99_address_0_7_xor;
+ 
++	if (nNeoProtectionXor == -1 && NeoCMCIsM1Repeated()) {
++		INT32 fixed = NeoCMCGetFixedXor();
++		if (fixed >= 0) nNeoProtectionXor = fixed;
++	}
++
+ 	// allow skipping calculating xor for bootlegs/hacks
+ 	if (nNeoProtectionXor == -1)
+ 		NeoCMCGetExtraXor(); 
+@@ -637,6 +698,11 @@ void NeoCMC50Init()
+ 	address_16_23_xor2 = kof2000_address_16_23_xor2;
+ 	address_0_7_xor =    kof2000_address_0_7_xor;
+ 
++	if (nNeoProtectionXor == -1 && NeoCMCIsM1Repeated()) {
++		INT32 fixed = NeoCMCGetFixedXor();
++		if (fixed >= 0) nNeoProtectionXor = fixed;
++	}
++
+ 	// allow skipping calculating xor for bootlegs/hacks
+ 	if (nNeoProtectionXor == -1)
+ 		NeoCMCGetExtraXor(); 
+@@ -729,7 +795,17 @@ void neogeo_cmc50_m1_decrypt()
+ {
+ 	UINT8 *rom = NeoZ80ROMActive;
+ 	UINT8 *buffer = (UINT8*)BurnMalloc(0x80000);
+-	
++
++	// Kawaks-format sets carry a short, already-decrypted M1 which the
++	// frontend pads to the nominal size by repeating it.  Such a ROM is not
++	// CMC50-encrypted; running the address scramble over it turns the Z80
++	// program into garbage.  A genuine encrypted M1 never consists of
++	// identical repeated blocks, so detect that case and keep it as-is.
++	if (NeoCMCIsM1Repeated()) {
++		BurnFree(buffer);
++		return;
++	}
++
+ 	UINT16 key = generate_cs16(rom, 0x10000);
+ 
+ 	for (INT32 i = 0; i < 0x80000; i++) { 
+diff --git a/src/burn/drv/neogeo/neo_run.cpp b/src/burn/drv/neogeo/neo_run.cpp
+index 9066afe512c1f6d8edc7e50975a99780b841a9aa..3651815fa2da05ec69bcaae74c37368842e56866 100644
+--- a/src/burn/drv/neogeo/neo_run.cpp
++++ b/src/burn/drv/neogeo/neo_run.cpp
+@@ -716,6 +716,9 @@ static INT32 LoadRoms()
+ 	}
+ 	NeoZ80ROMActive = NeoZ80ROM[nNeoActiveSlot];
+ 
++	struct BurnRomInfo riM1;
++	BurnDrvGetRomInfo(&riM1, pInfo->nSoundOffset);
++	nNeoM1ROMSize = riM1.nLen;
+ 	BurnLoadRom(NeoZ80ROMActive, pInfo->nSoundOffset, 1);
+ 	if (BurnDrvGetHardwareCode() & HARDWARE_SNK_ENCRYPTED_M1) {
+ 		neogeo_cmc50_m1_decrypt();
+diff --git a/src/burn/drv/neogeo/neogeo.cpp b/src/burn/drv/neogeo/neogeo.cpp
+index 6268b5cc9e41dd6c838d53265736958ba3659c73..f22021e781f224a1996ce3618aaafd2caf56db98 100644
+--- a/src/burn/drv/neogeo/neogeo.cpp
++++ b/src/burn/drv/neogeo/neogeo.cpp
+@@ -4,6 +4,7 @@
+ #include "bitswap.h"
+ 
+ INT32 nNeoProtectionXor = -1;
++INT32 nNeoM1ROMSize = 0;
+ 
+ // This function loads the 68K ROMs
+ INT32 NeoLoadCode(INT32 nOffset, INT32 nNum, UINT8* pDest)
+diff --git a/src/burn/drv/neogeo/neogeo.h b/src/burn/drv/neogeo/neogeo.h
+index 12d8ba8a65908398f3e9cd4c18aeab5c67ccf1a4..929d764c64cbf856b17bdb0538e517aba06eb95e 100644
+--- a/src/burn/drv/neogeo/neogeo.h
++++ b/src/burn/drv/neogeo/neogeo.h
+@@ -164,6 +164,7 @@ void NeoSpriteCalcLimit();
+ 
+ // neo_decrypt.cpp
+ extern INT32 nNeoProtectionXor;
++extern INT32 nNeoM1ROMSize;
+ 
+ void NeoCMC42Init();
+ void NeoCMC50Init();
+diff --git a/src/burner/libretro/libretro.cpp b/src/burner/libretro/libretro.cpp
+index 2b69462d1ee63defc03fd18aae61adb8e1251f53..2bf3ca33c75b590a74beb4c25d148b66d9b6f861 100644
+--- a/src/burner/libretro/libretro.cpp
++++ b/src/burner/libretro/libretro.cpp
+@@ -461,7 +461,7 @@ extern unsigned int (__cdecl *BurnHighCol) (signed int r, signed int g, signed i
+ 
+ void retro_get_system_info(struct retro_system_info *info)
+ {
+-	char *library_version = (char*)calloc(38, sizeof(char));
++	char *library_version = (char*)calloc(128, sizeof(char));
+ 
+ #ifndef GIT_DATE
+ #define GIT_DATE ""
+@@ -471,7 +471,7 @@ void retro_get_system_info(struct retro_system_info *info)
+ #define GIT_VERSION ""
+ #endif
+ 
+-	sprintf(library_version, "v%x.%x.%x.%02x %s %s", nBurnVer >> 20, (nBurnVer >> 16) & 0x0F, (nBurnVer >> 8) & 0xFF, nBurnVer & 0xFF, GIT_DATE, GIT_VERSION);
++	sprintf(library_version, "v%x.%x.%x.%02x-ttver1-20261216 %s %s", nBurnVer >> 20, (nBurnVer >> 16) & 0x0F, (nBurnVer >> 8) & 0xFF, nBurnVer & 0xFF, GIT_DATE, GIT_VERSION);
+ 
+ 	info->library_name = APP_TITLE;
+ 	info->library_version = strdup(library_version);

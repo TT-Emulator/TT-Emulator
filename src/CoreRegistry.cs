@@ -30,6 +30,11 @@ namespace RetroTool
             public string[] CoreFiles;          // 优先级从高到低，不含 .dll
             public bool Integrated;             // 本程序已接入该机种
             public BiosSlot[] Bios = new BiosSlot[0];
+            /// <summary>
+            /// 复用另一个机种的 cores\&lt;全称&gt;\ 目录（核心 DLL 只存一份）。
+            /// 街机 = "neogeo"：FBNeo 同一个 DLL 既跑 NeoGeo CD 也跑所有街机基板。
+            /// </summary>
+            public string SharedFolder;
         }
 
         private static readonly Dictionary<string, CoreEntry> Map = new Dictionary<string, CoreEntry>(StringComparer.OrdinalIgnoreCase);
@@ -39,6 +44,136 @@ namespace RetroTool
             public string Name;
             public string Version;
             public string Stamp;
+        }
+
+        /// <summary>系统设置只读显示的“创造者 / 修改者”登记（cores\core-info.tsv）。</summary>
+        internal sealed class CoreCreditInfo
+        {
+            public string PlatformId;
+            public string CoreFile;
+            public string Creator;
+            public string CreatorSource;
+            public string Modifier;
+            public string ModifierSource;
+            public string Note;
+
+            public bool ModifiedByUs
+            {
+                get { return !string.IsNullOrEmpty(Modifier) && Modifier.IndexOf("RetroTool", StringComparison.OrdinalIgnoreCase) >= 0; }
+            }
+        }
+
+        /// <summary>某个机种固定核心的只读信息：核心/版本/创造者/修改者。</summary>
+        internal sealed class CoreDisplayInfo
+        {
+            public string PlatformId;
+            public bool Installed;
+            public bool VersionKnown;
+            public string Name;
+            public string Version;
+            public string Creator;
+            public string Modifier;
+            public string ModifierNote;
+            public string ModifierSource;
+            public bool TtverMismatch;
+        }
+
+        private static readonly object CreditsLock = new object();
+        private static readonly Dictionary<string, CoreCreditInfo> Credits =
+            new Dictionary<string, CoreCreditInfo>(StringComparer.OrdinalIgnoreCase);
+        private static bool _creditsLoaded;
+
+        private static void EnsureCreditsLoaded()
+        {
+            if (_creditsLoaded) return;
+            lock (CreditsLock)
+            {
+                if (_creditsLoaded) return;
+                _creditsLoaded = true;
+                try
+                {
+                    string path = Path.Combine(CoresDir, "core-info.tsv");
+                    if (!File.Exists(path)) return;
+                    foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
+                    {
+                        string line = raw.TrimStart('\uFEFF').TrimEnd('\r');
+                        if (line.Length == 0 || line.StartsWith("#")) continue;
+                        string[] p = line.Split('\t');
+                        if (p.Length < 7) continue;
+                        if (string.Equals(p[0].Trim(), "platform_id", StringComparison.OrdinalIgnoreCase)) continue;
+                        string id = p[0].Trim();
+                        if (id.Length == 0) continue;
+                        Credits[id] = new CoreCreditInfo
+                        {
+                            PlatformId = id,
+                            CoreFile = p[1].Trim(),
+                            Creator = p[2].Trim(),
+                            CreatorSource = p[3].Trim(),
+                            Modifier = p[4].Trim(),
+                            ModifierSource = p[5].Trim(),
+                            Note = p[6].Trim(),
+                        };
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        public static CoreCreditInfo CreditFor(string id)
+        {
+            EnsureCreditsLoaded();
+            lock (CreditsLock)
+            {
+                CoreCreditInfo c;
+                return Credits.TryGetValue(id ?? "", out c) ? c : null;
+            }
+        }
+
+        /// <summary>
+        /// 系统设置只读信息块用：版本取实际 DLL 的 library_version（优先读缓存，缓存没有才 LoadLibrary），
+        /// 创造者/修改者取 core-info.tsv；不凭 DLL 猜作者。
+        /// </summary>
+        public static CoreDisplayInfo GetDisplayInfo(string id)
+        {
+            CoreEntry e = Get(id);
+            CoreDisplayInfo d = new CoreDisplayInfo
+            {
+                PlatformId = id,
+                Name = e == null ? "未接入" : e.DisplayName,
+                Version = "",
+                Creator = "未登记",
+                Modifier = "未登记",
+                ModifierNote = "",
+                ModifierSource = "",
+            };
+            if (e == null) return d;
+            string path = CorePath(id);
+            d.Installed = path != null;
+            if (path != null)
+            {
+                string name, version;
+                bool ok = TryGetCachedInfo(path, out name, out version);
+                if (!ok) ok = TryGetInfo(path, out name, out version);
+                if (ok)
+                {
+                    d.VersionKnown = true;
+                    if (!string.IsNullOrEmpty(name)) d.Name = name;
+                    if (!string.IsNullOrEmpty(version)) d.Version = version;
+                }
+            }
+            CoreCreditInfo c = CreditFor(id);
+            if (c != null)
+            {
+                d.Creator = string.IsNullOrEmpty(c.Creator) ? "未登记" : c.Creator;
+                d.Modifier = string.IsNullOrEmpty(c.Modifier) ? "未登记" : c.Modifier;
+                d.ModifierNote = c.Note ?? "";
+                d.ModifierSource = c.ModifierSource ?? "";
+                bool hasTtver = d.Version.IndexOf("ttver", StringComparison.OrdinalIgnoreCase) >= 0;
+                d.TtverMismatch = d.VersionKnown && hasTtver != c.ModifiedByUs;
+            }
+            return d;
         }
 
         private static readonly Dictionary<string, CachedCoreInfo> InfoCache =
@@ -126,7 +261,7 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "gbc", DisplayName = "mGBA", Integrated = true,
-                CoreFiles = new[] { "mgba_libretro", "mgba" },
+                CoreFiles = new[] { "mgba_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "gb", FileName = "gb_bios.bin", Label = "GB BIOS（DMG）", Size = 256, Kind = 1 },
@@ -137,7 +272,7 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "gba", DisplayName = "mGBA", Integrated = true,
-                CoreFiles = new[] { "mgba_libretro", "mgba" },
+                CoreFiles = new[] { "mgba_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "gba", FileName = "gba_bios.bin", Label = "GBA BIOS", Size = 16384, Kind = 2 },
@@ -145,8 +280,8 @@ namespace RetroTool
             });
             Add(new CoreEntry
             {
-                PlatformId = "nds", DisplayName = "melonDS", Integrated = true,
-                CoreFiles = new[] { "melonDS_libretro", "melonds_libretro", "melonDS" },
+                PlatformId = "nds", DisplayName = "melonDS DS", Integrated = true,
+                CoreFiles = new[] { "melondsds_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "bios7", FileName = "bios7.bin", Label = "NDS ARM7 BIOS", Size = 16384, AltSizes = new long[] { 16388 }, Kind = 1 },
@@ -157,17 +292,17 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "3ds", DisplayName = "Azahar", Integrated = true,
-                CoreFiles = new[] { "azahar_libretro", "citra_libretro", "citra" },
+                CoreFiles = new[] { "azahar_libretro" },
             });
             Add(new CoreEntry
             {
                 PlatformId = "psp", DisplayName = "PPSSPP", Integrated = true,
-                CoreFiles = new[] { "ppsspp_libretro", "ppsspp" },
+                CoreFiles = new[] { "ppsspp_libretro" },
             });
             Add(new CoreEntry
             {
                 PlatformId = "nes", DisplayName = "Mesen", Integrated = true,
-                CoreFiles = new[] { "mesen_libretro", "fceumm_libretro", "nestopia_libretro" },
+                CoreFiles = new[] { "mesen_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "fds", FileName = "disksys.rom", Label = "FDS BIOS（磁碟机游戏可选）", Size = 8192, Kind = 1 },
@@ -176,17 +311,17 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "snes", DisplayName = "Snes9x", Integrated = true,
-                CoreFiles = new[] { "snes9x_libretro", "snes9x" },
+                CoreFiles = new[] { "snes9x_libretro" },
             });
             Add(new CoreEntry
             {
                 PlatformId = "md", DisplayName = "Genesis Plus GX", Integrated = true,
-                CoreFiles = new[] { "genesis_plus_gx_libretro", "genesis_plus_gx" },
+                CoreFiles = new[] { "genesis_plus_gx_libretro" },
             });
             Add(new CoreEntry
             {
                 PlatformId = "pce", DisplayName = "Beetle PCE", Integrated = true,
-                CoreFiles = new[] { "mednafen_pce_libretro", "mednafen_pce" },
+                CoreFiles = new[] { "mednafen_pce_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "syscard3", FileName = "syscard3.pce", Label = "PCE CD Super CD-ROM² BIOS", Size = 262144, Kind = 1 },
@@ -194,8 +329,8 @@ namespace RetroTool
             });
             Add(new CoreEntry
             {
-                PlatformId = "ps", DisplayName = "PCSX-ReARMed / Beetle / SwanStation", Integrated = true,
-                CoreFiles = new[] { "pcsx_rearmed_libretro", "mednafen_psx_libretro", "mednafen_psx_hw_libretro", "swanstation_libretro" },
+                PlatformId = "ps", DisplayName = "Beetle PSX", Integrated = true,
+                CoreFiles = new[] { "mednafen_psx_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "scph5500", FileName = "scph5500.bin", Label = "PS1 BIOS（日版）", Size = 524288, Kind = 1 },
@@ -207,7 +342,7 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "ss", DisplayName = "Beetle Saturn", Integrated = true,
-                CoreFiles = new[] { "mednafen_saturn_libretro", "yabause_libretro", "kronos_libretro" },
+                CoreFiles = new[] { "mednafen_saturn_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "sega101", FileName = "sega_101.bin", Label = "Saturn BIOS（日版 1.01）", Size = 524288, Kind = 1 },
@@ -217,7 +352,7 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "n64", DisplayName = "Mupen64Plus-Next", Integrated = true,
-                CoreFiles = new[] { "mupen64plus_next_libretro", "parallel_n64_libretro" },
+                CoreFiles = new[] { "mupen64plus_next_libretro" },
             });
             Add(new CoreEntry
             {
@@ -227,7 +362,7 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "ps2", DisplayName = "PCSX2", Integrated = true,
-                CoreFiles = new[] { "pcsx2_libretro", "play_libretro" },
+                CoreFiles = new[] { "pcsx2_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "scph39001", FileName = "scph39001.bin", Label = "PS2 BIOS（美版 1.60）", Size = 4194304, Kind = 1 },
@@ -247,8 +382,8 @@ namespace RetroTool
             });
             Add(new CoreEntry
             {
-                PlatformId = "msx", DisplayName = "BlueMSX", Integrated = true,
-                CoreFiles = new[] { "fmsx_libretro", "bluemsx_libretro", "openmsx_libretro" },
+                PlatformId = "msx", DisplayName = "fMSX", Integrated = true,
+                CoreFiles = new[] { "fmsx_libretro" },
                 Bios = new[]
                 {
                     new BiosSlot { Id = "msx", FileName = "MSX.ROM", Label = "MSX BIOS", Size = 32768, Kind = 1 },
@@ -280,7 +415,15 @@ namespace RetroTool
             Add(new CoreEntry
             {
                 PlatformId = "neogeo", DisplayName = "FBNeo", Integrated = true,
-                CoreFiles = new[] { "fbneo_libretro", "fbalpha2012_neogeo_libretro" },
+                CoreFiles = new[] { "fbneo_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                /* 街机品类：一个 FBNeo 覆盖 CPS/NeoGeo/IGS PGM/PGM2/Cave/Toaplan/Konami...
+                   核心文件与 NEOGEO 共用 cores\SNK_NEO_GEO\core\，不复制第二份 67 MB。 */
+                PlatformId = "arcade", DisplayName = "FBNeo", Integrated = true,
+                CoreFiles = new[] { "fbneo_libretro" },
+                SharedFolder = "neogeo",
             });
             Add(new CoreEntry
             {
@@ -296,6 +439,45 @@ namespace RetroTool
             {
                 PlatformId = "ngp", DisplayName = "Beetle NeoPop", Integrated = true,
                 CoreFiles = new[] { "mednafen_ngp_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "ws", DisplayName = "Beetle WonderSwan", Integrated = true,
+                CoreFiles = new[] { "mednafen_wswan_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "atari2600", DisplayName = "Stella", Integrated = true,
+                CoreFiles = new[] { "stella_libretro" },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "3do", DisplayName = "Opera", Integrated = true,
+                CoreFiles = new[] { "opera_libretro" },
+                Bios = new[]
+                {
+                    new BiosSlot { Id = "panafz1", FileName = "panafz1.bin", Label = "Panasonic FZ-1 BIOS", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "panafz10", FileName = "panafz10.bin", Label = "Panasonic FZ-10 BIOS", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "panafz10norsa", FileName = "panafz10-norsa.bin", Label = "Panasonic FZ-10 BIOS（RSA Patch）", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "panafz10eanvil", FileName = "panafz10e-anvil.bin", Label = "Panasonic FZ-10 (E) ANVIL BIOS", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "panafz10eanvilnorsa", FileName = "panafz10e-anvil-norsa.bin", Label = "Panasonic FZ-10 (E) ANVIL BIOS（RSA Patch）", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "panafz1j", FileName = "panafz1j.bin", Label = "Panasonic FZ-1J BIOS（日版）", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "goldstar", FileName = "goldstar.bin", Label = "Goldstar GDO-101M BIOS", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "sanyotry", FileName = "sanyotry.bin", Label = "Sanyo IMP-21J TRY BIOS", Size = 1048576, Kind = 1 },
+                    new BiosSlot { Id = "saot", FileName = "3do_arcade_saot.bin", Label = "3DO Arcade - SAOT BIOS", Size = 524288, Kind = 1 },
+                    new BiosSlot { Id = "panafz1kanji", FileName = "panafz1-kanji.bin", Label = "FZ-1 Kanji ROM（日版游戏可选）", Size = 933636, AltSizes = new long[] { 1048576 }, Kind = 1 },
+                    new BiosSlot { Id = "panafz10jaanvilkanji", FileName = "panafz10ja-anvil-kanji.bin", Label = "FZ-10 (J) ANVIL Kanji ROM（日版游戏可选）", Size = 1048576, Kind = 1 },
+                },
+            });
+            Add(new CoreEntry
+            {
+                PlatformId = "ngage", DisplayName = "EKA2L1", Integrated = true,
+                CoreFiles = new[] { "eka2l1_libretro" },
+                Bios = new[]
+                {
+                    /* N-Gage NEM-4 固件 SYM.ROM（约 17.8 MB）；Size=0 = 不固定大小校验（只查非空/非全 0/全 FF）。 */
+                    new BiosSlot { Id = "symrom", FileName = "SYM.ROM", Label = "N-Gage NEM-4 固件 SYM.ROM（约 17.8 MB，自备）", Size = 0, Kind = 1 },
+                },
             });
             Add(new CoreEntry
             {
@@ -540,6 +722,31 @@ namespace RetroTool
                     return string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
                 });
             }
+            /* 共用目录的机种（街机 ← NEOGEO）把同一批核心也列出来，设置页里能看到/能选。 */
+            List<CoreEntry> shared = new List<CoreEntry>();
+            foreach (KeyValuePair<string, CoreEntry> kv in Map)
+            {
+                if (!string.IsNullOrEmpty(kv.Value.SharedFolder)) shared.Add(kv.Value);
+            }
+            foreach (CoreEntry e in shared)
+            {
+                List<CoreChoice> source;
+                if (!result.TryGetValue(e.SharedFolder, out source) || source == null) continue;
+                List<CoreChoice> copy = new List<CoreChoice>();
+                foreach (CoreChoice c in source)
+                {
+                    copy.Add(new CoreChoice
+                    {
+                        PlatformId = e.PlatformId,
+                        FilePath = c.FilePath,
+                        FileName = c.FileName,
+                        Label = c.Label,
+                        Version = c.Version,
+                        Supported = IsKnownCoreFile(e.PlatformId, Path.GetFileNameWithoutExtension(c.FileName)),
+                    });
+                }
+                result[e.PlatformId] = copy;
+            }
             if (allowLoad)
             {
                 lock (InfoCache)
@@ -636,7 +843,11 @@ namespace RetroTool
             if (key.Contains("dolphin")) return "gc";
             if (key.Contains("xemu") || key.Contains("xbox")) return "xbox";
             if (key.Contains("vita")) return "psv";
-            if (key.Contains("neocd") || key.Contains("neogeo") || key.Contains("fbneo") || key.Contains("fbalpha")) return "neogeo";
+            /* library_name 实际是 "FinalBurn Neo"（没有 "fbneo" 这个子串），以前只认 fbneo/fbalpha，
+               导致 NEOGEO 页的核心下拉一直是空的；街机页同样靠这里识别。 */
+            if (key.Contains("neocd") || key.Contains("neogeo") ||
+                key.Contains("fbneo") || key.Contains("fbalpha") ||
+                key.Contains("finalburn") || key.Contains("final burn")) return "neogeo";
             if (key.Contains("bluemsx") || key.Contains("fmsx") || key.Contains("openmsx")) return "msx";
             if (key.Contains("px68k")) return "x68000";
             if (key.Contains("mednafen") && key.Contains("ngp")) return "ngp";
@@ -644,6 +855,9 @@ namespace RetroTool
             if (key.Contains("rpcs3")) return "ps3";
             if (key.Contains("xenia")) return "x360";
             if (key.Contains("flycast") || key.Contains("reicast")) return "dc";
+            if (key.Contains("stella")) return "atari2600";
+            if (key.Contains("opera")) return "3do";
+            if (key.Contains("eka2l1")) return "ngage";
             return null;
         }
 
@@ -662,9 +876,18 @@ namespace RetroTool
         public static bool IsCoreForPlatform(string corePath, string platformId)
         {
             string id, label;
-            return Identify(corePath, out id, out label) &&
-                string.Equals(id, platformId, StringComparison.OrdinalIgnoreCase) &&
-                IsKnownCoreFile(platformId, Path.GetFileNameWithoutExtension(corePath));
+            if (!Identify(corePath, out id, out label)) return false;
+            string baseName = Path.GetFileNameWithoutExtension(corePath);
+            if (string.Equals(id, platformId, StringComparison.OrdinalIgnoreCase) &&
+                IsKnownCoreFile(platformId, baseName))
+            {
+                return true;
+            }
+            /* 共用目录的机种（街机）：核心按内容识别成 NEOGEO，但对街机也有效。 */
+            CoreEntry e = Get(platformId);
+            return e != null && !string.IsNullOrEmpty(e.SharedFolder) &&
+                string.Equals(id, e.SharedFolder, StringComparison.OrdinalIgnoreCase) &&
+                IsKnownCoreFile(platformId, baseName);
         }
 
         /// <summary>
@@ -717,27 +940,17 @@ namespace RetroTool
         {
             CoreEntry e = Get(id);
             if (e == null) return null;
-            foreach (string baseName in e.CoreFiles)
-            {
-                string p = Path.Combine(StorageLayout.CoreDir(id), baseName + ".dll");
-                if (File.Exists(p)) return p;
-            }
-            /* 旧布局回退：扁平 cores\，以及任意机种子目录（mgba 同时服务 GB/GBA，只放一份也能找到）。 */
-            foreach (string baseName in e.CoreFiles)
-            {
-                string p = Path.Combine(CoresDir, baseName + ".dll");
-                if (File.Exists(p)) return p;
-            }
-            foreach (string baseName in e.CoreFiles)
-            {
-                try
-                {
-                    string[] found = Directory.GetFiles(CoresDir, baseName + ".dll", SearchOption.AllDirectories);
-                    if (found.Length > 0) return found[0];
-                }
-                catch { }
-            }
-            return null;
+            string p = ExpectedCorePath(id);
+            return p != null && File.Exists(p) ? p : null;
+        }
+
+        /// <summary>固定核心的规范路径（即使文件缺失也返回该路径，供缺核心提示）。</summary>
+        public static string ExpectedCorePath(string id)
+        {
+            CoreEntry e = Get(id);
+            if (e == null || e.CoreFiles == null || e.CoreFiles.Length == 0) return null;
+            string folder = string.IsNullOrEmpty(e.SharedFolder) ? id : e.SharedFolder;
+            return Path.Combine(StorageLayout.CoreDir(folder), e.CoreFiles[0] + ".dll");
         }
 
         public static bool HasCore(string id)
@@ -791,7 +1004,7 @@ namespace RetroTool
             message = null;
             CoreEntry e = Get(id);
             if (e == null) { message = "暂不支持该核心（没有对应机种）。"; return false; }
-            string coreDir = StorageLayout.CoreDir(id);
+            string coreDir = StorageLayout.CoreDir(string.IsNullOrEmpty(e.SharedFolder) ? id : e.SharedFolder);
             Directory.CreateDirectory(coreDir);
             string canonical = e.CoreFiles[0] + ".dll";
             string dest = Path.Combine(coreDir, canonical);
@@ -875,6 +1088,7 @@ namespace RetroTool
 
         private static bool SizeMatches(BiosSlot s, long size)
         {
+            if (s.Size <= 0) return size > 0;   // 0 = 不固定大小（例如 N-Gage SYM.ROM）
             if (s.Size == size) return true;
             foreach (long alt in s.AltSizes) if (alt == size) return true;
             return false;
@@ -1088,7 +1302,9 @@ namespace RetroTool
             }
             try
             {
-                string coreDir = StorageLayout.CoreDir(platformId);
+                /* 共用目录的机种（街机 ← NEOGEO）装到实际使用的那份核心旁边。 */
+                string folder = string.IsNullOrEmpty(e.SharedFolder) ? platformId : e.SharedFolder;
+                string coreDir = StorageLayout.CoreDir(folder);
                 Directory.CreateDirectory(coreDir);
                 string canonical = e.CoreFiles[0] + ".dll";
                 string dest = Path.Combine(coreDir, canonical);
@@ -1103,7 +1319,7 @@ namespace RetroTool
                 }
                 File.Copy(srcPath, dest, true);
                 message = "已添加核心：" + name + (string.IsNullOrEmpty(version) ? "" : " " + version) +
-                    "\r\n→ cores\\" + StorageLayout.CoreFolder(platformId) + "\\core\\" + canonical;
+                    "\r\n→ cores\\" + StorageLayout.CoreFolder(folder) + "\\core\\" + canonical;
                 return true;
             }
             catch (Exception ex)
@@ -1117,6 +1333,13 @@ namespace RetroTool
         private static bool CoreMatchesPlatform(string coreId, string platformId)
         {
             if (string.Equals(coreId, platformId, StringComparison.OrdinalIgnoreCase)) return true;
+            /* 共用目录：街机页也接受 FBNeo（按内容识别成 neogeo）。 */
+            CoreEntry entry = Get(platformId);
+            if (entry != null && !string.IsNullOrEmpty(entry.SharedFolder) &&
+                string.Equals(coreId, entry.SharedFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
             if (string.Equals(coreId, "gba", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(platformId, "gbc", StringComparison.OrdinalIgnoreCase)) return true;
             if (string.Equals(coreId, "md", StringComparison.OrdinalIgnoreCase) &&

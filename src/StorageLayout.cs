@@ -49,6 +49,11 @@ namespace RetroTool
         public const string SegaMasterSystem = "SEGA_MASTER_SYSTEM";
         public const string SegaDreamcast = "SEGA_DREAMCAST";
         public const string NintendoWiiU = "NINTENDO_WII_U";
+        public const string BandaiWonderSwan = "BANDAI_WONDERSWAN";
+        public const string Arcade = "ARCADE";
+        public const string ThreeDo = "3DO";
+        public const string Atari2600 = "ATARI_2600";
+        public const string NokiaNGage = "NOKIA_NGAGE";
 
         /// <summary>核心/BIOS 目录按“机种家族”分；PCE 与 PCE CD 共用一个核心/BIOS 目录。</summary>
         public static string CoreFolder(string platformId)
@@ -73,7 +78,9 @@ namespace RetroTool
                 case "msx": return Msx;
                 case "x68000": return SharpX68000;
                 case "neogeo": return SnkNeoGeo;
+                case "arcade": return Arcade;
                 case "ngp": return SnkNeoGeoPocketColor;
+                case "ws": return BandaiWonderSwan;
                 case "gg": return SegaGameGear;
                 case "sms": return SegaMasterSystem;
                 case "dc": return SegaDreamcast;
@@ -83,6 +90,9 @@ namespace RetroTool
                 case "gc": return NintendoGameCube;
                 /* Wii 与 NGC 共用 Dolphin 核心和 Sys 资源。 */
                 case "wii": return NintendoGameCube;
+                case "3do": return ThreeDo;
+                case "atari2600": return Atari2600;
+                case "ngage": return NokiaNGage;
                 default: return (platformId ?? "unknown").ToUpperInvariant();
             }
         }
@@ -112,7 +122,9 @@ namespace RetroTool
                 case RetroPlatform.MSX: return Msx;
                 case RetroPlatform.X68000: return SharpX68000;
                 case RetroPlatform.NeoGeo: return SnkNeoGeo;
+                case RetroPlatform.Arcade: return Arcade;
                 case RetroPlatform.NGPC: return SnkNeoGeoPocketColor;
+                case RetroPlatform.WonderSwan: return BandaiWonderSwan;
                 case RetroPlatform.GameGear: return SegaGameGear;
                 case RetroPlatform.MasterSystem: return SegaMasterSystem;
                 case RetroPlatform.Dreamcast: return SegaDreamcast;
@@ -121,6 +133,9 @@ namespace RetroTool
                 case RetroPlatform.N64: return Nintendo64;
                 case RetroPlatform.GameCube: return NintendoGameCube;
                 case RetroPlatform.Wii: return NintendoWii;
+                case RetroPlatform.ThreeDo: return ThreeDo;
+                case RetroPlatform.Atari2600: return Atari2600;
+                case RetroPlatform.NGage: return NokiaNGage;
                 default: return platform.ToString().ToUpperInvariant();
             }
         }

@@ -121,6 +121,11 @@ namespace RetroTool
             int ndsLinkPort = 0;
             uint ndsLinkToken = 0;
             string ndsLinkPeer = null;
+            int threeDsLinkRole = 0;
+            int threeDsLinkPort = 0;
+            uint threeDsLinkToken = 0;
+            string wfcProfile = null;
+            string wfcDns = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -175,6 +180,31 @@ namespace RetroTool
                     uint.TryParse(args[i + 1], System.Globalization.NumberStyles.HexNumber, null, out ndsLinkToken);
                     i++;
                 }
+                else if (args[i] == "--3ds-link" && i + 1 < args.Length)
+                {
+                    int.TryParse(args[i + 1], out threeDsLinkRole);
+                    i++;
+                }
+                else if (args[i] == "--3ds-link-port" && i + 1 < args.Length)
+                {
+                    int.TryParse(args[i + 1], out threeDsLinkPort);
+                    i++;
+                }
+                else if (args[i] == "--3ds-link-token" && i + 1 < args.Length)
+                {
+                    uint.TryParse(args[i + 1], System.Globalization.NumberStyles.HexNumber, null, out threeDsLinkToken);
+                    i++;
+                }
+                else if (args[i] == "--wfc-profile" && i + 1 < args.Length)
+                {
+                    wfcProfile = args[i + 1];
+                    i++;
+                }
+                else if (args[i] == "--wfc-dns" && i + 1 < args.Length)
+                {
+                    wfcDns = args[i + 1];
+                    i++;
+                }
                 else if (romPath == null && !args[i].StartsWith("--"))
                 {
                     romPath = args[i];
@@ -192,7 +222,7 @@ namespace RetroTool
             BiosMirror.CleanStale();
             try
             {
-                Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort, false, ndsLinkRole, ndsLinkPort, ndsLinkToken, ndsLinkPeer));
+                Application.Run(new MainForm(romPath, corePath, smoke, linkMode, linkAddress, linkPort, false, ndsLinkRole, ndsLinkPort, ndsLinkToken, ndsLinkPeer, threeDsLinkRole, threeDsLinkPort, threeDsLinkToken, wfcProfile, wfcDns));
             }
             catch (Exception ex)
             {

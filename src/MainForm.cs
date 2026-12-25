@@ -27,12 +27,20 @@ internal sealed class MainForm : Form
 		public long Frame;
 
 		public byte[] Data;
+
+		public bool Fast;
+
+		public int Length;
+
+		public bool FastDelta;
 	}
 
 	private sealed class RawRewindSnapshot
 	{
 		public long Frame;
 		public byte[] Data;
+		public bool Fast;
+		public int Length;
 	}
 
 	private sealed class PeerWindow
@@ -128,6 +136,11 @@ internal sealed class MainForm : Form
 
 	private bool _ndsDualScreen;
 
+	/* WiiU 屏幕呈现：Tv / Pad / Both（单窗口电视+PAD）/ Dual（双窗口）。
+	   Both 与 Dual 都让核心输出 “Both (Full)” 合帧，前端再决定怎么摆。 */
+	private string _wiiuView = "Both";
+	private Rectangle _wiiuBottomBounds = Rectangle.Empty;
+
 	private NdsBottomForm _bottomForm;
 
 	private Rectangle _ndsBottomBounds = Rectangle.Empty;
@@ -220,7 +233,6 @@ internal sealed class MainForm : Form
 
 	private string _activeCorePath;
 
-	private readonly Dictionary<string, string> _coreSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 	private string _psMemoryCardPath = MemoryCardManager.DefaultCardPath;
 	private string _psCard2Path;
 	private string _ps2Card1;
@@ -248,6 +260,10 @@ internal sealed class MainForm : Form
 	private LibretroCore _core;
 	/* N64/GC/Wii：核心在渲染线程 Dispose 过，关窗时不要在同线程再 Dispose。 */
 	private volatile bool _coreDisposedOnEmuThread;
+	/* 换游戏时让渲染线程在退出前自己 SaveSram + UnloadGame：
+	   3DS/PSP 等硬件渲染核心的 GL 上下文建在渲染线程上，retro_unload_game 里会调 GL；
+	   在 UI 线程（没有 current 上下文）调用会在 nvoglv64.dll 里 0xC0000005（实测 3DS/PSP→任意机种必崩）。 */
+	private volatile bool _unloadCoreOnThreadExit;
 
 	private readonly object _emuLock = new object();
 
@@ -286,9 +302,16 @@ internal sealed class MainForm : Form
 	private readonly bool[] _liveButtons3 = new bool[16];
 	private readonly bool[] _liveButtons4 = new bool[16];
 	private readonly bool[] _padButtons = new bool[16];
-	private readonly bool[] _padButtons2 = new bool[16];
-	private readonly bool[] _padButtons3 = new bool[16];
-	private readonly bool[] _padButtons4 = new bool[16];
+	private readonly bool[] _padButtons2 = new bool[16]; 
+	private readonly bool[] _padButtons3 = new bool[16]; 
+	private readonly bool[] _padButtons4 = new bool[16]; 
+	/* 2026-12-15：核心 RETRO_DEVICE_KEYBOARD 的按键层（N-Gage 数字键 1/2/3/4/6/8/9）。
+	   live = 物理键盘，pad = 手柄映射；合起来再喂给核心。 */
+	private readonly bool[] _liveCoreKeys = new bool[512];
+	private readonly bool[] _padCoreKeys = new bool[512];
+	/* 街机：1~8 号面板键在“这个游戏”里对应的 RetroPad 按钮位（-1 = 本游戏不用这个槽位）。
+	   载入成功后由 BuildArcadePanelMap() 按核心报告的 SET_INPUT_DESCRIPTORS 填。 */
+	private readonly int[][] _arcadePanelIds = new int[4][];
 	private GamepadMapping _padMap;
 	private GamepadMapping _padMap2;
 	private readonly Dictionary<string, GamepadMapping> _padMaps = new Dictionary<string, GamepadMapping>(StringComparer.Ordinal);
@@ -318,6 +341,12 @@ internal sealed class MainForm : Form
 	/* DC（Flycast）状态 36 MB：固定两块缓冲区给“序列化 → 后台压缩”轮换，
 	   避免每秒 new 36 MB 触发 LOH GC（实测每几秒一次 100~150 ms 全线程停顿）。 */
 	private readonly byte[][] _dcRewindBuffers = new byte[2][];
+	/* 3DS 快速倒带快照缓冲区池：原生函数直接写入托管缓冲（约 23 MB/张），
+	   后台压缩完归还复用，避免每秒 new 23 MB 造成 LOH GC 停顿。 */
+	private readonly object _fastRewindPoolLock = new object();
+	private readonly List<byte[]> _fastRewindFree = new List<byte[]>();
+	private const int FastRewindBufferBytes = 28 * 1024 * 1024;
+	private int _fastRewindMinBytes = FastRewindBufferBytes;
 
 	private readonly object _rewindLock = new object();
 
@@ -348,8 +377,7 @@ internal sealed class MainForm : Form
 	/* PSV 即时存档：2026-12-04 起暂停开发，入口已关闭（不再暴露实验开关）。
 	   字段保留只为读旧 settings.txt 时忽略旧值；永远为 false。 */
 	private bool _psvStateExperiment;
-	/* PSV 用户数据/解包目录；空 = 默认 我的文档\TT-Emulator\PSV。 */
-	private string _psvDataDir = "";
+	/* 解包/安装数据目录统一由 PlatformData 管（settings.txt 的 psvdata/ps3data/3dsdata/wiiudata/ps1data）。 */
 	private string _rewindCalibFile;
 	private string _rewindCalibLast;
 	private DateTime _rewindCalibLoadAt = DateTime.MinValue;
@@ -360,20 +388,38 @@ internal sealed class MainForm : Form
 
 	private void ChoosePsvDataDir()
 	{
+		if (HasGame && _platform == RetroPlatform.PSV)
+		{
+			MessageBox.Show(this, "PSV 游戏正在运行，先关闭游戏再改数据目录。", "PSV 游戏数据目录",
+				MessageBoxButtons.OK, MessageBoxIcon.Information);
+			return;
+		}
 		using (FolderBrowserDialog dlg = new FolderBrowserDialog())
 		{
 			dlg.Description = "选择 PSV 游戏数据目录：解包的 VPK、安装数据和存档会放这里；建议选大容量磁盘。";
-			dlg.SelectedPath = PsvData.Root(_psvDataDir);
+			dlg.SelectedPath = PlatformData.Root(PlatformData.PsvId);
 			dlg.ShowNewFolderButton = true;
 			if (dlg.ShowDialog(this) != DialogResult.OK) return;
+			string old = PlatformData.Configured(PlatformData.PsvId);
+			PlatformData.Set(PlatformData.PsvId, dlg.SelectedPath);
 			string msg;
-			if (!PsvData.Apply(dlg.SelectedPath, out msg))
+			Cursor previous = Cursor;
+			Cursor = Cursors.WaitCursor;
+			bool ok;
+			try
 			{
+				ok = PlatformData.Apply(PlatformData.PsvId, out msg);
+			}
+			finally
+			{
+				Cursor = previous;
+			}
+			if (!ok)
+			{
+				PlatformData.Set(PlatformData.PsvId, old);
 				MessageBox.Show(this, msg, "PSV 游戏数据目录", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 				return;
 			}
-			_psvDataDir = dlg.SelectedPath;
-			PsvArchive.CacheRoot = PsvData.CacheRoot;
 			SaveSettings(SettingsPath);
 			MessageBox.Show(this, msg + "\r\n\r\n下次载入 PSV 生效。", "PSV 游戏数据目录",
 				MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -531,6 +577,7 @@ internal sealed class MainForm : Form
 	private long _rewindStartFrame;
 	private double _rewindAccum;
 	private byte[] _rewindOriginalState;
+	private bool _rewindOriginalFast;
 	private bool _rewindPause;
 	private float _rewindSpeedBefore;
 	private bool _rewindFastForwardBefore;
@@ -679,6 +726,16 @@ internal sealed class MainForm : Form
 
 	// NDS 本机双实例联机（melonDS DS 的 netpacket 走 UDP 回环）
 	private int _ndsLinkRole;
+	/* NDS 真 WFC/互联网模式：只走普通独立启动的 Wi-Fi AP→libslirp 路径；
+	   每 profile 独立用户名/MAC、系统目录(WFC ID)与卡带存档，绝不与 netpacket 本地联机混用。 */
+	private string _wfcProfile;
+	private string _wfcDns;
+	private System.Windows.Forms.Timer _wfcAutoTimer;
+	private System.Diagnostics.Stopwatch _wfcAutoClock;
+	private bool _wfcAutoDown;
+	private bool _wfcAutoA;
+	private bool _wfcAutoLeft;
+	private bool _wfcAutoStart;
 	private string _ndsLinkPeer;
 	internal static bool NdsLinkLogEnabled;
 	private int _ndsLinkPort = 47600;
@@ -687,6 +744,10 @@ internal sealed class MainForm : Form
 	private NdsFrameSync _ndsFrameSync;
 	private int _ndsSyncMisses;
 	private long _ndsLinkLastAutoSave;
+	/* 2026-12-20 晚：2P 关窗后 1P 会一直停在核心的 MP 等包循环里（每帧几十次 12ms 超时 → 看起来“非常卡”）。
+	 * 记下联机期间见过对端主窗口；窗口消失后由 _playerWatch 调用 StopNdsLink + ReloadRom 回单机。 */
+	private bool _ndsLinkPeerWindowSeen;
+	private bool _ndsLinkPeerWindowHandled;
 	private DateTime _ndsPerfAt = DateTime.MinValue;
 	private long _ndsPerfFrames;
 	private long _ndsPerfPaints;
@@ -695,6 +756,18 @@ internal sealed class MainForm : Form
 	private long _ndsPerfUnderrun;
 	private long _ndsPerfClicks;
 	private long _ndsPerfDropped;
+	/* 3DS 本地双开联机：走自编译 Azahar 核心内的本地 Room/RoomMember（UDS 无线）。 */
+	private int _threeDsLinkRole;
+	private int _threeDsLinkPort = 48700;
+	private uint _threeDsLinkToken;
+	private bool _threeDsLinkPeerWindowSeen;
+	private bool _threeDsLinkPeerWindowHandled;
+	private EventWaitHandle _localLinkStopEvent;
+	private DateTime _threeDsPerfAt = DateTime.MinValue;
+	private long _threeDsPerfFrames;
+	private long _threeDsPerfSlow;
+	private ulong _threeDsPerfTx;
+	private ulong _threeDsPerfRx;
 
 	/* 通用逐秒性能日志（RETROTOOL_PERF_LOG=1）：不依赖联机，用来定位“手动玩卡顿”。
 	   写 notes\perf.log：fps/paint/maxFrame/longPaints/音频欠载/倒带快照数/窗口尺寸。 */
@@ -708,6 +781,7 @@ internal sealed class MainForm : Form
 	private long _plogClicks;
 	private long _plogDropped;
 	private ToolStripMenuItem _miNdsLink;
+	private ToolStripMenuItem _miThreeDsLink;
 	private ToolStripMenuItem _miNdsPortrait;
 	private ToolStripMenuItem[] _miNdsPortraitItems;
 
@@ -789,9 +863,40 @@ internal sealed class MainForm : Form
 
 	private double TopAspect => (_platform == RetroPlatform.NDS && _ndsPortrait)
 		? 0.75 : ((_platform == RetroPlatform.ThreeDS && _threeDsPortrait) ? 0.6 :
-		((_platform == RetroPlatform.ThreeDS) ? 1.6666666666666667 : 1.3333333333333333));
+		((_platform == RetroPlatform.ThreeDS) ? 1.6666666666666667 :
+		((_platform == RetroPlatform.WiiU) ? WiiUAspect() : 1.3333333333333333)));
 
-	private bool IsTwoScreenPlatform => _platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS;
+	/// <summary>WiiU：双窗口/仅电视是电视的 16:9；单窗口电视+PAD 是上下叠放（无间距）。</summary>
+	private double WiiUAspect()
+	{
+		if (_wiiuView == "Both") return 16.0 / 18.0; // 每屏 16:9 上下叠放（无间距）
+		return 16.0 / 9.0;
+	}
+
+	/// <summary>WiiU 呈现方式 → 核心的 Screen 布局名（Cemu 2.6 的取值）。</summary>
+	private static string WiiUCoreLayoutName(string view)
+	{
+		switch ((view ?? "").ToLowerInvariant())
+		{
+			case "tv": return "Default Screen";
+			case "pad": return "GamePad Screen";
+			default: return "Both (Full)";
+		}
+	}
+
+	/// <summary>WiiU 呈现方式 → retro_set_screen_layout 的编号。</summary>
+	private static int WiiULayoutCode(string view)
+	{
+		switch ((view ?? "").ToLowerInvariant())
+		{
+			case "tv": return 0;
+			case "pad": return 1;
+			default: return 5;
+		}
+	}
+
+	private bool IsTwoScreenPlatform => _platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS ||
+		(_platform == RetroPlatform.WiiU && _wiiuView != "Tv" && _wiiuView != "Pad");
 
 	private Rectangle ContentArea
 	{
@@ -827,7 +932,7 @@ internal sealed class MainForm : Form
 	[DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hWnd);
 
 
-	public MainForm(string romPath, string corePath, bool smoke, string linkMode = null, string linkAddress = null, int linkPort = 0, bool skipSlot2Prompt = false, int ndsLinkRole = 0, int ndsLinkPort = 0, uint ndsLinkToken = 0, string ndsLinkPeer = null)
+	public MainForm(string romPath, string corePath, bool smoke, string linkMode = null, string linkAddress = null, int linkPort = 0, bool skipSlot2Prompt = false, int ndsLinkRole = 0, int ndsLinkPort = 0, uint ndsLinkToken = 0, string ndsLinkPeer = null, int threeDsLinkRole = 0, int threeDsLinkPort = 0, uint threeDsLinkToken = 0, string wfcProfile = null, string wfcDns = null)
 	{
 		_slot = 1;
 		/* PSV 倒带标定：必须在核心 DLL 被加载前设好环境变量——
@@ -858,6 +963,11 @@ internal sealed class MainForm : Form
 		{
 			_ndsLinkRole = ndsLinkRole;
 		}
+		if (!string.IsNullOrWhiteSpace(wfcProfile) && _ndsLinkRole == 0 && threeDsLinkRole == 0)
+		{
+			_wfcProfile = wfcProfile.Trim();
+			_wfcDns = wfcDns;
+		}
 		if (ndsLinkPort > 0 && ndsLinkPort <= 65535)
 		{
 			_ndsLinkPort = ndsLinkPort;
@@ -868,6 +978,20 @@ internal sealed class MainForm : Form
 		{
 			_ndsLinkToken = 0x52544E44u ^ (uint)(_ndsLinkPort * 2654435761u);
 			if (_ndsLinkToken == 0) _ndsLinkToken = 0x52544E44;
+		}
+		if (threeDsLinkRole == 1 || threeDsLinkRole == 2)
+		{
+			_threeDsLinkRole = threeDsLinkRole;
+		}
+		if (threeDsLinkPort > 0 && threeDsLinkPort <= 65535)
+		{
+			_threeDsLinkPort = threeDsLinkPort;
+		}
+		_threeDsLinkToken = threeDsLinkToken;
+		if ((threeDsLinkRole == 1 || threeDsLinkRole == 2) && _threeDsLinkToken == 0)
+		{
+			_threeDsLinkToken = 0x33445352u ^ (uint)(_threeDsLinkPort * 2654435761u);
+			if (_threeDsLinkToken == 0) _threeDsLinkToken = 0x33445352;
 		}
 		Text = "RetroTool";
 		MinimumSize = new Size(Dpi.S(320), Dpi.S(240));
@@ -907,12 +1031,14 @@ internal sealed class MainForm : Form
 		_padMap2 = null;
 		_keys2 = null;
 		LoadSettings(SettingsPath);
+		// WFC 是持续在线的模拟无线会话，失焦不能自动暂停；否则切出去看消息就会断线。
+		if (!string.IsNullOrEmpty(_wfcProfile)) _inactiveMode = InactiveMode.None;
 		try
 		{
 			if (romPath != null && (PsvArchive.IsArchive(romPath) || Platforms.Detect(romPath) == RetroPlatform.PSV))
 			{
 				string psvMsg;
-				PsvData.Apply(_psvDataDir, out psvMsg);
+				PlatformData.Apply(PlatformData.PsvId, out psvMsg);
 			}
 		}
 		catch
@@ -1219,7 +1345,65 @@ internal sealed class MainForm : Form
 			_playerWatch.Interval = 2000;
 			_playerWatch.Tick += delegate
 			{
-				if (!base.IsDisposed && _playerSlot >= 1 && FindOtherMainWindows().Count <= 0)
+				if (base.IsDisposed) return;
+				if ((_ndsLinkRole > 0 || _threeDsLinkRole > 0) && ConsumeLocalLinkStopSignal())
+				{
+					if (_ndsLinkRole > 0)
+					{
+						_ndsLinkPeerWindowHandled = true;
+						NdsLinkLog("peer requested link stop -> StopNdsLink + ReloadRom");
+						StopNdsLink();
+						_ndsLinkRole = 0;
+					}
+					if (_threeDsLinkRole > 0)
+					{
+						_threeDsLinkPeerWindowHandled = true;
+						ThreeDsLinkLog("peer requested link stop -> StopThreeDsLink + ReloadRom");
+						StopThreeDsLink();
+						_threeDsLinkRole = 0;
+					}
+					_titleInfo = "";
+					if (_romPath != null && (_platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS))
+					{
+						ReloadRom();
+					}
+					return;
+				}
+				List<PeerWindow> others = (_ndsLinkRole > 0 || _threeDsLinkRole > 0 || _playerSlot >= 1) ? FindOtherMainWindows() : null;
+				if ((_ndsLinkRole > 0 || _threeDsLinkRole > 0) && others != null)
+				{
+					if (others.Count > 0)
+					{
+						if (_ndsLinkRole > 0) _ndsLinkPeerWindowSeen = true;
+						if (_threeDsLinkRole > 0) _threeDsLinkPeerWindowSeen = true;
+					}
+					else if ((_ndsLinkRole > 0 && _ndsLinkPeerWindowSeen && !_ndsLinkPeerWindowHandled) ||
+						(_threeDsLinkRole > 0 && _threeDsLinkPeerWindowSeen && !_threeDsLinkPeerWindowHandled))
+					{
+						/* 2P 已关窗（或崩溃）：先停联机（NDS 否则 MP 等包循环卡死 1P），再按单机重载当前 ROM。 */
+						if (_ndsLinkRole > 0)
+						{
+							_ndsLinkPeerWindowHandled = true;
+							NdsLinkLog("peer window gone -> StopNdsLink + ReloadRom");
+							StopNdsLink();
+							_ndsLinkRole = 0;
+						}
+						if (_threeDsLinkRole > 0)
+						{
+							_threeDsLinkPeerWindowHandled = true;
+							ThreeDsLinkLog("peer window gone -> StopThreeDsLink + ReloadRom");
+							StopThreeDsLink();
+							_threeDsLinkRole = 0;
+						}
+						_titleInfo = "";
+						if (_romPath != null && (_platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS))
+						{
+							ReloadRom();
+						}
+						return;
+					}
+				}
+				if (_playerSlot >= 1 && (others != null ? others.Count : FindOtherMainWindows().Count) <= 0)
 				{
 					SetPlayerSlot(0);
 					RestoreAfterPeersGone();
@@ -1295,9 +1479,20 @@ internal sealed class MainForm : Form
 			/* 3DS 单窗口也是上下双屏 + 56 转轴；用真实画面高，避免左右黑边。 */
 			return 400.0 / (480.0 + ScreenGeometry.ThreeDsRealGapPx);
 		}
+		if (_platform == RetroPlatform.WiiU)
+		{
+			/* 单窗口电视+PAD（上下叠放、无固定间距）/ 双窗口或仅单屏（16:9）。
+			   核心的 Both (Full) 合帧是左右 2134×720，那个比例只用于取图，不用于窗口。 */
+			return WiiUAspect();
+		}
 		if (_platform == RetroPlatform.SS)
 		{
 			/* Saturn 真机是 4:3（320×224 / 352×240 都按 4:3 显示），核心 av 的 352×240 不能直接当宽高比。 */
+			return 4.0 / 3.0;
+		}
+		if (_platform == RetroPlatform.Atari2600 || _platform == RetroPlatform.ThreeDo)
+		{
+			/* Atari 2600（TIA）与 3DO 都以 4:3 显示；核心 av 的宽高比不一定等于 4:3。 */
 			return 4.0 / 3.0;
 		}
 		if (_platform == RetroPlatform.N64 || _platform == RetroPlatform.GameCube ||
@@ -1612,6 +1807,12 @@ internal sealed class MainForm : Form
 			_platform = Platforms.Detect(_romPath);
 			WarnFirmwareIfMissing(_platform);
 			ApplyRewindFor(_platform);
+			/* 启动参数直接带 ROM 时也要先把数据目录 junction 准备好（PS1 2352 缓存在展开前）。 */
+			string initialDataMsg;
+			if (!PlatformData.ApplyFor(_platform, out initialDataMsg) && !string.IsNullOrEmpty(initialDataMsg))
+			{
+				ShowTitleInfo("数据目录切换失败，详见 系统设置 → 该机种 → 数据目录");
+			}
 			if (_platform == RetroPlatform.PS)
 			{
 				/* PS1：2048 数据镜像会被核心的防拷校验拒绝（BIOS 进 CD PLAYER），
@@ -1632,6 +1833,10 @@ internal sealed class MainForm : Form
 			{
 				_ndsDualScreen = _ndsViewPreference == "Free";
 				_ndsSplitView = _ndsViewPreference == "Split";
+			}
+			else if (_platform == RetroPlatform.WiiU)
+			{
+				_ndsDualScreen = _wiiuView == "Dual";
 			}
 		RefreshGameKeys();
 			PreparePsMemoryCard(_platform, _gameName);
@@ -1892,6 +2097,19 @@ internal sealed class MainForm : Form
 		_miFpsOsd.ShortcutKeyDisplayString = "Ctrl+Shift+O";
 		_miFpsOsd.Click += delegate { _showFps = !_showFps; UpdateDebugMenu(); Invalidate(); };
 		toolStripMenuItem10.DropDownItems.Add(_miFpsOsd);
+		ToolStripMenuItem miWiiUKeyboard = new ToolStripMenuItem("WiiU 软键盘…");
+		miWiiUKeyboard.Click += delegate
+		{
+			if (_platform != RetroPlatform.WiiU || _core == null || !_core.HasGame)
+			{
+				ShowTitleInfo("WiiU 软键盘只在 WiiU 游戏运行时可用");
+				return;
+			}
+			_wiiuKeyboardDismissed = false;
+			CheckWiiUSoftwareKeyboard();
+			if (!_core.SoftwareKeyboardActive) ShowTitleInfo("当前游戏没有等待软键盘输入");
+		};
+		toolStripMenuItem10.DropDownItems.Add(miWiiUKeyboard);
 		toolStripMenuItem10.DropDownItems.Add(new ToolStripSeparator());
 		_miMemory = new ToolStripMenuItem("游侠修改…");
 		_miMemory.Click += delegate
@@ -1927,6 +2145,24 @@ internal sealed class MainForm : Form
 			ToggleNdsDualLink();
 		};
 		toolStripMenuItem10.DropDownItems.Add(_miNdsLink);
+		ToolStripMenuItem miNdsWifiExp = new ToolStripMenuItem("NDS 模拟延迟联机（临时实验）");
+		for (int wi = 0; wi < NdsWifiExperimentLauncher.DelaysMs.Length; wi++)
+		{
+			int wifiDelay = NdsWifiExperimentLauncher.DelaysMs[wi];
+			int wifiLoss = NdsWifiExperimentLauncher.LossPct[wi];
+			string wifiLabel = "模拟 " + wifiDelay + "ms 延迟 / 模拟丢包 " + wifiLoss + "%（双开）";
+			if (wifiDelay == 6) wifiLabel += " [已验证]";
+			ToolStripMenuItem wifiItem = new ToolStripMenuItem(wifiLabel);
+			wifiItem.Click += delegate { LaunchNdsWifiExperiment(wifiDelay, wifiLoss); };
+			miNdsWifiExp.DropDownItems.Add(wifiItem);
+		}
+		toolStripMenuItem10.DropDownItems.Add(miNdsWifiExp);
+		_miThreeDsLink = new ToolStripMenuItem("3DS 联机（本机双开：1P + 2P）");
+		_miThreeDsLink.Click += delegate
+		{
+			ToggleThreeDsDualLink();
+		};
+		toolStripMenuItem10.DropDownItems.Add(_miThreeDsLink);
 		_miNdsPortrait = new ToolStripMenuItem("NDS 竖屏方向");
 		_miNdsPortraitItems = new ToolStripMenuItem[3];
 		string[] portraitModes = new string[] { "Off", "CW", "CCW" };
@@ -2350,6 +2586,10 @@ internal sealed class MainForm : Form
 			{
 				StopNdsLink();
 			}
+			if (_threeDsLinkRole > 0)
+			{
+				StopThreeDsLink();
+			}
 			LoadRom(_romPath);
 		}
 	}
@@ -2478,6 +2718,50 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	/// <summary>
+	/// 3DS 的 .cia 不能直接被 Azahar/Citra 的 libretro 核心 boot；加密 .3ds 也需要先解密。
+	/// 载入时弹窗询问并转到“CIA 转 CCI / ROM 解密”对话框，默认输出到 设置 → 3DS 的数据目录。
+	/// 返回 false = 用户取消（不再尝试载入原文件）。
+	/// </summary>
+	private bool TryPrepareThreeDsRom(string fullPath, out string prepared)
+	{
+		prepared = fullPath;
+		string ext = Path.GetExtension(fullPath).ToLowerInvariant();
+		bool needsConvert = false;
+		bool decryptMode = false;
+		if (ext == ".cia")
+		{
+			needsConvert = true;
+		}
+		else if (ext == ".3ds" && CiaConverter.IsNcsd(fullPath) && !CiaConverter.IsDecryptedNcsd(fullPath))
+		{
+			needsConvert = true;
+			decryptMode = true;
+		}
+		if (!needsConvert) return true;
+
+		DialogResult ask = MessageBox.Show(this,
+			(decryptMode
+				? "这个 .3ds 还是加密的，Azahar/Citra 核心不能直接启动。\r\n\r\n"
+				: "CIA 是安装包，Azahar/Citra 的 libretro 核心不能直接启动。\r\n\r\n") +
+			"是否现在转换成解密后的 CCI？\r\n" +
+			"转换后的文件默认放在：\r\n" + PlatformData.OutputDir(PlatformData.ThreeDsId) +
+			"\r\n（可在 系统设置 → 3DS → 数据目录 修改）",
+			"3DS ROM 需要先转换", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+		if (ask != DialogResult.Yes)
+		{
+			return false;
+		}
+
+		using (CiaConvertForm form = new CiaConvertForm(decryptMode, fullPath))
+		{
+			if (form.ShowDialog(this) != DialogResult.OK) return false;
+			if (string.IsNullOrEmpty(form.OutputPath) || !File.Exists(form.OutputPath)) return false;
+			prepared = form.OutputPath;
+			return true;
+		}
+	}
+
 	private void ConvertCiaToCci()
 	{
 		using CiaConvertForm ciaConvertForm = new CiaConvertForm();
@@ -2558,6 +2842,11 @@ internal sealed class MainForm : Form
 			_memoryForm.Close();
 		}
 		string romPath = _romPath;
+		if (_core != null && _core.HwRenderRequested && !LoadsCoreOnEmuThread(_platform) &&
+			_thread != null && _thread.IsAlive)
+		{
+			_unloadCoreOnThreadExit = true;
+		}
 		_running = false;
 		if (_thread != null && _thread.IsAlive)
 		{
@@ -2577,7 +2866,7 @@ internal sealed class MainForm : Form
 			if (PsvArchive.IsArchive(fullPath))
 			{
 				string psvDataMsg;
-				PsvData.Apply(_psvDataDir, out psvDataMsg);
+				PlatformData.Apply(PlatformData.PsvId, out psvDataMsg);
 				string psvDir, psvError;
 				if (PsvArchive.TryPrepare(fullPath, out psvDir, out psvError))
 				{
@@ -2603,6 +2892,29 @@ internal sealed class MainForm : Form
 			}
 			string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
 			RetroPlatform platform = Platforms.Detect(fullPath);
+			/* 需要解包/安装的机种：先把数据目录联接准备好（PS1 的 2352 缓存要在展开前就位）。
+			   失败不在这里中断：Apply 会尽量把数据回滚到原位置，核心仍按原路径工作；
+			   真正的错误留给核心载入失败对话框，避免一个警告框挡住用户。 */
+			string dataDirMsg;
+			if (!PlatformData.ApplyFor(platform, out dataDirMsg) && !string.IsNullOrEmpty(dataDirMsg))
+			{
+				ShowTitleInfo("数据目录切换失败，详见 系统设置 → 该机种 → 数据目录");
+			}
+			if (platform == RetroPlatform.ThreeDS)
+			{
+				string prepared3ds;
+				if (!TryPrepareThreeDsRom(fullPath, out prepared3ds))
+				{
+					TryRestore(romPath);
+					return;
+				}
+				if (!string.Equals(prepared3ds, fullPath, StringComparison.OrdinalIgnoreCase))
+				{
+					fullPath = prepared3ds;
+					path = fullPath;
+					fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fullPath);
+				}
+			}
 			if (platform == RetroPlatform.PS)
 			{
 				/* 同上：2048 数据镜像先展开到 saves\Cache\PS1\…，区域记下来给 Beetle PSX 选 BIOS。 */
@@ -2712,6 +3024,10 @@ internal sealed class MainForm : Form
 			{
 				_ndsDualScreen = _ndsViewPreference == "Free";
 				_ndsSplitView = _ndsViewPreference == "Split";
+			}
+			else if (_platform == RetroPlatform.WiiU)
+			{
+				_ndsDualScreen = _wiiuView == "Dual";
 			}
 		RefreshGameKeys();
 			PreparePsMemoryCard(_platform, _gameName);
@@ -2828,6 +3144,285 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	/* ---- NDS：固定核心 melonDS DS（1.4.0-ttver1）的选项映射 ----
+	   旧 melonDS 的键 melonds_screen_layout/melonds_boot_directly 等在新核心里不存在；
+	   新核心用 screen_layout1..8 + boot_mode + console_mode(ds/dsi) + touch_mode(touch/joystick/auto) 等。
+	   前端的设置项含义不变，在这里翻译成新键；用户在“专业核心选项”保存的新键最后下发（见 EnsureCore）。 */
+	private static string NdsCoreLayout(string layout)
+	{
+		string v = (layout ?? "").Trim().ToLowerInvariant().Replace(" ", "");
+		switch (v)
+		{
+			case "bottom/top":
+			case "bottom-top": return "bottom-top";
+			case "left/right":
+			case "left-right": return "left-right";
+			case "right/left":
+			case "right-left": return "right-left";
+			case "toponly":
+			case "top": return "top";
+			case "bottomonly":
+			case "bottom": return "bottom";
+			default: return "top-bottom";
+		}
+	}
+
+	private static string NdsCoreTouch(string touch)
+	{
+		string v = (touch ?? "").Trim().ToLowerInvariant();
+		if (v == "joystick") return "joystick";
+		if (v == "auto") return "auto";
+		/* 旧核心的 Mouse / Touch 都是 libretro 指针；新核心统一叫 Pointer(touch)。 */
+		return "touch";
+	}
+
+	private static string NdsCoreConsole(string console)
+	{
+		string v = (console ?? "").Trim().ToLowerInvariant();
+		if (v == "dsi") return "dsi";
+		if (v == "auto") return "auto";
+		return "ds";
+	}
+
+	private static string NdsCoreInterpolation(string interp)
+	{
+		string v = (interp ?? "").Trim().ToLowerInvariant();
+		switch (v)
+		{
+			case "none":
+			case "disabled": return "disabled";
+			case "linear": return "linear";
+			case "cosine": return "cosine";
+			case "gaussian": return "gaussian";
+			default: return "cubic";
+		}
+	}
+
+	private static string NdsCoreBitDepth(string bits)
+	{
+		string v = (bits ?? "").Trim().ToLowerInvariant().Replace("-", "");
+		if (v == "auto") return "auto";
+		if (v == "10bit") return "10bit";
+		return "16bit";
+	}
+
+	/// <summary>
+	/// NDS WFC 模式（--wfc-profile）只走普通独立启动的 emulated AP → libslirp 路径。
+	/// 它不与本地 netpacket 双开混用；真正启用条件是 NDS 且 _ndsLinkRole==0。
+	/// </summary>
+	private bool IsNdsWfcProfileActive
+	{
+		get { return _platform == RetroPlatform.NDS && _ndsLinkRole == 0 && !string.IsNullOrEmpty(_wfcProfile); }
+	}
+
+	private static void WfcLog(string message)
+	{
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "nds-wfc.log"),
+				DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message + "\r\n", Encoding.UTF8);
+		}
+		catch { }
+	}
+
+	/// <summary>
+	/// 仅用于前端回归的 opt-in 自测：用与真实按键相同的 PressButton 路径，
+	/// 在普通独立窗口内按固定时间发菜单键（避免依赖窗口前台/模拟系统键盘）。
+	/// 正常用户启动无此环境变量时不创建 Timer，也不发任何输入。
+	/// </summary>
+	private void StartWfcAutoDrive()
+	{
+		if (Environment.GetEnvironmentVariable("RETROTOOL_WFC_AUTODRIVE") != "1" ||
+			!IsNdsWfcProfileActive || _smoke) return;
+		WfcLog("autodrive started profile=" + _wfcProfile);
+		_wfcAutoClock = System.Diagnostics.Stopwatch.StartNew();
+		_wfcAutoTimer = new System.Windows.Forms.Timer { Interval = 30 };
+		_wfcAutoTimer.Tick += delegate
+		{
+			if (_core == null || !HasGame) return;
+			double sec = _wfcAutoClock.Elapsed.TotalSeconds;
+			bool down = (sec >= 10.0 && sec < 10.11) || (sec >= 10.45 && sec < 10.56) ||
+				(sec >= 18.4 && sec < 18.51) ||
+				(sec >= 21.0 && sec < 21.11) || (sec >= 21.45 && sec < 21.56);
+			// Fresh WFC profile onboarding: nickname YES (~13s), on-screen name YES (~14s),
+			// custom emblem YES (default is NO, so LEFT at ~14.8s then A at ~15.1s).
+			bool left = sec >= 14.75 && sec < 14.86;
+			bool start = sec >= 18.0 && sec < 18.11;
+			bool a = (sec >= 10.9 && sec < 11.01) || (sec >= 13.0 && sec < 13.11) ||
+				(sec >= 14.0 && sec < 14.11) || (sec >= 15.12 && sec < 15.23) ||
+				(sec >= 18.8 && sec < 18.91) ||
+				(sec >= 21.9 && sec < 22.01) ||
+				(sec >= 23.2 && sec < 148.0 && ((sec - 23.2) % 1.0) < 0.11);
+			if (down != _wfcAutoDown)
+			{
+				_wfcAutoDown = down;
+				WfcLog("autodrive DOWN=" + down + " sec=" + sec.ToString("0.00"));
+				PressButton(0, 5, down); // libretro DOWN
+			}
+			if (a != _wfcAutoA)
+			{
+				_wfcAutoA = a;
+				WfcLog("autodrive A=" + a + " sec=" + sec.ToString("0.00"));
+				PressButton(0, 8, a); // libretro A
+			}
+			if (left != _wfcAutoLeft)
+			{
+				_wfcAutoLeft = left;
+				WfcLog("autodrive LEFT=" + left + " sec=" + sec.ToString("0.00"));
+				PressButton(0, 6, left); // libretro LEFT
+			}
+			if (start != _wfcAutoStart)
+			{
+				_wfcAutoStart = start;
+				WfcLog("autodrive START=" + start + " sec=" + sec.ToString("0.00"));
+				PressButton(0, 3, start); // libretro START (exit emblem editor)
+			}
+			if (sec >= 150.0 && _wfcAutoTimer != null)
+			{
+				_wfcAutoTimer.Stop();
+				_wfcAutoTimer.Dispose();
+				_wfcAutoTimer = null;
+			}
+		};
+		_wfcAutoTimer.Start();
+	}
+
+	/// <summary>稳定、路径安全的 profile 键；颜色名/大小写不会改变同一身份。</summary>
+	private static string WfcProfileKey(string profile)
+	{
+		string p = (profile ?? "").Trim().ToLowerInvariant();
+		if (p.Length == 0) p = "default";
+		StringBuilder sb = new StringBuilder();
+		foreach (char c in p)
+		{
+			sb.Append(((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') ? c : '_');
+		}
+		string safe = sb.ToString();
+		if (safe.Length > 28) safe = safe.Substring(0, 28);
+		using (SHA256 sha = SHA256.Create())
+		{
+			byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(p));
+			string suffix = BitConverter.ToString(h, 0, 4).Replace("-", "").ToLowerInvariant();
+			return safe + "-" + suffix;
+		}
+	}
+
+	private static string WfcDnsAddress(string requested)
+	{
+		string v = (requested ?? "").Trim();
+		if (v.Length == 0) return "178.62.43.212"; // 默认 Kaeru WFC
+		switch (v.ToLowerInvariant())
+		{
+			case "kaeru": return "178.62.43.212";
+			case "wiimmfi": return "95.217.77.181";
+			case "altwfc": return "172.104.88.237";
+		}
+		System.Net.IPAddress parsed;
+		if (System.Net.IPAddress.TryParse(v, out parsed)) return parsed.ToString();
+		WfcLog("invalid dns '" + v + "', falling back to Kaeru");
+		return "178.62.43.212";
+	}
+
+	private string WfcProfileRoot()
+	{
+		return Path.Combine(StorageLayout.BaseDir, "wfc-profiles", WfcProfileKey(_wfcProfile));
+	}
+
+	/// <summary>
+	/// 把公共 NDS BIOS 作为模板复制到 profile，但不复制 wfcsettings.bin：
+	/// 后者含有 WFC ID/配置，复制会让两个实例共用一台“DS”。让核心按独立 MAC 生成自己的。
+	/// </summary>
+	private string PrepareWfcSystemDirectory(string baseBiosDir)
+	{
+		string root = WfcProfileRoot();
+		string bios = Path.Combine(root, "bios");
+		string marker = Path.Combine(root, "profile.ready");
+		try
+		{
+			if (!File.Exists(marker))
+			{
+				Directory.CreateDirectory(bios);
+				if (!string.IsNullOrEmpty(baseBiosDir) && Directory.Exists(baseBiosDir))
+				{
+					foreach (string d in Directory.GetDirectories(baseBiosDir, "*", SearchOption.AllDirectories))
+					{
+						Directory.CreateDirectory(Path.Combine(bios, d.Substring(baseBiosDir.Length).TrimStart('\\')));
+					}
+					foreach (string f in Directory.GetFiles(baseBiosDir, "*", SearchOption.AllDirectories))
+					{
+						if (string.Equals(Path.GetFileName(f), "wfcsettings.bin", StringComparison.OrdinalIgnoreCase))
+							continue;
+						string to = Path.Combine(bios, f.Substring(baseBiosDir.Length).TrimStart('\\'));
+						Directory.CreateDirectory(Path.GetDirectoryName(to));
+						File.Copy(f, to, true);
+					}
+				}
+				File.WriteAllText(marker, "RetroTool NDS WFC profile v1\r\n", Encoding.UTF8);
+			}
+		}
+		catch (Exception ex)
+		{
+			WfcLog("profile system dir setup failed: " + ex.Message);
+		}
+		return bios;
+	}
+
+	/// <summary>WFC 选项必须在核心 Init 前下发，且优先于用户保存的专业选项。</summary>
+	private void ApplyWfcCoreOptions(LibretroCore core)
+	{
+		if (core == null || _ndsLinkRole != 0 || string.IsNullOrEmpty(_wfcProfile)) return;
+		string dns = WfcDnsAddress(_wfcDns);
+		core.SetCoreOption("melonds_network_mode", "indirect");
+		core.SetCoreOption("melonds_firmware_wfc_dns", dns);
+		core.SetCoreOption("melonds_mac_address_mode", "from-username");
+		core.SetCoreOption("melonds_firmware_username", "guess_username");
+		WfcLog("options key=" + WfcProfileKey(_wfcProfile) + " network=indirect dns=" + dns +
+			" mac=from-username username=WFC-" + WfcProfileKey(_wfcProfile));
+	}
+
+	/// <summary>把前端 NDS 单机/联机设置翻成 melonDS DS 的实际选项键。linkMode 只额外加联机必需项。</summary>
+	private void ApplyNdsCoreOptions(bool linkMode)
+	{
+		if (_core == null) return;
+		if (!linkMode) ApplyWfcCoreOptions(_core);
+		if (linkMode)
+		{
+			/* 2026-12-20 晚（恢复 11-28 稳定组合）：联机只下发当时那组“联机必需项”，其余用核心默认值。
+			   当日上午“取消核心选择”把单机选项映射（触摸/主机模式/音频位深…）也套到了联机；
+			   而 11-28 用户确认稳定的 ttver1 前端（exe 01CE4965，源码在 C:\dev\_backup-good-4kfix-20261128_1215）
+			   link 分支就只有下面这几项。保持这一组不变，不把单机侧的新映射变量带进联机路径。 */
+			_core.SetCoreOption("melonds_number_of_screen_layouts", "2");
+			_core.SetCoreOption("melonds_screen_layout1", "top-bottom");
+			_core.SetCoreOption("melonds_screen_layout2", "top-bottom");
+			_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
+			// 两台模拟 DS 必须是不同的 MAC（否则无线握手会把对方当成自己）
+			_core.SetCoreOption("melonds_mac_address_mode", "from-username");
+			_core.SetCoreOption("melonds_firmware_username", "guess_username");
+			_core.SetCoreOption("melonds_boot_mode", _ndsBootDirectly ? "direct" : "native");
+			_core.SetCoreOption("melonds_audio_interpolation", "cubic");
+			// DS 真机没有光标：新核心默认 "Until Timeout" 会在下屏留一个白点，关掉（触摸本身不受影响）。
+			_core.SetCoreOption("melonds_show_cursor", "disabled");
+			return;
+		}
+		string layout = NdsCoreLayout(_ndsLayout);
+		_core.SetCoreOption("melonds_number_of_screen_layouts", "2");
+		_core.SetCoreOption("melonds_screen_layout1", layout);
+		_core.SetCoreOption("melonds_screen_layout2", layout);
+		/* 屏幕间距/转轴由前端绘制（NdsSplitRects）；核心层间距必须 0，否则帧高会含间隙再被对半切。 */
+		_core.SetCoreOption("melonds_screen_gap", "0");
+		_core.SetCoreOption("melonds_touch_mode", NdsCoreTouch(_ndsTouchMode));
+		_core.SetCoreOption("melonds_console_mode", NdsCoreConsole(_ndsConsoleMode));
+		_core.SetCoreOption("melonds_boot_mode", _ndsBootDirectly ? "direct" : "native");
+		_core.SetCoreOption("melonds_show_cursor", "disabled");
+		string interp = Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_INTERP");
+		if (string.IsNullOrEmpty(interp)) interp = _ndsAudioInterp;
+		_core.SetCoreOption("melonds_audio_interpolation", NdsCoreInterpolation(interp));
+		_core.SetCoreOption("melonds_audio_bitdepth",
+			NdsCoreBitDepth(Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_BITS")));
+	}
+
 	private void ApplyPlatformOptions()
 	{
 		PrepareControllerAudio();
@@ -2851,6 +3446,57 @@ internal sealed class MainForm : Form
 		{
 			/* 同 EnsureCore：每次载入前都确保拒绝 Vulkan（走软件呈现）。 */
 			_core.RejectVulkan = true;
+		}
+		if (_platform == RetroPlatform.Pce || _platform == RetroPlatform.PceCd)
+		{
+			/* PCE 的 6 键手柄（Avenue Pad 6）：核心默认是 2 Buttons，III~VI 只在这时
+			   才进游戏。用户若在“专业核心选项”里改过，尊重用户设置。 */
+			Dictionary<string, string> savedPce =
+				CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform));
+			if (!savedPce.ContainsKey("pce_default_joypad_type_p1"))
+			{
+				_core.SetCoreOption("pce_default_joypad_type_p1", "6 Buttons");
+			}
+			if (!savedPce.ContainsKey("pce_default_joypad_type_p2"))
+			{
+				_core.SetCoreOption("pce_default_joypad_type_p2", "6 Buttons");
+			}
+		}
+		if (_platform == RetroPlatform.ThreeDo)
+		{
+			/* 3DO 原生 2P：Opera 默认 Active Devices=1（只认一个手柄），前端默认开到 2；
+			   用户在“专业核心选项”改过就尊重用户。文档提醒部分游戏在 >1 设备时不响应输入，
+			   遇到时把该项改回 1。 */
+			Dictionary<string, string> saved3do =
+				CoreOptionStore.Load(PlatformRegistry.TabIdFor(_platform));
+			/* 新版 Opera 的 BIOS 是核心选项 opera_bios，默认值是内置 Opera Boot；
+			   装了原版 BIOS 后必须显式选文件名，否则核心一直用内置 Boot（2026-12-15 实测）。 */
+			if (!saved3do.ContainsKey("opera_bios"))
+			{
+				string bioDir = StorageLayout.BiosDir("3do");
+				string[] bioNames = { "panafz10.bin", "panafz1.bin", "panafz10e-anvil.bin",
+					"goldstar.bin", "sanyotry.bin", "3do_arcade_saot.bin" };
+				foreach (string bioName in bioNames)
+				{
+					if (File.Exists(Path.Combine(bioDir, bioName)))
+					{
+						_core.SetCoreOption("opera_bios", bioName);
+						break;
+					}
+				}
+			}
+			if (!saved3do.ContainsKey("opera_font"))
+			{
+				string fontDir = StorageLayout.BiosDir("3do");
+				if (File.Exists(Path.Combine(fontDir, "panafz1-kanji.bin")))
+					_core.SetCoreOption("opera_font", "panafz1-kanji.bin");
+				else if (File.Exists(Path.Combine(fontDir, "panafz10ja-anvil-kanji.bin")))
+					_core.SetCoreOption("opera_font", "panafz10ja-anvil-kanji.bin");
+			}
+			if (!saved3do.ContainsKey("opera_active_devices"))
+			{
+				_core.SetCoreOption("opera_active_devices", "2");
+			}
 		}
 		if (_platform == RetroPlatform.PSV)
 		{
@@ -2905,11 +3551,18 @@ internal sealed class MainForm : Form
 		{
 			/* 密钥库 bios\key\keys.txt → Cemu 的 bios\Cemu\keys.txt（每次载入前同步）。 */
 			WiiUKeyLibrary.SyncToCemu();
-			float ma, mb, mc, md, me, mf;
-			if (Gamepad.GetMotion(_pad1Index, out ma, out mb, out mc, out md, out me, out mf))
-			{
-				_core.SetCoreOption("cemu_gamepad_motion", "enabled");
-			}
+			/* 屏幕布局：只留一个槽，由前端决定电视/PAD 怎么出。
+			   Both 与 Dual 都让核心输出 “Both (Full)” 合帧（电视 1:1 在左、PAD 854×480 在右），
+			   前端单窗口时再上下重新合成，双窗口时直接裁成两块。 */
+			_core.SetCoreOption("cemu_number_of_screen_layouts", "1");
+			_core.SetCoreOption("cemu_screen_layout1", WiiUCoreLayoutName(_wiiuView));
+			/* 组合键（默认 L+R+L2+R2+L3+R3）在游戏里会顺手触发换布局，前端有菜单，关掉。 */
+			_core.SetCoreOption("cemu_next_screen_layout_button", "Disabled");
+			/* 6 轴：核心只有这个选项打开时才会来要 sensor 接口。
+			   手柄可能晚连，所以不再用“载入时能不能读到”来决定。 */
+			_core.SetCoreOption("cemu_gamepad_motion", "enabled");
+			/* GamePad 麦克风：核心只在游戏 MICOpen 后才来取数，这里先告诉它前端用哪个源。 */
+			_core.MicrophoneSource = ParseMicSource(_micSource);
 			/* 调试开关：RETROTOOL_WIIU_xxx 环境变量，方便逐项量性能（正式默认值不变）。 */
 			ApplyEnvCoreOption("RETROTOOL_WIIU_AUDIO_THREAD", "cemu_audio_thread", "enabled", "disabled");
 			ApplyEnvCoreOption("RETROTOOL_WIIU_DRAWDONE", "cemu_gx2drawdone_sync", "enabled", "disabled");
@@ -2933,45 +3586,8 @@ internal sealed class MainForm : Form
 		}
 		if (_platform == RetroPlatform.NDS)
 		{
-			// 新核心 melonDS DS 的选项键与老 melonDS 不同（screen_layout1/8、boot_mode…）。
-			// 联机模式下只设联机必需的几项，其余用核心默认值，避免两套键互相干扰。
-			if (_core.NetpacketSupported && _ndsLinkRole > 0)
-			{
-				_core.SetCoreOption("melonds_number_of_screen_layouts", "2");
-				_core.SetCoreOption("melonds_screen_layout1", "top-bottom");
-				_core.SetCoreOption("melonds_screen_layout2", "top-bottom");
-				_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
-				// 两台模拟 DS 必须是不同的 MAC（否则无线握手会把对方当成自己）
-				_core.SetCoreOption("melonds_mac_address_mode", "from-username");
-				_core.SetCoreOption("melonds_firmware_username", "guess_username");
-				_core.SetCoreOption("melonds_boot_mode", _ndsBootDirectly ? "direct" : "native");
-				_core.SetCoreOption("melonds_audio_interpolation", "cubic");
-				// DS 真机没有光标：新核心默认 "Until Timeout" 会在下屏留一个白点（点完屏幕的“痕迹”），
-				// 关掉（触摸本身不受影响）。
-				_core.SetCoreOption("melonds_show_cursor", "disabled");
-				return;
-			}
-			_core.SetCoreOption("melonds_screen_layout", string.IsNullOrEmpty(_ndsLayout) ? "Top/Bottom" : _ndsLayout);
-			_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
-			_core.SetCoreOption("melonds_touch_mode", string.IsNullOrEmpty(_ndsTouchMode) ? "Touch" : _ndsTouchMode);
-			_core.SetCoreOption("melonds_console_mode", string.IsNullOrEmpty(_ndsConsoleMode) ? "DS" : _ndsConsoleMode);
-			_core.SetCoreOption("melonds_boot_directly", _ndsBootDirectly ? "enabled" : "disabled");
-			string value = Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_INTERP");
-			if (string.IsNullOrEmpty(value))
-			{
-				value = _ndsAudioInterp;
-			}
-			if (string.IsNullOrEmpty(value))
-			{
-				value = "Cubic";
-			}
-			string value2 = Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_BITS");
-			if (string.IsNullOrEmpty(value2))
-			{
-				value2 = "16-bit";
-			}
-			_core.SetCoreOption("melonds_audio_interpolation", value);
-			_core.SetCoreOption("melonds_audio_bitrate", value2);
+			/* 固定核心就是 melonDS DS：单机与联机都下发新核心的实际选项键。 */
+			ApplyNdsCoreOptions(_core.NetpacketSupported && _ndsLinkRole > 0);
 			return;
 		}
 		if (_platform == RetroPlatform.ThreeDS)
@@ -3493,13 +4109,13 @@ internal sealed class MainForm : Form
 	/// NDS 本机双实例联机：只对 melonDS DS（支持 netpacket）生效。
 	/// 端口约定：1P 绑 base、2P 绑 base+1，互相发；token 用来区分不同会话。
 	/// </summary>
-	private static void ApplyLanDefaults()
+	private void ApplyLanDefaults()
 	{
-		// 实测 1ms 模拟 LAN 下 base4/max12 比 base6 的 p99 低约 12ms（团队 5×120s 5/5 PASS，我们 180s 复验 p99 38ms）。
-		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MS")))
-			Environment.SetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MS", "4");
-		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MAX_MS")))
-			Environment.SetEnvironmentVariable("RETROTOOL_MP_RECV_TIMEOUT_MAX_MS", "12");
+		/* 11-28 最终用户确认的稳定组合（exe 01CE4965 + core A3F6490E）里没有这个函数：
+		 * 前端不碰 RETROTOOL_MP_RECV_TIMEOUT*，完全用核心默认的 base6/max12 + 入会预算 24ms/3s。
+		 * 12-20 上午重建 exe 时把 11-28 源码里残留的 base4 又编了进去（手动 2P 会 “An error has occurred”），
+		 * 后来 ttver2 的 25ms 默认也被用户否决。2026-12-20 晚恢复稳定路线：这里保持 no-op。
+		 * 用户若显式设置环境变量，核心仍会读取（核心在第一次 MP 调用时 getenv，不是进程启动时缓存）。 */
 	}
 
 	private void StartNdsLinkIfNeeded()
@@ -3508,6 +4124,7 @@ internal sealed class MainForm : Form
 		{
 			return;
 		}
+		DisableRewindForLink();
 		ApplyLanDefaults();
 		if (!_core.NetpacketSupported)
 		{
@@ -3552,13 +4169,15 @@ internal sealed class MainForm : Form
 		_core.NdsLink = _ndsLinkTransport;
 		if (_core.StartNetpacket(_ndsLinkRole - 1))
 		{
+			EnsureLocalLinkStopEvent("Nds", _ndsLinkToken);
 			// 帧同步暂时关闭：单边启动/对端掉线时会黑屏等待（实测见 3.3 §2.15.6），弊大于利。
 			// 卡顿改由“缩短核心 MP 等待（8ms）+ 音频缓冲 70ms”来缓解。
 			_ndsFrameSync = null;
 			_titleInfo = "NDS 联机：P" + _ndsLinkRole + " · 端口 " + _ndsLinkPort;
 			NdsLinkLogEnabled = true;
 			NdsLinkLog("start role=P" + _ndsLinkRole + " port=" + _ndsLinkPort + " token=" + _ndsLinkToken.ToString("X8") +
-				" core=" + _core.CoreName + " " + _core.CoreVersion + " framesync=" + (_ndsFrameSync != null));
+				" core=" + _core.CoreName + " " + _core.CoreVersion + " framesync=" + (_ndsFrameSync != null) +
+				" async=" + _core.NetpacketAsyncSupported);
 		}
 		else
 		{
@@ -3596,8 +4215,55 @@ internal sealed class MainForm : Form
 		}
 	}
 
-	private void StopNdsLink()
+	private void EnsureLocalLinkStopEvent(string kind, uint token)
 	{
+		try
+		{
+			DisposeLocalLinkStopEvent();
+			string name = "Local\\RetroTool" + kind + "LinkStop_" + token.ToString("X8");
+			_localLinkStopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, name);
+		}
+		catch
+		{
+			_localLinkStopEvent = null;
+		}
+	}
+	private void SignalLocalLinkStop()
+	{
+		try
+		{
+			if (_localLinkStopEvent != null) _localLinkStopEvent.Set();
+		}
+		catch
+		{
+		}
+	}
+	private bool ConsumeLocalLinkStopSignal()
+	{
+		try
+		{
+			return _localLinkStopEvent != null && _localLinkStopEvent.WaitOne(0);
+		}
+		catch
+		{
+			return false;
+		}
+	}
+	private void DisposeLocalLinkStopEvent()
+	{
+		try
+		{
+			if (_localLinkStopEvent != null) _localLinkStopEvent.Dispose();
+		}
+		catch
+		{
+		}
+		_localLinkStopEvent = null;
+	}
+
+	private void StopNdsLink(bool signalPeer = false)
+	{
+		if (signalPeer) SignalLocalLinkStop();
 		try
 		{
 			if (_ndsFrameSync != null)
@@ -3626,18 +4292,44 @@ internal sealed class MainForm : Form
 			_ndsLinkTransport.Dispose();
 			_ndsLinkTransport = null;
 		}
+		DisposeLocalLinkStopEvent();
 	}
 
 	/// <summary>
 	/// 菜单入口：NDS 联机（本机双开）。第一次点 = 本窗口当 1P、另起一个 RetroTool 当 2P；
 	/// 再点一次 = 关掉联机并重载 ROM。
 	/// </summary>
+	private void LaunchNdsWifiExperiment(int delayMs, int lossPct)
+	{
+		if (_romPath == null || _platform != RetroPlatform.NDS || _core == null || !_core.HasGame)
+		{
+			MessageBox.Show("请先打开一个 NDS ROM（.nds），再从工具菜单启动模拟延迟联机。", "NDS 模拟延迟联机",
+				MessageBoxButtons.OK, MessageBoxIcon.Information);
+			return;
+		}
+		string corePath = _activeCorePath;
+		if (string.IsNullOrEmpty(corePath)) corePath = ResolveCorePath(_platform);
+		try
+		{
+			string sessionDir = NdsWifiExperimentLauncher.Launch(_romPath, corePath, delayMs, lossPct);
+			ShowTitleInfo("已启动 NDS 模拟联机：" + delayMs + "ms 延迟 / " + lossPct + "% 模拟丢包（新的 P1、P2 两个窗口）");
+			NdsLinkLog("wifi experiment launch delay=" + delayMs + "ms loss=" + lossPct + "% dir=" + sessionDir);
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("启动 NDS 模拟延迟联机失败：\r\n" + ex.Message, "NDS 模拟延迟联机",
+				MessageBoxButtons.OK, MessageBoxIcon.Error);
+		}
+	}
+
 	private void ToggleNdsDualLink()
 	{
 		if (_ndsLinkRole > 0)
 		{
-			StopNdsLink();
+			StopNdsLink(true);
 			_ndsLinkRole = 0;
+			_ndsLinkPeerWindowSeen = false;
+			_ndsLinkPeerWindowHandled = false;
 			_titleInfo = "NDS 联机已关闭";
 			if (_romPath != null && _platform == RetroPlatform.NDS)
 			{
@@ -3662,6 +4354,8 @@ internal sealed class MainForm : Form
 		int port = 47600 + new Random().Next(0, 300) * 2;
 		uint token = (uint)(Environment.TickCount * 2654435761u) ^ (uint)port;
 		if (token == 0) token = 0x52544E44;
+		_ndsLinkPeerWindowSeen = false;
+		_ndsLinkPeerWindowHandled = false;
 		_ndsLinkRole = 1;
 		_ndsLinkPort = port;
 		_ndsLinkToken = token;
@@ -3682,6 +4376,97 @@ internal sealed class MainForm : Form
 		{
 			_ndsLinkRole = 0;
 			MessageBox.Show("启动 2P 实例失败：" + ex.Message, "NDS 联机", MessageBoxButtons.OK, MessageBoxIcon.Hand);
+			return;
+		}
+		ReloadRom();
+	}
+
+	private static void ThreeDsLinkLog(string line)
+	{
+		if (Environment.GetEnvironmentVariable("RETROTOOL_3DSLINK_LOG") != "1") return;
+		try
+		{
+			string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "three-ds-link.log");
+			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + "\r\n", Encoding.UTF8);
+		}
+		catch
+		{
+		}
+	}
+
+	private void StopThreeDsLink(bool signalPeer = false)
+	{
+		if (signalPeer) SignalLocalLinkStop();
+		try
+		{
+			if (_core != null) _core.StopThreeDsLocalLink();
+		}
+		catch
+		{
+		}
+		ThreeDsLinkLog("stop role=P" + _threeDsLinkRole);
+		DisposeLocalLinkStopEvent();
+	}
+
+	/// <summary>
+	/// 菜单入口：3DS 本地联机（本机双开）。第一次点 = 当前窗口 1P、另起 RetroTool 当 2P；
+	/// 再点一次 = 关掉本地房间并重载回单机。传输在自编译 Azahar 核心内走 UDS 房间协议。
+	/// </summary>
+	private void ToggleThreeDsDualLink()
+	{
+		if (_threeDsLinkRole > 0)
+		{
+			StopThreeDsLink(true);
+			_threeDsLinkRole = 0;
+			_threeDsLinkPeerWindowSeen = false;
+			_threeDsLinkPeerWindowHandled = false;
+			_titleInfo = "3DS 联机已关闭";
+			if (_romPath != null && _platform == RetroPlatform.ThreeDS)
+			{
+				ReloadRom();
+			}
+			return;
+		}
+		if (_romPath == null || _platform != RetroPlatform.ThreeDS)
+		{
+			MessageBox.Show("先打开一个 3DS 游戏（.3ds/.cci/.cxi/.cia），再用这个功能。", "3DS 联机",
+				MessageBoxButtons.OK, MessageBoxIcon.Information);
+			return;
+		}
+		if (_core == null || !_core.SupportsLocalLink)
+		{
+			MessageBox.Show("3DS 本地联机需要 RetroTool 自编译 Azahar 核心（含本地房间扩展）。\r\n\r\n" +
+				"请恢复 cores\\NINTENDO_3DS\\core\\azahar_libretro.dll 后再试。", "3DS 联机",
+				MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			return;
+		}
+
+		int port = 48600 + new Random().Next(0, 300) * 2;
+		uint token = (uint)(Environment.TickCount * 2654435761u) ^ (uint)port ^ 0x33445352u;
+		if (token == 0) token = 0x33445352;
+		_threeDsLinkPeerWindowSeen = false;
+		_threeDsLinkPeerWindowHandled = false;
+		_threeDsLinkRole = 1;
+		_threeDsLinkPort = port;
+		_threeDsLinkToken = token;
+		_titleInfo = "3DS 联机：正在启动 2P…";
+		try
+		{
+			string args = "\"" + _romPath + "\" --3ds-link 2 --3ds-link-port " + port +
+				" --3ds-link-token " + token.ToString("X8");
+			Process.Start(new ProcessStartInfo
+			{
+				FileName = Application.ExecutablePath,
+				Arguments = args,
+				WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
+				UseShellExecute = false
+			});
+		}
+		catch (Exception ex)
+		{
+			_threeDsLinkRole = 0;
+			MessageBox.Show("启动 3DS 2P 实例失败：" + ex.Message, "3DS 联机", MessageBoxButtons.OK, MessageBoxIcon.Hand);
 			return;
 		}
 		ReloadRom();
@@ -3752,7 +4537,10 @@ internal sealed class MainForm : Form
 				_activeSaveDir = null;
 			}
 			if (!EnsureCore(platform, saveDir)) return false;
+			ClearCoreKeys();
 			if (Environment.GetEnvironmentVariable("RETROTOOL_NO_PLATFORM") != "1") _core.Platform = platform;
+			/* PCE/PCE CD 彻底关麦：核心不支持，前端也不提供接口。 */
+			if (!Platforms.SupportsMicrophone(platform)) _core.MicrophoneSource = LibretroCore.MicSource.None;
 			_core.SkipHwReadback = Environment.GetEnvironmentVariable("RETROTOOL_SKIP_HW_READ") == "1";
 			if (Environment.GetEnvironmentVariable("RETROTOOL_MUTE") == "1") _core.MuteAudio = true;
 			if (Environment.GetEnvironmentVariable("RETROTOOL_SKIP_OPTIONS") != "1")
@@ -3762,6 +4550,7 @@ internal sealed class MainForm : Form
 			}
 			LoadTrace("boot: options applied");
 			_core.AudioGapHeuristics = Platforms.IsGbFamily(platform);
+			LibretroCore.ClearRecentLog();
 			bool booted = LoadGameWithSlot2(romPath);
 			if (booted)
 			{
@@ -3776,6 +4565,7 @@ internal sealed class MainForm : Form
 			else
 			{
 				WarnFirmwareIfMissing(_platform);
+				if (platform == RetroPlatform.Arcade) ShowArcadeBootFailure(romPath);
 			}
 			return booted;
 		};
@@ -3901,6 +4691,10 @@ internal sealed class MainForm : Form
 		{
 			path = PrepareNeoGeoContent(path);
 		}
+		if (_platform == RetroPlatform.Arcade)
+		{
+			path = PrepareArcadeRom(path);
+		}
 		if (_platform == RetroPlatform.NDS && !string.IsNullOrEmpty(_ndsGbaPath) && File.Exists(_ndsGbaPath))
 		{
 			int num = 1;
@@ -3914,7 +4708,9 @@ internal sealed class MainForm : Form
 				_titleInfo = "Slot-2 GBA 卡加载失败，已按单卡启动";
 			}
 		}
-		return _core.LoadGame(path);
+		bool ok = _core.LoadGame(path);
+		if (ok) BuildArcadePanelMap();
+		return ok;
 	}
 
 	/// <summary>
@@ -3943,6 +4739,216 @@ internal sealed class MainForm : Form
 		catch
 		{
 			return path;
+		}
+	}
+
+	/// <summary>
+	/// 街机：按 ROM 内容识别 romset（改名也能认）。
+	/// 认出来且文件名不是 romset 名时，在 config\arcade-temp\ 建一个正确名字的硬链接交给 FBNeo。
+	/// </summary>
+	private string PrepareArcadeRom(string path)
+	{
+		try
+		{
+			if (string.IsNullOrEmpty(path)) return path;
+			string name = Path.GetFileNameWithoutExtension(path);
+			ArcadeRomEntry byName = ArcadeRomIndex.FindByName(name);
+			ArcadeCrcSet crcSet = ArcadeRomIndex.FindCrcSet(name);
+
+			/* 区域识别：按内容（ROM CRC 覆盖率）找真正的区域版本。
+			   不同区域版本经常共享最大的图形 ROM，只有程序 ROM 不同，所以不能只看最大文件。 */
+			ArcadeContentMatch match;
+			if (ArcadeRomIndex.TryMatchZip(path, out match) && match != null && match.Set != null)
+			{
+				ArcadeRomEntry entry = ArcadeRomIndex.FindByName(match.Set.Romset);
+				return FinishArcadeRom(path, name, entry, match.Set, "region");
+			}
+
+			if (byName != null)
+			{
+				/* 没有区域索引（老版本 assets）时，保持原来的按文件名行为。 */
+				if (crcSet != null) return FinishArcadeRom(path, name, byName, crcSet, "by-name");
+				_titleInfo = "街机 · " + byName.Board + " · " + byName.Description;
+				ArcadeLog("by-name " + name + " -> " + byName.Board);
+				WarnArcadeBiosIfNeeded(byName.Board, path);
+				return path;
+			}
+
+			/* 慢路径：文件名不是 romset（用户改过名）→ 按 zip 内容的 (size,CRC32) 签名认。 */
+			ArcadeRomEntry byContent = ArcadeRomIndex.IdentifyArchive(path);
+			if (byContent == null)
+			{
+				_titleInfo = "街机 · 未识别的 romset（按文件名 " + name + " 交给核心）";
+				ArcadeLog("unidentified " + name);
+				return path;
+			}
+			_titleInfo = "街机 · " + byContent.Board + " · " + byContent.Description;
+			WarnArcadeBiosIfNeeded(byContent.Board, path);
+			string mapped = ArcadeRomIndex.MapToRomsetName(path, byContent);
+			if (mapped != null)
+			{
+				ArcadeLog("renamed " + name + " -> " + byContent.Romset + " (" + byContent.Board + ") temp=" + mapped);
+				return mapped;
+			}
+			return path;
+		}
+		catch
+		{
+			return path;
+		}
+	}
+
+	/// <summary>
+	/// 把识别结果交给核心：需要改区域名或补 key 时，在 config\arcade-temp 生成一份副本
+	/// （原 zip 不动），否则直接用原路径。
+	/// </summary>
+	private string FinishArcadeRom(string path, string name, ArcadeRomEntry entry, ArcadeCrcSet crcSet, string reason)
+	{
+		string board = entry != null ? entry.Board : (crcSet != null ? crcSet.Board : "街机");
+		string desc = entry != null ? entry.Description : (crcSet != null ? crcSet.Romset : name);
+		_titleInfo = "街机 · " + board + " · " + desc;
+		/* M1 兜底：缺目标 512KB M1、但有 Kawaks 的短 M1 时，生成 patched romset。 */
+		if (crcSet != null && !string.IsNullOrEmpty(crcSet.M1Name))
+		{
+			string patched;
+			if (ArcadeRomIndex.TryBuildPatchedM1(path, crcSet, out patched))
+			{
+				ArcadeLog("patched-m1 " + crcSet.Romset + " -> " + patched);
+			}
+		}
+		bool rename = crcSet != null && !string.Equals(crcSet.Romset, name, StringComparison.OrdinalIgnoreCase);
+		bool needKey = false;
+		if (crcSet != null && !string.IsNullOrEmpty(crcSet.KeyName))
+		{
+			string keyFile = ArcadeRomIndex.FindKeyFile(crcSet.KeyName);
+			needKey = keyFile != null && !ArcadeRomIndex.ZipHasEntry(path, crcSet.KeyName);
+		}
+		if ((rename || needKey) && crcSet != null)
+		{
+			string mapped = ArcadeRomIndex.MapWithKey(path, crcSet, crcSet.KeyName);
+			if (mapped != null)
+			{
+				ArcadeLog((rename ? "region " : "key ") + name + " -> " + crcSet.Romset +
+					(needKey ? " +" + crcSet.KeyName : "") + " temp=" + mapped);
+				WarnArcadeBiosIfNeeded(board, path);
+				return mapped;
+			}
+		}
+		ArcadeLog((reason == "region" ? "region " : "by-name ") + name + " -> " + board);
+		WarnArcadeBiosIfNeeded(board, path);
+		return path;
+	}
+
+	/// <summary>IGS PGM（不是 PGM2）的 ROM 集带 romof="pgm"，缺 pgm.zip 会缺文件；提前提示。</summary>
+	private void WarnArcadeBiosIfNeeded(string board, string romPath)
+	{
+		if (!string.Equals(board, "IGS PGM", StringComparison.OrdinalIgnoreCase)) return;
+		if (ArcadeBiosExists("pgm.zip", romPath)) return;
+		ShowTitleInfo("IGS PGM 需要 pgm.zip：放 cores\\ARCADE\\bios\\（三国战记/西游释厄传等）");
+		ArcadeLog("warn missing pgm.zip");
+	}
+
+	private static void ArcadeLog(string s)
+	{
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "arcade-input.log"),
+				DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + s + "\r\n", Encoding.UTF8);
+		}
+		catch
+		{
+		}
+	}
+
+	/// <summary>街机 BIOS 目录：cores\ARCADE\bios\；把 NEOGEO 页已有的 neogeo.zip 同步过来。</summary>
+	private static void EnsureArcadeBios()
+	{
+		try
+		{
+			string dir = StorageLayout.BiosDir("arcade");
+			Directory.CreateDirectory(dir);
+			string src = Path.Combine(StorageLayout.BiosDir("neogeo"), "neogeo.zip");
+			string dst = Path.Combine(dir, "neogeo.zip");
+			if (!File.Exists(src)) return;
+			FileInfo a = new FileInfo(src);
+			FileInfo b = new FileInfo(dst);
+			if (!b.Exists || b.Length != a.Length || b.LastWriteTimeUtc < a.LastWriteTimeUtc)
+			{
+				File.Copy(src, dst, true);
+			}
+		}
+		catch
+		{
+		}
+	}
+
+	private static bool ArcadeBiosExists(string name, string romPath)
+	{
+		if (File.Exists(Path.Combine(StorageLayout.BiosDir("arcade"), name))) return true;
+		if (File.Exists(Path.Combine(StorageLayout.BiosDir("neogeo"), name))) return true;
+		if (!string.IsNullOrEmpty(romPath))
+		{
+			try
+			{
+				string dir = Path.GetDirectoryName(Path.GetFullPath(romPath));
+				if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, name))) return true;
+			}
+			catch
+			{
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// 街机载入失败的诊断框：FBNeo 的报错原文（缺文件/romset 不认识）+ 两个最常见 BIOS 的检查结果。
+	/// 用户拿 ROM 来验证时，这个框能直接告诉他是“名字改了”“缺 BIOS”还是“ROM 集版本不对”。
+	/// </summary>
+	private void ShowArcadeBootFailure(string romPath)
+	{
+		if (_smoke) return;
+		try
+		{
+			string file = string.IsNullOrEmpty(romPath) ? "(未知)" : Path.GetFileName(romPath);
+			string rom = string.IsNullOrEmpty(romPath) ? "" : Path.GetFileNameWithoutExtension(romPath);
+			bool neo = ArcadeBiosExists("neogeo.zip", romPath);
+			bool pgm = ArcadeBiosExists("pgm.zip", romPath);
+
+			string[] log = LibretroCore.RecentLog;
+			StringBuilder sb = new StringBuilder();
+			int shown = 0;
+			for (int i = log.Length - 1; i >= 0 && shown < 14; i--)
+			{
+				string t = log[i];
+				if (t.IndexOf("FBNeo", StringComparison.OrdinalIgnoreCase) < 0 &&
+					t.IndexOf("missing", StringComparison.OrdinalIgnoreCase) < 0 &&
+					t.IndexOf("unknown", StringComparison.OrdinalIgnoreCase) < 0 &&
+					t.IndexOf("not found", StringComparison.OrdinalIgnoreCase) < 0 &&
+					t.IndexOf("error", StringComparison.OrdinalIgnoreCase) < 0)
+				{
+					continue;
+				}
+				sb.Insert(0, "  " + t + "\r\n");
+				shown++;
+			}
+			if (shown == 0) sb.Append("  (核心没有输出可用的错误行)\r\n");
+
+			MessageBox.Show(this,
+				"街机 ROM 载入失败：\r\n" + file + "\r\n\r\n" +
+				"romset 短名：" + (rom.Length == 0 ? "(未知)" : rom) + "\r\n\r\n" +
+				"检查项：\r\n" +
+				"· 压缩包文件名必须就是 romset 短名（sf2ce.zip / kov.zip / mslug.zip …），改名后 FBNeo 认不出；\r\n" +
+				"· NeoGeo 游戏要 neogeo.zip：" + (neo ? "已找到" : "缺失") + "\r\n" +
+				"· IGS PGM/PGM2 游戏要 pgm.zip：" + (pgm ? "已找到" : "缺失") + "\r\n" +
+				"· BIOS 放 cores\\ARCADE\\bios\\（或和 ROM 同一个文件夹）；\r\n" +
+				"· ROM 集版本要和 FBNeo 对得上（本项目随附的是 2026-12 版 romset）。\r\n\r\n" +
+				"核心日志（最近 " + shown + " 行）：\r\n" + sb,
+				"街机 ROM 载入失败", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+		}
+		catch
+		{
 		}
 	}
 
@@ -3983,127 +4989,22 @@ internal sealed class MainForm : Form
 
 	private static string CoreFileNameFor(RetroPlatform platform)
 	{
-		return platform switch
-		{
-			RetroPlatform.NDS => "melonDS_libretro.dll", 
-			RetroPlatform.ThreeDS => "azahar_libretro.dll", 
-			RetroPlatform.PSP => "ppsspp_libretro.dll", 
-			RetroPlatform.FC => "mesen_libretro.dll",
-			RetroPlatform.SFC => "snes9x_libretro.dll",
-			RetroPlatform.MD => "genesis_plus_gx_libretro.dll",
-			RetroPlatform.Pce => "mednafen_pce_libretro.dll",
-			RetroPlatform.PceCd => "mednafen_pce_libretro.dll",
-			RetroPlatform.PS => "pcsx_rearmed_libretro.dll",
-			RetroPlatform.SS => "mednafen_saturn_libretro.dll",
-			RetroPlatform.N64 => "mupen64plus_next_libretro.dll",
-			RetroPlatform.GameCube => "dolphin_libretro.dll",
-			RetroPlatform.Wii => "dolphin_libretro.dll",
-			RetroPlatform.PS2 => "pcsx2_libretro.dll",
-			RetroPlatform.Xbox => "xemu_libretro.dll",
-			RetroPlatform.MSX => "fmsx_libretro.dll",
-			RetroPlatform.X68000 => "px68k_libretro.dll",
-			RetroPlatform.NeoGeo => "fbneo_libretro.dll",
-			RetroPlatform.GameGear => "genesis_plus_gx_libretro.dll",
-			RetroPlatform.MasterSystem => "genesis_plus_gx_libretro.dll",
-			RetroPlatform.Dreamcast => "flycast_libretro.dll",
-			RetroPlatform.NGPC => "mednafen_ngp_libretro.dll",
-			RetroPlatform.WiiU => "cemu_libretro.dll",
-			RetroPlatform.PS3 => "rpcs3_libretro.dll",
-			RetroPlatform.Xbox360 => "xenia_edge_libretro.dll",
-			RetroPlatform.PSV => "vita3k_libretro.dll",
-			_ => "mgba_libretro.dll", 
-		};
+		string file = CoreRegistry.CanonicalCoreFile(PlatformRegistry.TabIdFor(platform));
+		return file ?? "（未登记核心）";
 	}
 
+	/// <summary>
+	/// 固定核心：每个机种只有一个规范路径（CoreRegistry.CorePath）。
+	/// 用户不能再选核心；只有显式 --core 开发探针参数可以覆盖（不出现在 UI）。
+	/// </summary>
 	private string ResolveCorePath(RetroPlatform platform)
 	{
 		if (!string.IsNullOrEmpty(_cliCorePath))
 		{
 			return _cliCorePath;
 		}
-		// NDS 联机必须用 melonDS DS（只有它实现 libretro netpacket 本地无线）
-		if (platform == RetroPlatform.NDS && _ndsLinkRole > 0 && Directory.Exists(_coresDir))
-		{
-			string linkCore = Path.Combine(StorageLayout.CoreDir("nds"), "melondsds_libretro.dll");
-			if (File.Exists(linkCore))
-			{
-				return linkCore;
-			}
-		}
-		string text = CoreFileNameFor(platform);
-		string selectedFile;
-		string tabId = PlatformRegistry.TabIdFor(platform);
-		if (_coreSelections.TryGetValue(tabId, out selectedFile) && !string.IsNullOrEmpty(selectedFile))
-		{
-			string selectedPath = Path.Combine(StorageLayout.CoreDir(tabId), selectedFile);
-			if (File.Exists(selectedPath) && CoreRegistry.IsCoreForPlatform(selectedPath, tabId))
-			{
-				return selectedPath;
-			}
-		}
-		if (Directory.Exists(_coresDir))
-		{
-			string text2 = Path.Combine(StorageLayout.CoreDir(tabId), text);
-			if (File.Exists(text2))
-			{
-				return text2;
-			}
-			if (platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
-				platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
-				platform == RetroPlatform.SS || platform == RetroPlatform.N64 ||
-				platform == RetroPlatform.GameCube || platform == RetroPlatform.Wii ||
-				platform == RetroPlatform.PS2 || platform == RetroPlatform.Xbox ||
-				platform == RetroPlatform.MSX || platform == RetroPlatform.X68000 ||
-				platform == RetroPlatform.NeoGeo || platform == RetroPlatform.GameGear ||
-				platform == RetroPlatform.MasterSystem ||
-				platform == RetroPlatform.Dreamcast ||
-				platform == RetroPlatform.NGPC || platform == RetroPlatform.WiiU ||
-				platform == RetroPlatform.PS3 || platform == RetroPlatform.Xbox360 ||
-				platform == RetroPlatform.PSV)
-			{
-				string fallback = CoreRegistry.CorePath(PlatformRegistry.TabIdFor(platform));
-				if (fallback != null) return fallback;
-			}
-			if (platform == RetroPlatform.ThreeDS)
-			{
-				string[] array = new string[3] { "azahar_libretro.dll", "citra_libretro.dll", "panda3ds_libretro.dll" };
-				for (int i = 0; i < array.Length; i++)
-				{
-					string text3 = Path.Combine(StorageLayout.CoreDir("3ds"), array[i]);
-					if (File.Exists(text3)) return text3;
-				}
-				for (int i = 0; i < array.Length; i++)
-				{
-					string text3 = Path.Combine(_coresDir, array[i]);
-					if (File.Exists(text3)) return text3;
-				}
-				return CoreRegistry.CorePath("3ds");
-			}
-			string[] files = Directory.GetFiles(_coresDir, "*_libretro.dll", SearchOption.AllDirectories);
-			for (int i = 0; i < files.Length; i++)
-			{
-				if (string.Equals(Path.GetFileName(files[i]), text, StringComparison.OrdinalIgnoreCase))
-				{
-					return files[i];
-				}
-			}
-		}
-		return (platform == RetroPlatform.NDS || platform == RetroPlatform.PSP ||
-			platform == RetroPlatform.FC || platform == RetroPlatform.SFC || platform == RetroPlatform.MD ||
-			platform == RetroPlatform.Pce || platform == RetroPlatform.PceCd || platform == RetroPlatform.PS ||
-			platform == RetroPlatform.SS || platform == RetroPlatform.N64 ||
-			platform == RetroPlatform.GameCube || platform == RetroPlatform.Wii ||
-			platform == RetroPlatform.PS2 || platform == RetroPlatform.Xbox ||
-			platform == RetroPlatform.MSX || platform == RetroPlatform.X68000 ||
-			platform == RetroPlatform.NeoGeo || platform == RetroPlatform.GameGear ||
-			platform == RetroPlatform.MasterSystem ||
-			platform == RetroPlatform.Dreamcast ||
-			platform == RetroPlatform.NGPC || platform == RetroPlatform.WiiU ||
-			platform == RetroPlatform.PS3 || platform == RetroPlatform.Xbox360 ||
-			platform == RetroPlatform.PSV)
-			? null : FindCore();
+		return CoreRegistry.CorePath(PlatformRegistry.TabIdFor(platform));
 	}
-
 	private string SaveDirFor(RetroPlatform platform, string gameName)
 	{
 		if (string.IsNullOrEmpty(gameName))
@@ -4130,6 +5031,16 @@ internal sealed class MainForm : Form
 		}
 		// NDS 联机的 2P 用独立存档目录：两台“DS”各有一份卡带存档，共用一个目录会互相覆盖。
 		if (dir != null && platform == RetroPlatform.NDS && _ndsLinkRole == 2)
+		{
+			dir = Path.Combine(dir, "P2");
+		}
+		// WFC profile 是独立的在线身份：不同 profile 必须有不同的卡带存档/WFC ID。
+		if (dir != null && platform == RetroPlatform.NDS && _ndsLinkRole == 0 && !string.IsNullOrEmpty(_wfcProfile))
+		{
+			dir = Path.Combine(WfcProfileRoot(), "saves", StorageLayout.GameFolder(gameName));
+		}
+		// 3DS 本地联机的 2P 同样使用独立的整机用户目录（nand/sdmc/extdata），不能和 1P 共用。
+		if (dir != null && platform == RetroPlatform.ThreeDS && _threeDsLinkRole == 2)
 		{
 			dir = Path.Combine(dir, "P2");
 		}
@@ -4287,26 +5198,64 @@ internal sealed class MainForm : Form
 				ShowTitleInfo("首次载入 Xbox：xemu 会自动生成官方 Dashboard 硬盘镜像（8 GB 虚拟容量，实际约 1.6 MB）");
 			}
 		}
-		string text = ResolveCorePath(platform);
-		if (platform == RetroPlatform.PS && _psAdapterUsed && text != null &&
-			Path.GetFileName(text).IndexOf("mednafen_psx", StringComparison.OrdinalIgnoreCase) >= 0)
+		if (platform == RetroPlatform.Arcade)
 		{
-			/* Beetle PSX（mednafen）不接受“2048 展开出来的合成 2352”镜像（BIOS 直接进 CD PLAYER），
-			   PCSX-ReARMed 可以；设置里保留用户选择，只在这次载入时换核心。 */
-			string pcsx = Path.Combine(StorageLayout.CoreDir("ps"), "pcsx_rearmed_libretro.dll");
-			if (!File.Exists(pcsx)) pcsx = Path.Combine(_coresDir, "pcsx_rearmed_libretro.dll");
-			if (File.Exists(pcsx))
+			/* FBNeo 的 BIOS（neogeo.zip / pgm.zip / skns.zip）只在 system 目录找；
+			   街机的 system 目录是 cores\ARCADE\bios\。把 NEOGEO 页已有的 neogeo.zip 同步过来，
+			   避免同一个文件让用户放两份。pgm.zip 等需自备（版权 BIOS）。 */
+			EnsureArcadeBios();
+		}
+		if (platform == RetroPlatform.ThreeDo)
+		{
+			/* Opera：任意一个 3DO BIOS 即可启动（名字由核心文档固定）。 */
+			string dir = StorageLayout.BiosDir("3do");
+			string[] names = { "panafz1.bin", "panafz10.bin", "panafz10-norsa.bin", "panafz1j.bin",
+				"panafz10e-anvil.bin", "panafz10e-anvil-norsa.bin", "goldstar.bin", "sanyotry.bin" };
+			bool has3do = false;
+			foreach (string name in names)
 			{
-				text = pcsx;
-				ShowTitleInfo("这个 PS1 镜像需要 2352 适配：Beetle PSX 不认，已用 PCSX-ReARMed 载入");
+				if (File.Exists(Path.Combine(dir, name))) { has3do = true; break; }
+			}
+			if (!has3do)
+			{
+				/* Opera 核心自带 Opera Boot 兜底（RetroBat 文档：没有原版 BIOS 时核心用 Opera Boot 启动）。
+				   不硬拦，提示兼容性可能较差；用户补 BIOS 后会自动优先用原版 BIOS。 */
+				ShowTitleInfo("未安装 3DO BIOS：使用 Opera 内置 Opera Boot 启动（部分游戏可能需要原版 BIOS）");
 			}
 		}
+		if (platform == RetroPlatform.NGage)
+		{
+			/* EKA2L1 libretro：固件只放根目录；核心强制在 <system>\eka2l1\firmware 里找，镜像过去（临时）。 */
+			BiosMirror.Mirror("ngage");
+			string rootBios = Path.Combine(StorageLayout.BiosDir("ngage"), "SYM.ROM");
+			string mirrorBios = Path.Combine(StorageLayout.BiosDir("ngage"), "eka2l1", "firmware", "SYM.ROM");
+			if (!File.Exists(rootBios) && !File.Exists(mirrorBios))
+			{
+				MessageBox.Show(
+					"N-Gage 需要固件：cores\\NOKIA_NGAGE\\bios\\SYM.ROM（NEM-4 原版 N-Gage 的 ROM，约 17.8 MB，自备）。\r\n\r\n" +
+					"请到 设置 → N-GAGE → 添加 BIOS… 安装后重试。",
+					"缺少 N-Gage 固件", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				return false;
+			}
+		}
+		string text = ResolveCorePath(platform);
 		if (text == null)
 		{
-			MessageBox.Show("没有找到 " + CoreFileNameFor(platform) + "。\r\n\r\n请把对应的 libretro 核心 DLL 放到程序目录下的 cores 文件夹：\r\n· GBA / GB / GBC：mgba_libretro.dll\r\n· NDS：melonDS_libretro.dll\r\n· NDS 联机：melondsds_libretro.dll\r\n· 3DS：azahar_libretro.dll（或 citra_libretro.dll / panda3ds_libretro.dll）\r\n· FC/NES：mesen_libretro.dll（备用 fceumm_libretro.dll）\r\n· SFC/SNES：snes9x_libretro.dll\r\n· MD/Genesis：genesis_plus_gx_libretro.dll\r\n· PCE/PCE CD：mednafen_pce_libretro.dll\r\n· PS1：pcsx_rearmed_libretro.dll（备用 mednafen_psx_libretro.dll）\r\n· SS/世嘉土星：mednafen_saturn_libretro.dll（Beetle Saturn）\r\n· N64：mupen64plus_next_libretro.dll（或 parallel_n64_libretro.dll）\r\n· NGC / Wii：dolphin_libretro.dll（Dolphin，需要 Sys 目录）", "缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			string expected = CoreRegistry.ExpectedCorePath(PlatformRegistry.TabIdFor(platform));
+			MessageBox.Show("内置核心缺失：\r\n" + (expected ?? CoreFileNameFor(platform)) +
+				"\r\n\r\n请恢复随包 cores 文件夹中的这个固定核心文件（不要改名，也不要放到 备用核心\\）。\r\n恢复后重新打开 ROM 即可。",
+				"缺少核心", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 			return false;
 		}
-		if (_core != null && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
+		/* 硬件渲染核心（3DS/PSP/NDS 等）不跨“卸载→再载入”复用同一个核心实例：
+		   换游戏时核心已在渲染线程上 retro_unload_game 过，Azahar 再 retro_load_game 会报
+		   “Fatal Error encountered (1)”（实测 Ctrl+R 重载同款 3DS 游戏），PSP 同理；重建实例反而稳定。
+		   2026-12-20 起 NDS 也强制新建实例：fixed melonDS DS 在软件渲染下 HwRenderRequested=false，
+		   以前单机走旧 melonDS、联机切到 melonDS DS 是不同路径所以会新建；固定核心后 ToggleNdsDualLink
+		   的 ReloadRom 复用同一实例，实测 melondsds_libretro.dll 在第二次 retro_load_game 时 0xC0000005
+		   （事件日志 16:09:36，RetroTool.LibretroCore.LoadGame ← LoadGameWithSlot2 ← ReloadRom ← ToggleNdsDualLink）。
+		   联机 P1 因此崩溃、只剩 P2 → 看起来“本地联机坏掉”。新建实例后 P1 正常起 netpacket。 */
+		if (_core != null && !_core.HwRenderRequested && platform != RetroPlatform.NDS && string.Equals(_activeCorePath, text, StringComparison.OrdinalIgnoreCase) && string.Equals(_activeSaveDir, saveDir, StringComparison.OrdinalIgnoreCase))
 		{
 			_core.Platform = platform;
 			_core.FrameDone = OnCoreFrameDone;
@@ -4337,6 +5286,11 @@ internal sealed class MainForm : Form
 				// 两个实例必须不同，否则模拟出来的 DS 会是同一台机器。
 				libretroCore.Username = "P" + _ndsLinkRole;
 			}
+			else if (platform == RetroPlatform.NDS && _ndsLinkRole == 0 && !string.IsNullOrEmpty(_wfcProfile))
+			{
+				// WFC 的 Wi-Fi ID 派生自 MAC，MAC 又由用户名派生；每 profile 必须固定且互异。
+				libretroCore.Username = "WFC-" + WfcProfileKey(_wfcProfile);
+			}
 			if (!string.IsNullOrEmpty(saveDir))
 			{
 				libretroCore.SaveDirectory = saveDir;
@@ -4344,6 +5298,12 @@ internal sealed class MainForm : Form
 						/* 每个机种一个系统目录：cores\<机种全称>\bios\；旧 system\ 里的同名 BIOS 会先复制进来。 */
 			string platformId = PlatformRegistry.TabIdFor(platform);
 			string biosDir = CoreRegistry.EnsureBiosDir(platformId);
+			if (platform == RetroPlatform.NDS && _ndsLinkRole == 0 && !string.IsNullOrEmpty(_wfcProfile))
+			{
+				biosDir = PrepareWfcSystemDirectory(biosDir);
+				WfcLog("boot profile=" + _wfcProfile + " key=" + WfcProfileKey(_wfcProfile) +
+					" username=" + libretroCore.Username + " save=" + (saveDir ?? "") + " system=" + biosDir);
+			}
 			if (platform == RetroPlatform.ThreeDS)
 			{
 				/* Citra/Azahar 需要 sysdata 子目录；把旧的 system\3ds\sysdata 复制到新 BIOS 目录。 */
@@ -4449,10 +5409,29 @@ internal sealed class MainForm : Form
 				libretroCore.SetCoreOption("beetle_psx_widescreen_hack", "disabled");
 			}
 			/* 专业核心选项：用户保存的覆盖值最后下发，优先于机种手写选项。 */
+			if (platform == RetroPlatform.Arcade)
+			{
+				try
+				{
+					string patchDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+						"cores", "ARCADE", "bios", "fbneo", "patched");
+					if (System.IO.Directory.Exists(patchDir) &&
+					    System.IO.Directory.GetFiles(patchDir, "*.zip").Length > 0)
+					{
+						libretroCore.SetCoreOption("fbneo-allow-patched-romsets", "enabled");
+					}
+				}
+				catch
+				{
+				}
+			}
 			foreach (KeyValuePair<string, string> kv in CoreOptionStore.Load(PlatformRegistry.TabIdFor(platform)))
 			{
 				libretroCore.SetCoreOption(kv.Key, kv.Value);
 			}
+			// WFC 网络/身份选项最后强制下发，不能被专业核心选项里的本地网络模式/默认 DNS 覆盖。
+			if (platform == RetroPlatform.NDS && _ndsLinkRole == 0 && !string.IsNullOrEmpty(_wfcProfile))
+				ApplyWfcCoreOptions(libretroCore);
 			if (platform == RetroPlatform.PSV)
 			{
 				string pkgMode = Environment.GetEnvironmentVariable("RETROTOOL_VITA_PKG_MODE");
@@ -4460,27 +5439,47 @@ internal sealed class MainForm : Form
 			}
 			if (platform == RetroPlatform.WiiU)
 			{
-				float ma, mb, mc, md, me, mf;
-				if (Gamepad.GetMotion(0, out ma, out mb, out mc, out md, out me, out mf))
-				{
-					libretroCore.SetCoreOption("cemu_gamepad_motion", "enabled");
-				}
+				/* 保存的专业选项在上面下发，屏幕布局必须最后写：否则上次存的
+				   cemu_screen_layout1 会把前端选的呈现方式顶掉。 */
+				libretroCore.SetCoreOption("cemu_number_of_screen_layouts", "1");
+				libretroCore.SetCoreOption("cemu_screen_layout1", WiiUCoreLayoutName(_wiiuView));
+				libretroCore.SetCoreOption("cemu_next_screen_layout_button", "Disabled");
+				libretroCore.SetCoreOption("cemu_gamepad_motion", "enabled");
+				libretroCore.MicrophoneSource = ParseMicSource(_micSource);
 				string motionEnv = Environment.GetEnvironmentVariable("RETROTOOL_WIIU_GAMEPAD_MOTION");
 				if (!string.IsNullOrEmpty(motionEnv))
 				{
 					libretroCore.SetCoreOption("cemu_gamepad_motion", motionEnv == "0" ? "disabled" : "enabled");
 				}
 			}
+			/* 解包/安装数据目录：PSV/PS3/3DS/WiiU/PS1 在核心 Init 之前把 junction 准备好。 */
+			string dataDirMsg;
+			if (!PlatformData.ApplyFor(platform, out dataDirMsg) && !string.IsNullOrEmpty(dataDirMsg))
+			{
+				ShowTitleInfo("数据目录切换失败，详见 系统设置 → 该机种 → 数据目录");
+			}
 			if (platform == RetroPlatform.PS3)
 			{
 				EnsurePs3Vfs(biosDir);
 			}
-			if (platform == RetroPlatform.PSV)
-			{
-				string psvMsg;
-				PsvData.Apply(_psvDataDir, out psvMsg);
-			}
 			libretroCore.Init();
+			if (platform == RetroPlatform.ThreeDS && _threeDsLinkRole > 0)
+			{
+				DisableRewindForLink();
+				bool localLinkOk = libretroCore.StartThreeDsLocalLink(_threeDsLinkRole, _threeDsLinkPort, _threeDsLinkToken);
+				ThreeDsLinkLog("start role=P" + _threeDsLinkRole + " port=" + _threeDsLinkPort +
+					" token=" + _threeDsLinkToken.ToString("X8") + " ok=" + localLinkOk +
+					" core=" + libretroCore.CoreName + " " + libretroCore.CoreVersion);
+				if (!localLinkOk)
+				{
+					_titleInfo = "3DS 本地联机启动失败（本地房间连接超时/核心不支持），当前仅单机";
+				}
+				else
+				{
+					_titleInfo = "3DS 联机：P" + _threeDsLinkRole + " · 端口 " + _threeDsLinkPort;
+					EnsureLocalLinkStopEvent("3Ds", _threeDsLinkToken);
+				}
+			}
 			libretroCore.AudioDeviceName = _audioDevice;
 			/* PSV 倒带标定：结果按游戏名落盘，便于每个游戏各自判定 */
 			/* 诊断：确认这段是否真的执行、平台判定是否正确 */
@@ -4600,9 +5599,37 @@ internal sealed class MainForm : Form
 		}
 		double num2 = 1000.0 / num;
 		if (_fpsCap > 0 && num > _fpsCap) { num = _fpsCap; num2 = 1000.0 / num; }
+		/* NDS 联机（ttver2 核心）：在进入渲染循环前启动后台模拟 worker。
+		 * worker 可领先呈现 tick 最多 NetpacketAsyncLead 帧；核心 MP 等包只阻塞 worker，
+		 * 这里每 16.7ms 的 RunOneFrame 只做呈现 tick。必须在 BootCore 完成之后启动，
+		 * 避免 worker 和载入/设置流程并发访问核心。 */
+		/* 2026-12-20 晚：用户确认 11-28 的同步直跑（核心在渲染线程里跑 retro_run，6→12ms 等包 + 入会预算）
+		 * 才是基本稳定、只有入会瞬间略卡的那版；ttver2/ttver3 的异步 worker 是今天的实验路线，
+		 * 已被 ttver3 复测否决（大 lead 500ms 属故障、lead4 仍会掉线）。异步代码保留但默认关闭，
+		 * 只有显式 RETROTOOL_MP_ASYNC=1 且核心导出 retro_tt_mp_cancel 才会尝试。已部署回 ttver1，
+		 * 它没有该导出，因此永远走同步路径。 */
+		bool asyncRequested = Environment.GetEnvironmentVariable("RETROTOOL_MP_ASYNC") == "1";
+		if (asyncRequested && _ndsLinkRole > 0 && _core != null && _core.NetpacketActive &&
+			_core.NetpacketAsyncSupported && !_core.NetpacketAsyncActive)
+		{
+			bool started = _core.StartNetpacketAsync();
+			NdsLinkLog("async worker " + (started ? "started" : "start FAILED") +
+				" lead=" + _core.NetpacketAsyncLead);
+		}
 		// NDS 联机时核心会偶发 50ms 级的等包停顿（melonDS DS 的 MP 等待，见 3.3 §2.15.6）。
 		// 把音频目标队列垫高，停顿期间用缓冲顶上，音乐不会断；代价是约 70ms 的声音延迟。
 		double audioBaseMs = (_ndsLinkRole > 0) ? 70.0 : 32.0;
+		/* 临时 NDS Wi‑Fi 服务实验：6ms 阻塞路径约每秒有一次约78ms的Wi‑Fi重试长帧，
+		   70ms 队列不够垫会每秒爆音。只给本实验子进程用 env 调高，不改普通联机。 */
+		if (_ndsLinkRole > 0)
+		{
+			double ndsAudioMs;
+			if (double.TryParse(Environment.GetEnvironmentVariable("RETROTOOL_NDS_AUDIO_MS") ?? "", out ndsAudioMs)
+				&& ndsAudioMs >= 0.0 && ndsAudioMs <= 180.0)
+			{
+				audioBaseMs = ndsAudioMs;
+			}
+		}
 		// 入会（2P join）头几秒是包突发；临时把音频缓冲垫高，减少音乐断点（只影响声音延迟）。
 		double audioJoinMs = 0.0;
 		int audioJoinSec = 0;
@@ -4623,6 +5650,16 @@ internal sealed class MainForm : Form
 		/* Cemu 每帧提交的音频块较大，队列常年在 60–90 ms：60 ms 的守卫会每帧 Sleep ~50 ms，
 		   把 WiiU 从 30fps 拖到 16fps（实测 16.3 → 29.5）。给 150 ms 余量，音频延迟仍可接受。 */
 		if (_platform == RetroPlatform.WiiU) { audioGuardMs = 150.0; audioBaseMs = 64.0; }
+		/* 2026-12-20：3DS ttrewind 进入赛道后每次快照约 20~30 ms（非零页从 ~19 MB 涨到 ~45 MB）。
+		   默认 32 ms 环形目标扛不住：画面看着不卡，但 perf.log 每秒出现 underrun/click，用户听到
+		   “音乐音效还有一点卡顿”。只在“3DS + 倒带开启 + 有快速快照导出”时把环形目标垫到 60 ms、
+		   守卫放到 100 ms；实测 100 秒（含赛道）启动后 underrun 0 / clicks 0。代价是声音延迟约 +28 ms。
+		   关闭 3DS 倒带时仍用默认 32 ms。试过只把 waveOut 块从 10 ms 调到 20 ms：无效，故不改。 */
+		if (_platform == RetroPlatform.ThreeDS && _rewindEnabled && _core != null && _core.SupportsFastState)
+		{
+			audioBaseMs = 60.0;
+			if (audioGuardMs < 100.0) audioGuardMs = 100.0;
+		}
 		if (Environment.GetEnvironmentVariable("RETROTOOL_AUDIO_GUARD") != null)
 		{
 			double g;
@@ -4722,7 +5759,10 @@ internal sealed class MainForm : Form
 				_pacingReset = false;
 				num3 = stopwatch.Elapsed.TotalMilliseconds;
 			}
-			bool flag = Math.Abs(_speed - 1f) < 0.001f && _core.AudioOpen && !_core.MuteAudio && _linkMode == LinkMode.Off;
+			/* 异步 NDS 联机时音频/帧都由 worker 产出，呈现循环必须走固定时钟分支；
+			   不能再按 AudioQueuedMs 憋帧（缓冲垫高是 worker lead 的结果，不是要等待的信号）。 */
+			bool flag = Math.Abs(_speed - 1f) < 0.001f && _core.AudioOpen && !_core.MuteAudio && _linkMode == LinkMode.Off
+				&& !_core.NetpacketAsyncActive;
 			if (flag && _legacyPacing)
 			{
 				int num6 = 0;
@@ -4863,6 +5903,13 @@ internal sealed class MainForm : Form
 		/* N64/GC/Wii 的核心必须在渲染线程上收尾。mupen 的 retro_deinit 很快；
 		   Dolphin 的 teardown（关 CPU/GPU 线程）在本前端会卡住，所以只“放掉引用”，
 		   进程退出时由系统回收（实测关窗能立即返回）。 */
+		if (_unloadCoreOnThreadExit && _core != null)
+		{
+			/* 先把存档落盘（UI 线程之后那次 SaveSram 会因已卸载而跳过），再在带 GL 上下文的线程上卸载。 */
+			_unloadCoreOnThreadExit = false;
+			try { SaveSram(); } catch { }
+			try { _core.UnloadGame(); } catch { }
+		}
 		if (LoadsCoreOnEmuThread(_platform) && _core != null)
 		{
 			if (_platform == RetroPlatform.N64)
@@ -4902,6 +5949,7 @@ internal sealed class MainForm : Form
 			Close();
 			return;
 		}
+		StartWfcAutoDrive();
 		if (!_smoke)
 		{
 			TryArrangeWindows();
@@ -4954,6 +6002,9 @@ internal sealed class MainForm : Form
 				stringBuilder.Append("audio_q_max=").Append(_qMax).Append('\n');
 				stringBuilder.Append("scale=").Append(_scaleMode.ToString()).Append('\n');
 				stringBuilder.Append("platform=").Append(Platforms.Name(_platform)).Append('\n');
+				stringBuilder.Append("core_path=").Append(_activeCorePath ?? "").Append('\n');
+				stringBuilder.Append("core_name=").Append(_core.CoreName ?? "").Append('\n');
+				stringBuilder.Append("core_version=").Append(_core.CoreVersion ?? "").Append('\n');
 				stringBuilder.Append("bootanim=").Append(_bootAnimation ? "On" : "Off").Append('\n');
 				stringBuilder.Append("gbmodel=").Append(_gbModelChoice).Append('\n');
 				stringBuilder.Append("gbpal=").Append(_gbPalette).Append('\n');
@@ -4973,6 +6024,8 @@ internal sealed class MainForm : Form
 		stringBuilder.Append("threeddual=").Append(_threeDsDualPreference ? "On" : "Off").Append('\n');
 		stringBuilder.Append("threedportrait=Off").Append('\n');
 				stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
+		stringBuilder.Append("wiiuview=").Append(string.IsNullOrEmpty(_wiiuView) ? "Both" : _wiiuView).Append('\n');
+		stringBuilder.Append("wiiubottom=").Append(BoundsToString(_wiiuBottomBounds)).Append('\n');
 		stringBuilder.Append("ndsbottomauto=").Append(_bottomAutoAligned ? "On" : "Off").Append('\n');
 				stringBuilder.Append("ndsfreetop=").Append(NormRectToString(_ndsTopNorm)).Append('\n');
 				stringBuilder.Append("ndsfreebottom=").Append(NormRectToString(_ndsBottomNorm)).Append('\n');
@@ -5163,6 +6216,10 @@ internal sealed class MainForm : Form
 
 	private void TryArrangeWindows()
 	{
+		// 每个 WFC profile 是一个独立在线身份，不参与“同进程名窗口自动平铺”。
+		// 旧逻辑会在第二实例启动时 Activate 两个模拟器并把第一实例从最小化还原，
+		// 既抢焦点，也会被当成本地双开窗口组；WFC 必须保持各自独立、后台可运行。
+		if (!string.IsNullOrEmpty(_wfcProfile) && _ndsLinkRole == 0) return;
 		if (_windowFree)
 		{
 			return;
@@ -5549,6 +6606,65 @@ internal sealed class MainForm : Form
 		}
 	}
 
+	/// <summary>
+	/// WiiU 单窗口：电视在上、PAD 在下，两块都按 16:9 铺到同一宽度，中间不留固定间距。
+	/// 核心给的是左右并排的 Both (Full) 合帧，这里重新合成成上下。
+	/// </summary>
+	private void DrawWiiUBoth(Graphics g, Bitmap frame, Rectangle area, int top)
+	{
+		if (!ScreenGeometry.IsWiiUTwoScreenFrame(frame))
+		{
+			// 旧核心/没认出 Both (Full)：按单屏画，避免把同一张图上下画两遍。
+			Rectangle single = FrameDestRect(frame, area, top);
+			g.InterpolationMode = InterpolationMode.NearestNeighbor;
+			g.PixelOffsetMode = PixelOffsetMode.Half;
+			g.DrawImage(frame, single);
+			return;
+		}
+		Rectangle tv, pad;
+		WiiUStackRects(area, top, out tv, out pad);
+		if (tv.Width <= 0 || pad.Width <= 0) return;
+		Rectangle tvSrc = ScreenGeometry.WiiUTvRect(frame);
+		Rectangle padSrc = ScreenGeometry.WiiUPadRect(frame);
+		if (tvSrc.Width < 2 || padSrc.Width < 2) return;
+		g.InterpolationMode = InterpolationMode.NearestNeighbor;
+		g.PixelOffsetMode = PixelOffsetMode.Half;
+		g.DrawImage(frame, tv, tvSrc, GraphicsUnit.Pixel);
+		g.DrawImage(frame, pad, padSrc, GraphicsUnit.Pixel);
+	}
+
+	/// <summary>单窗口 WiiU 的上下画面矩形（客户区坐标，已扣菜单和边框）。</summary>
+	private void WiiUStackRects(Rectangle area, int top, out Rectangle tv, out Rectangle pad)
+	{
+		tv = Rectangle.Empty;
+		pad = Rectangle.Empty;
+		int availW = Math.Max(1, area.Width);
+		int availH = Math.Max(1, area.Height - top);
+		const double tvAspect = 16.0 / 9.0;
+		const double padAspect = (double)ScreenGeometry.WiiUGamePadWidth / ScreenGeometry.WiiUGamePadHeight;
+		// 同宽上下叠放：W/tvAspect + W/padAspect = availH
+		double w = Math.Min(availW, availH / (1.0 / tvAspect + 1.0 / padAspect));
+		int dw = Math.Max(1, (int)Math.Round(w));
+		int tvH = Math.Max(1, (int)Math.Round(dw / tvAspect));
+		int padH = Math.Max(1, (int)Math.Round(dw / padAspect));
+		int totalH = tvH + padH;
+		int x = area.X + (area.Width - dw) / 2;
+		int y = area.Y + top + Math.Max(0, (availH - totalH) / 2);
+		if (totalH > availH)
+		{
+			// 高度不够时按高度回缩，避免 PAD 被窗口底边裁掉。
+			double s = (double)availH / totalH;
+			dw = Math.Max(1, (int)Math.Round(dw * s));
+			tvH = Math.Max(1, (int)Math.Round(tvH * s));
+			padH = Math.Max(1, (int)Math.Round(padH * s));
+			totalH = tvH + padH;
+			x = area.X + (area.Width - dw) / 2;
+			y = area.Y + top + Math.Max(0, (availH - totalH) / 2);
+		}
+		tv = new Rectangle(x, y, dw, tvH);
+		pad = new Rectangle(x, y + tvH, dw, padH);
+	}
+
 	private void DrawThreeDsSplit(Graphics g, Bitmap frame, Rectangle area, int top)
 	{
 		Rectangle inner = new Rectangle(area.X, area.Y + top, area.Width, Math.Max(1, area.Height - top));
@@ -5901,6 +7017,10 @@ internal sealed class MainForm : Form
 				{
 					DrawThreeDsSplit(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
 				}
+				else if (_platform == RetroPlatform.WiiU && _wiiuView == "Both" && fh >= 2)
+				{
+					DrawWiiUBoth(g, SnapshotFrame(pixels, fw, fh, fstride), contentArea, num2);
+				}
 				else
 				{
 					Rectangle rect = FrameDestRect(fw, fh, contentArea, num2);
@@ -5973,6 +7093,22 @@ internal sealed class MainForm : Form
 		if (!_d3dPresenting && _platform == RetroPlatform.PSV && HasGame && psvFrameRect.Width > 8 && (_psvPadHover || _psvRearMode))
 		{
 			DrawPsvTouchOverlay(g, psvFrameRect);
+		}
+		/* WiiU：手柄触摸板悬停/按下时，在 PAD 画面上画同一个圆环。 */
+		if (!_d3dPresenting && _platform == RetroPlatform.WiiU && HasGame && (_wiiuPadHover || _wiiuPadContact) && !_ndsDualScreen)
+		{
+			Size fs = _core != null ? _core.FrameSize : Size.Empty;
+			if (_wiiuView == "Both" && fs.Width > 16)
+			{
+				Rectangle tv, pad;
+				WiiUStackRects(contentArea, num2, out tv, out pad);
+				if (pad.Width > 8) DrawWiiUPadTouchOverlay(g, pad);
+			}
+			else if (_wiiuView == "Pad" && fs.Width > 16)
+			{
+				Rectangle dest = FrameDestRect(fs.Width, fs.Height, contentArea, num2);
+				if (dest.Width > 8) DrawWiiUPadTouchOverlay(g, dest);
+			}
 		}
 		/* 手柄电量角标：独立于 FPS OSD，开关在「工具」菜单里 */
 		if (!_d3dPresenting && _showPadBattery && HasGame && contentArea.Width > 16)
@@ -6855,6 +7991,87 @@ internal sealed class MainForm : Form
 		_core.SetPointer(nx, ny, down);
 	}
 
+	/// <summary>
+	/// WiiU 主窗口触摸：仅 PAD 单屏时整帧就是 PAD；单窗口电视+PAD 时只有下半的 PAD 区域可点。
+	/// 核心的指针是“整张合帧”的归一化坐标，所以这里先把点击换算回 PAD 在合帧里的像素，再归一化。
+	/// </summary>
+	private void UpdateWiiUTouchPointer(Point p, bool down)
+	{
+		if (_ndsDualScreen) return; // 双窗口由 PAD 窗口自己处理
+		if (_wiiuPadHeld) return;   // 手柄触摸板正按着，鼠标不抢指针
+		Rectangle contentArea = ContentArea;
+		int top = (_menu != null && _menu.Visible) ? _menu.Height : 0;
+
+		int frameW, frameH;
+		Rectangle padSrc;
+		lock (_core.FrameLock)
+		{
+			Bitmap frame = _core.FrameBitmap;
+			if (frame == null || frame.Width < 2 || frame.Height < 2) return;
+			frameW = frame.Width;
+			frameH = frame.Height;
+			padSrc = ScreenGeometry.WiiUPadRect(frame);
+		}
+
+		int px, py;
+		if (_wiiuView == "Tv")
+		{
+			// 电视画面没有触摸层；鼠标点击不往 PAD 送。
+			return;
+		}
+		if (_wiiuView == "Pad")
+		{
+			Rectangle dest = FrameDestRect(frameW, frameH, contentArea, top);
+			if (dest.Width <= 8 || dest.Height <= 8) return;
+			if (!down && !dest.Contains(p))
+			{
+				if (!_touchDown) return;
+				p = new Point(Math.Max(dest.X, Math.Min(dest.Right - 1, p.X)),
+					Math.Max(dest.Y, Math.Min(dest.Bottom - 1, p.Y)));
+			}
+			int x = Math.Max(dest.X, Math.Min(dest.Right - 1, p.X));
+			int y = Math.Max(dest.Y, Math.Min(dest.Bottom - 1, p.Y));
+			double fx = (double)(x - dest.X) / dest.Width;
+			double fy = (double)(y - dest.Y) / dest.Height;
+			px = (int)Math.Round(fx * 65534.0 - 32767.0);
+			py = (int)Math.Round(fy * 65534.0 - 32767.0);
+		}
+		else
+		{
+			Rectangle tv, pad;
+			WiiUStackRects(contentArea, top, out tv, out pad);
+			if (pad.Width <= 8 || pad.Height <= 8) return;
+			if (!down && !pad.Contains(p))
+			{
+				if (!_touchDown) return;
+				p = new Point(Math.Max(pad.X, Math.Min(pad.Right - 1, p.X)),
+					Math.Max(pad.Y, Math.Min(pad.Bottom - 1, p.Y)));
+			}
+			int x = Math.Max(pad.X, Math.Min(pad.Right - 1, p.X));
+			int y = Math.Max(pad.Y, Math.Min(pad.Bottom - 1, p.Y));
+			double fx = (double)(x - pad.X) / pad.Width;
+			double fy = (double)(y - pad.Y) / pad.Height;
+			int fpx = padSrc.X + (int)Math.Round(fx * (padSrc.Width - 1));
+			int fpy = padSrc.Y + (int)Math.Round(fy * (padSrc.Height - 1));
+			px = (int)Math.Round((double)fpx / frameW * 65534.0 - 32767.0);
+			py = (int)Math.Round((double)fpy / frameH * 65534.0 - 32767.0);
+		}
+		px = Math.Max(-32767, Math.Min(32767, px));
+		py = Math.Max(-32767, Math.Min(32767, py));
+		_core.SetPointer(px, py, down);
+		_touchDown = down;
+		if (Environment.GetEnvironmentVariable("RETROTOOL_TOUCH_DEBUG") == "1")
+		{
+			try
+			{
+				File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes", "touch.log"),
+					DateTime.Now.ToString("HH:mm:ss.fff") + " WiiU mouse=" + p + " padSrc=" + padSrc
+					+ " ptr=" + px + "," + py + " down=" + down + " view=" + _wiiuView + "\r\n");
+			}
+			catch { }
+		}
+	}
+
 	private void UpdateTouchPointer(Point p, bool down)
 	{
 		/* PSV 是单屏触摸：鼠标落在画面内就换算成 0..65534 的绝对指针坐标。 */
@@ -6887,6 +8104,11 @@ internal sealed class MainForm : Form
 				}
 				catch { }
 			}
+			return;
+		}
+		if (_platform == RetroPlatform.WiiU && _core != null && _core.HasGame)
+		{
+			UpdateWiiUTouchPointer(p, down);
 			return;
 		}
 		if (!IsTwoScreenPlatform || _core == null || !_core.HasGame || _ndsDualScreen)
@@ -7409,6 +8631,13 @@ internal sealed class MainForm : Form
 				return;
 			}
 			string tabId = PlatformRegistry.TabIdFor(_platform);
+			int coreKey = _keys.CoreKeyFor(e.KeyCode, tabId);
+			if (coreKey >= 0)
+			{
+				SetLiveCoreKey(coreKey, true);
+				e.Handled = true;
+				return;
+			}
 			int num = _keys.LibretroIdFor(e.KeyCode, tabId);
 			if (num >= 0)
 			{
@@ -7457,6 +8686,13 @@ internal sealed class MainForm : Form
 			return;
 		}
 		string tabId = PlatformRegistry.TabIdFor(_platform);
+		int coreKey = _keys.CoreKeyFor(e.KeyCode, tabId);
+		if (coreKey >= 0)
+		{
+			SetLiveCoreKey(coreKey, false);
+			e.Handled = true;
+			return;
+		}
 		int num = _keys.LibretroIdFor(e.KeyCode, tabId);
 		if (num >= 0)
 		{
@@ -7668,16 +8904,18 @@ internal sealed class MainForm : Form
 		bool oldThreeDsPortrait = _threeDsPortrait;
 		bool flag4 = false;
 		bool pspChanged = false;
-		bool coreChanged = false;
+		bool wiiuNeedsReload = false;
 		try
 		{
 			LoadTrace("settings open begin");
 			string lockedTabId = (HasGame ? PlatformRegistry.TabIdFor(_platform) : null);
-			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, (_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, _coreSelections, _psMemoryCardPath, _psCard2Path,
+			Dictionary<string, string> dataDirsBefore = PlatformData.Snapshot();
+			using SystemSettingsForm systemSettingsForm = new SystemSettingsForm(_scaleMode, _inactiveMode, _volume, _audioDevice, _speedMuteAudio, _gbModelChoice, _gbPalette, _sgbBorders, _bootAnimation, lockedTabId, _ndsLayout, _ndsScreenGap, _ndsTouchMode, _ndsConsoleMode, _ndsBootDirectly, (_ndsDualScreen ? "Free" : (_ndsSplitView ? "Split" : "Combined")), _ndsGbaPath, _ndsGbaAsk, _ndsAudioInterp, _ndsDualScreen, _bottomTopmost, _windowFree, _ndsBottomChromeless, _ndsBottomFullscreen, _platform == RetroPlatform.ThreeDS && _ndsDualScreen, _3dMode, _3dFactor, _motion3d, _micSource, _camImage, _fullscreen, _backgroundImage, _motionSpeed, _motionReturn, _pspResolution, _pspCpuCore, _pspAutoFrameSkip, _pspFastMemory, _pspFrameDup, null, _psMemoryCardPath, _psCard2Path,
 				_pad1Index, _pad2Index, _rumbleEnabled,
 				_ndsPortrait ? (_ndsPortraitCw ? "CW" : "CCW") : "Off",
 				_threeDsPortrait ? (_threeDsPortraitCw ? "CW" : "CCW") : "Off",
-				_ssRegion, _ssCart, _rewindOn, _rewindSec, _simpleSettings, _scanlines, _theme, _language);
+				_ssRegion, _ssCart, _rewindOn, _rewindSec, _simpleSettings, _scanlines, _theme, _language,
+				PlatformData.Snapshot(), _wiiuView);
 			LoadTrace("settings form built");
 			string backgroundBefore = _backgroundImage;
 			systemSettingsForm.BackgroundChanged += delegate
@@ -7703,22 +8941,38 @@ internal sealed class MainForm : Form
 			}
 			if (settingsResult == DialogResult.OK)
 			{
-				string currentTabId = PlatformRegistry.TabIdFor(_platform);
-				/* “核心变了”要和实际在用的核心比：以前拿 _coreSelections 的旧值比，
-				   而设置页初始化会把每个机种的默认核心写进结果，导致什么都没改也判定为变了，
-				   点确定就要求重载（PS3 重载会失败）。 */
-				string actualCore = CoreRegistry.CorePath(currentTabId);
-				string oldCoreSelection = string.IsNullOrEmpty(actualCore) ? null : Path.GetFileName(actualCore);
-				_coreSelections.Clear();
-				foreach (KeyValuePair<string, string> kv in systemSettingsForm.ResultCoreSelections)
+				/* 数据目录：只在用户改过的机种上做迁移/junction；取消则完全不碰。 */
+				Dictionary<string, string> dataDirsAfter = systemSettingsForm.ResultDataDirs;
+				List<string> dataDirErrors = null;
+				foreach (PlatformDataDef dataDef in PlatformData.Defs)
 				{
-					if (!string.IsNullOrEmpty(kv.Value)) _coreSelections[kv.Key] = kv.Value;
+					string beforeValue;
+					dataDirsBefore.TryGetValue(dataDef.Id, out beforeValue);
+					string afterValue;
+					dataDirsAfter.TryGetValue(dataDef.Id, out afterValue);
+					if (string.Equals(beforeValue ?? "", afterValue ?? "", StringComparison.OrdinalIgnoreCase)) continue;
+					PlatformData.Set(dataDef.Id, afterValue);
+					Cursor previousCursor = Cursor;
+					Cursor = Cursors.WaitCursor;
+					try
+					{
+						string dataMsg;
+						if (!PlatformData.Apply(dataDef.Id, out dataMsg))
+						{
+							if (dataDirErrors == null) dataDirErrors = new List<string>();
+							dataDirErrors.Add(dataMsg);
+						}
+					}
+					finally
+					{
+						Cursor = previousCursor;
+					}
 				}
-				string newCoreSelection;
-				_coreSelections.TryGetValue(currentTabId, out newCoreSelection);
-				if (string.IsNullOrEmpty(newCoreSelection)) newCoreSelection = oldCoreSelection;
-				coreChanged = !string.IsNullOrEmpty(newCoreSelection) &&
-					!string.Equals(oldCoreSelection, newCoreSelection, StringComparison.OrdinalIgnoreCase);
+				if (dataDirErrors != null)
+				{
+					MessageBox.Show(this, string.Join("\r\n\r\n", dataDirErrors.ToArray()),
+						"数据目录切换失败", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+				}
 				_psMemoryCardPath = systemSettingsForm.ResultPsMemoryCard;
 			_psCard2Path = systemSettingsForm.ResultPsCard2;
 			_rewindOn.Clear(); _rewindSec.Clear();
@@ -7746,6 +9000,7 @@ internal sealed class MainForm : Form
 				}
 				_scaleMode = systemSettingsForm.ResultScaleMode;
 				_inactiveMode = systemSettingsForm.ResultInactiveMode;
+				if (!string.IsNullOrEmpty(_wfcProfile)) _inactiveMode = InactiveMode.None;
 				string resultAudioDevice = systemSettingsForm.ResultAudioDevice;
 				bool reopenDevice = !string.Equals(_audioDevice, resultAudioDevice, StringComparison.OrdinalIgnoreCase);
 				_volume = systemSettingsForm.ResultVolume;
@@ -7794,6 +9049,24 @@ internal sealed class MainForm : Form
 				string resultNdsView = systemSettingsForm.ResultNdsView;
 				bool viewDirty = systemSettingsForm.ResultNdsViewDirty;
 				bool threeDsDualDirty = systemSettingsForm.ResultThreeDsDualDirty;
+				if (_platform == RetroPlatform.WiiU && systemSettingsForm.ResultWiiuViewDirty)
+				{
+					string newWiiuView = systemSettingsForm.ResultWiiuView;
+					if (!string.Equals(_wiiuView, newWiiuView, StringComparison.OrdinalIgnoreCase))
+					{
+						bool wasDual = _ndsDualScreen;
+						_wiiuView = newWiiuView;
+						_ndsDualScreen = _wiiuView == "Dual";
+						if (_ndsDualScreen && !wasDual)
+						{
+							_wiiuBottomBounds = Rectangle.Empty;
+							_bottomAutoAligned = true;
+						}
+						bool applied = _core != null && _core.SetScreenLayout(WiiULayoutCode(_wiiuView));
+						if (!applied && HasGame) wiiuNeedsReload = true;
+						ndsRenderChanged = true;
+					}
+				}
 				bool flag7;
 				bool flag8;
 				if (_platform == RetroPlatform.ThreeDS)
@@ -7801,6 +9074,12 @@ internal sealed class MainForm : Form
 					flag7 = threeDsDualDirty ? systemSettingsForm.ResultThreeDsDual : _ndsDualScreen;
 					flag8 = false;
 					if (threeDsDualDirty) _threeDsDualPreference = flag7;
+				}
+				else if (_platform == RetroPlatform.WiiU)
+				{
+					/* WiiU 的双窗口只由上面的 _wiiuView 决定，不能被 NDS 的页面设置覆盖。 */
+					flag7 = _ndsDualScreen;
+					flag8 = false;
 				}
 				else
 				{
@@ -7854,7 +9133,10 @@ internal sealed class MainForm : Form
 					{
 						_core.SetCoreOption("citra_enable_motion", _motion3d ? "enabled" : "disabled");
 					}
-					_core.MicrophoneSource = ParseMicSource(_micSource);
+					if (Platforms.SupportsMicrophone(_platform))
+					{
+						_core.MicrophoneSource = ParseMicSource(_micSource);
+					}
 					_core.CameraImagePath = _camImage;
 				}
 				if (_platform == RetroPlatform.ThreeDS)
@@ -7876,10 +9158,8 @@ internal sealed class MainForm : Form
 				UpdateBottomWindow();
 				if (_core != null && _platform == RetroPlatform.NDS)
 				{
-					/* 画面排列/间距/触摸方式都是前端呈现，立即写核心选项，不再要求重载 ROM。 */
-					_core.SetCoreOption("melonds_screen_layout", string.IsNullOrEmpty(_ndsLayout) ? "Top/Bottom" : _ndsLayout);
-					_core.SetCoreOption("melonds_screen_gap", Math.Max(0, _ndsScreenGap).ToString());
-					_core.SetCoreOption("melonds_touch_mode", string.IsNullOrEmpty(_ndsTouchMode) ? "Touch" : _ndsTouchMode);
+					/* 画面排列/间距/触摸方式立即按固定核心 melonDS DS 的新键下发，不再要求重载 ROM。 */
+					ApplyNdsCoreOptions(_core.NetpacketSupported && _ndsLinkRole > 0);
 				}
 				if (ndsRenderChanged)
 				{
@@ -7917,6 +9197,11 @@ internal sealed class MainForm : Form
 					else if (!_windowFree && HasGame)
 					{
 						ApplyDefaultWindowSize();
+					}
+					if (_platform == RetroPlatform.WiiU && _ndsDualScreen && HasGame)
+					{
+						// 主窗口按电视 16:9 重排后，再把 PAD 窗口贴到右侧。
+						ArrangeWiiUDual();
 					}
 					Invalidate();
 				}
@@ -7959,7 +9244,7 @@ internal sealed class MainForm : Form
 			UpdateTitle();
 			Invalidate();
 		}
-		if ((flag || flag2 || flag3 || pspChanged || coreChanged) && HasGame)
+		if ((flag || flag2 || flag3 || pspChanged) && HasGame)
 		{
 			flag4 = MessageBox.Show(this, "GB 机型 / 调色板 / 开机画面 / NDS 控制台模式、开机直启、Slot-2 / PSP 分辨率与 CPU 核心只在载入 ROM 时读取。\r\n\r\n现在重新载入当前 ROM 让设置生效吗？\r\n（没有存盘的进度会丢失）", "设置需要重新载入", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 		}
@@ -7974,6 +9259,10 @@ internal sealed class MainForm : Form
 		else if (flag || flag2 || flag3 || pspChanged)
 		{
 			ShowTitleInfo("设置已保存，重新打开 ROM 后生效");
+		}
+		if (wiiuNeedsReload)
+		{
+			ShowTitleInfo("WiiU 屏幕布局需要重载 ROM（当前核心不支持运行时切换）");
 		}
 	}
 
@@ -8153,7 +9442,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			using KeySettingsForm keySettingsForm = new KeySettingsForm(_systemKeys, _platformKeys, _padMaps, _platformKeys2, _padMaps2,
-				_pad1Index, _pad2Index);
+				_pad1Index, _pad2Index, HasGame ? PlatformRegistry.TabIdFor(_platform) : PlatformRegistry.GeneralId);
 			if (keySettingsForm.ShowDialog(this) == DialogResult.OK)
 			{
 				_systemKeys = keySettingsForm.ResultSystem;
@@ -8207,6 +9496,10 @@ internal sealed class MainForm : Form
 			_linkMode = linkForm.ResultMode;
 			_linkAddress = linkForm.ResultAddress;
 			_linkPort = linkForm.ResultPort;
+			if (LocalLinkActive())
+			{
+				DisableRewindForLink();
+			}
 			SaveSettings(SettingsPath);
 			if (flag2 && HasGame)
 			{
@@ -8634,6 +9927,8 @@ private void PressButton(int id, bool down)
 
 	private void PressButton(int port, int id, bool down)
 	{
+		id = ResolveButtonId(port, id);
+		if (id < 0) return;
 		bool[] live = LiveFor(port);
 		if (id < 0 || id >= live.Length)
 		{
@@ -8678,11 +9973,158 @@ private void PressButton(int id, bool down)
 
 	private void SetPadButton(int port, int id, bool down)
 	{
+		id = ResolveButtonId(port, id);
+		if (id < 0) return;
 		bool[] pad = PadForPort(port);
 		if (id < 0 || id >= pad.Length) return;
 		if (pad[id] == down) return;
 		pad[id] = down;
 		ApplyButton(port, id);
+	}
+
+	/// <summary>物理键盘按下/松开某个核心 RETRO_DEVICE_KEYBOARD 键（N-Gage 数字键）。</summary>
+	private void SetLiveCoreKey(int retroKey, bool down)
+	{
+		if (retroKey < 0 || retroKey >= _liveCoreKeys.Length) return;
+		_liveCoreKeys[retroKey] = down;
+		ApplyCoreKey(retroKey);
+	}
+
+	/// <summary>手柄映射按下/松开某个核心 RETRO_DEVICE_KEYBOARD 键。</summary>
+	private void SetPadCoreKey(int retroKey, bool down)
+	{
+		if (retroKey < 0 || retroKey >= _padCoreKeys.Length) return;
+		_padCoreKeys[retroKey] = down;
+		ApplyCoreKey(retroKey);
+	}
+
+	private void ApplyCoreKey(int retroKey)
+	{
+		if (_core == null) return;
+		_core.SetKeyState(retroKey, _liveCoreKeys[retroKey] || _padCoreKeys[retroKey]);
+	}
+
+	private void ClearCoreKeys()
+	{
+		Array.Clear(_liveCoreKeys, 0, _liveCoreKeys.Length);
+		Array.Clear(_padCoreKeys, 0, _padCoreKeys.Length);
+		if (_core != null) _core.ClearKeyStates();
+	}
+
+	/// <summary>
+	/// 街机 1~8 号键：键盘/手柄层只产生“面板槽位 16..23”，这里再翻成这个游戏真正的
+	/// RetroPad 按钮位（3 键=1/2/3，6 键=1/2/3/5/6/7）。其它机种原样返回。
+	/// </summary>
+	private int ResolveButtonId(int port, int id)
+	{
+		if (id < ArcadeInputMap.ArcadeFirstActionId ||
+			id >= ArcadeInputMap.ArcadeFirstActionId + ArcadeInputMap.PanelCount)
+		{
+			return id;
+		}
+		if (_platform != RetroPlatform.Arcade) return -1;
+		int slot = id - ArcadeInputMap.ArcadeFirstActionId;
+		int[] panel = ArcadePanel(port);
+		return panel == null ? -1 : panel[slot];
+	}
+
+	private int[] ArcadePanel(int port)
+	{
+		if (port < 0 || port >= _arcadePanelIds.Length) return null;
+		if (_arcadePanelIds[port] == null)
+		{
+			int[] panel = new int[ArcadeInputMap.PanelCount];
+			for (int i = 0; i < panel.Length; i++) panel[i] = -1;
+			_arcadePanelIds[port] = panel;
+		}
+		return _arcadePanelIds[port];
+	}
+
+	/// <summary>载入成功后，按核心报告的按键表建立 1~8 号键映射（每个玩家一套）。</summary>
+	private void BuildArcadePanelMap()
+	{
+		for (int p = 0; p < _arcadePanelIds.Length; p++)
+		{
+			int[] panel = ArcadePanel(p);
+			for (int i = 0; i < panel.Length; i++) panel[i] = -1;
+		}
+		if (_platform != RetroPlatform.Arcade || _core == null) return;
+
+		StringBuilder log = new StringBuilder();
+		log.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+		log.Append(" rom=").Append(_gameName ?? "?");
+		string[] coreLog = LibretroCore.RecentLog;
+		for (int port = 0; port < 2; port++)
+		{
+			int[] panel;
+			string names;
+			if (_core.InputDescriptors.Count > 0)
+			{
+				/* 有的核心会发 SET_INPUT_DESCRIPTORS（FBNeo 这一版不发，只有 SET_CONTROLLER_INFO）。 */
+				List<InputDescriptor> buttons = ArcadeInputMap.CollectButtons(_core.InputDescriptors, port);
+				panel = buttons.Count == 0 ? ArcadeInputMap.DefaultPanel() : ArcadeInputMap.BuildPanel(buttons);
+				names = ArcadeInputMap.Describe(buttons);
+				if (buttons.Count == 0) names = "(只有控制器信息，无按键描述)";
+			}
+			else
+			{
+				/* FBNeo 在载入时把每个输入打一行 `nSwitchCode 0x.. : P1 <名字>`，从这里取。 */
+				List<ArcadeInputMap.CoreButton> buttons;
+				panel = ArcadeInputMap.BuildPanelFromLog(coreLog, port + 1, out buttons);
+				names = ArcadeInputMap.DescribeButtons(buttons);
+				if (buttons.Count == 0)
+				{
+					if (ArcadeInputMap.PortMentioned(coreLog, port + 1))
+					{
+						/* 这个玩家确实只有投币/开始、没有动作键（如 Targ 的 2P）：全不映射。 */
+						names = "(这个玩家没有动作键)";
+					}
+					else
+					{
+						/* 取不到（日志被冲掉/核心没打）：退回通用顺序，至少 8 个槽位都能按。 */
+						panel = ArcadeInputMap.DefaultPanel();
+						names = "(日志里没找到按键表)";
+					}
+				}
+			}
+			int[] dest = ArcadePanel(port);
+			for (int i = 0; i < dest.Length; i++) dest[i] = panel[i];
+			log.Append("  P").Append(port + 1)
+				.Append(" [").Append(names).Append("]")
+				.Append(" panel=").Append(ArcadeInputMap.DescribePanel(panel));
+		}
+		/* FBNeo 在“认得出 romset 但缺文件”时 retro_load_game 仍返回 true，只在画面里画红屏；
+		   日志里会有一行 “ROM at index %d with name %s and CRC 0x%08x is required”。
+		   把它写进 arcade-input.log 并在标题栏标出来。 */
+		int missing = 0;
+		for (int i = 0; i < coreLog.Length; i++)
+		{
+			string line = coreLog[i] ?? "";
+			if (line.IndexOf("is required", StringComparison.OrdinalIgnoreCase) < 0 &&
+				line.IndexOf("is missing", StringComparison.OrdinalIgnoreCase) < 0)
+			{
+				continue;
+			}
+			if (missing == 0) log.Append("  missing=");
+			else log.Append(" | ");
+			log.Append(line.Trim());
+			missing++;
+			if (missing >= 8) break;
+		}
+		try
+		{
+			string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "notes");
+			Directory.CreateDirectory(dir);
+			File.AppendAllText(Path.Combine(dir, "arcade-input.log"), log.ToString() + "\r\n", Encoding.UTF8);
+		}
+		catch { }
+		/* 标题栏显示真实游戏名（FBNeo 的 romset 全名），比 filenames 友好。 */
+		string desc = ArcadeInputMap.RomsetDescription(coreLog);
+		if (!string.IsNullOrEmpty(desc) && string.IsNullOrEmpty(_titleInfo)) _titleInfo = "街机 · " + desc;
+		if (missing > 0)
+		{
+			_titleInfo = (string.IsNullOrEmpty(_titleInfo) ? "街机" : _titleInfo) + "（缺 ROM 文件）";
+		}
 	}
 
 	private void ReleasePadButtons()
@@ -8703,6 +10145,16 @@ private void PressButton(int id, bool down)
 		if (port == 1 && _core != null && _core.HasGame) _core.SetAnalog(1, 0, 0, 0, 0);
 		if (port == 2 && _core != null && _core.HasGame) _core.SetAnalog(2, 0, 0, 0, 0);
 		if (port == 3 && _core != null && _core.HasGame) _core.SetAnalog(3, 0, 0, 0, 0);
+		/* 手柄断开/失焦时把“手柄层”的核心键盘键也松开（物理键盘层保留）。 */
+		if (port == 0)
+		{
+			for (int i = 0; i < _padCoreKeys.Length; i++)
+			{
+				if (!_padCoreKeys[i]) continue;
+				_padCoreKeys[i] = false;
+				ApplyCoreKey(i);
+			}
+		}
 	}
 
 	private bool OurWindowActive()
@@ -8724,6 +10176,16 @@ private void PressButton(int id, bool down)
 	/// <summary>轮询 XInput 手柄：按键映射到 libretro 键，摇杆按机种决定“原生模拟量”还是“十字键”。</summary>
 	private bool _touchPadWasDown;
 
+	/* WiiU PAD 触摸板（DualSense/DS4）：PSV 式交互——手指悬停显示圆环，按下才算接触。
+	   坐标都是 PAD 屏幕 0..1。 */
+	private bool _wiiuPadHover;
+	private bool _wiiuPadContact;
+	private float _wiiuPadX, _wiiuPadY;
+	private bool _wiiuPadHeld;
+	private bool _wiiuKeyboardOpen;
+	private bool _wiiuKeyboardDismissed;
+	private DateTime _wiiuKbdActiveSince;
+
 	/// <summary>把 SDL 手柄的 6 轴喂给核心（WiiU 目前走 Cemu 的 sensor 接口）。</summary>
 	/// <summary>
 	/// 蓝牙 DualSense 必须"唤醒"一次扩展报告：读 feature 0x05 之后手柄才会在输入报告里带触摸板/六轴
@@ -8737,6 +10199,20 @@ private void PressButton(int id, bool down)
 		bool ok = DualSenseHid.WakeExtendedMode(out log);
 		WakeLog((ok ? "ok " : "retry ") + log);
 		if (!ok) _controllerWoke = false;   // 失败就下次再试
+		else
+		{
+			/* 蓝牙 DualSense 的麦克风一旦被打开，就会以 100 帧/秒把 Opus 音频帧
+			   混进 0x31 输入报告（seq 低 4 位 = 2），SDL 会把它当成按键/摇杆 ——
+			   表现为“没人碰手柄，游戏里却不停乱按”。每次确认连上就关一次麦。 */
+			string mlog;
+			if (Environment.GetEnvironmentVariable("RETROTOOL_DUALSENSE_MIC") == "0")
+			{
+				WakeLog("mic-skip disabled by RETROTOOL_DUALSENSE_MIC=0");
+				return;
+			}
+			bool muted = DualSenseHid.MuteMicrophone(out mlog);
+			WakeLog((muted ? "mic-muted " : "mic-skip ") + mlog);
+		}
 	}
 
 	private void WakeLog(string text)
@@ -8797,7 +10273,20 @@ private void PressButton(int id, bool down)
 		if (_core == null || !_core.HasGame) return;
 		if (_platform != RetroPlatform.WiiU && _platform != RetroPlatform.Wii && _platform != RetroPlatform.GameCube) return;
 		float ax, ay, az, gx, gy, gz;
-		if (!Gamepad.GetMotion(_pad1Index, out ax, out ay, out az, out gx, out gy, out gz)) return;
+		if (!Gamepad.GetMotion(_pad1Index, out ax, out ay, out az, out gx, out gy, out gz))
+		{
+			/* 没有 6 轴时给“平放”的重力，避免 GamePad 处在失重（0,0,0）姿态。 */
+			if (_platform == RetroPlatform.WiiU) _core.SetMotion(0f, -1f, 0f, 0f, 0f, 0f);
+			return;
+		}
+		/* libretro/Cemu 的 sensor 接口加速度单位是 G（静止时 Y≈-1），SDL 给的是 m/s²。
+		   PSV 那条路径要保持 m/s²（Vita3K 自己除 9.80665），所以只对 WiiU 换算。 */
+		if (_platform == RetroPlatform.WiiU)
+		{
+			ax /= 9.80665f;
+			ay /= 9.80665f;
+			az /= 9.80665f;
+		}
 		_core.SetMotion(ax, ay, az, gx, gy, gz);
 	}
 
@@ -9439,11 +10928,50 @@ private void PressButton(int id, bool down)
 		g.SmoothingMode = smooth;
 	}
 
+	/// <summary>
+	/// WiiU PAD 触摸叠加：与 PSV 完全同一套视觉（悬停=中空圆环+中心点，接触=实心圆+蓝边）。
+	/// dest 是 PAD 画面在窗口里的矩形。
+	/// </summary>
+	internal void DrawWiiUPadTouchOverlay(Graphics g, Rectangle dest)
+	{
+		if (g == null || dest.Width <= 8 || dest.Height <= 8) return;
+		if (!_wiiuPadHover && !_wiiuPadContact) return;
+		float nx = Math.Min(1f, Math.Max(0f, _wiiuPadX));
+		float ny = Math.Min(1f, Math.Max(0f, _wiiuPadY));
+		int px = dest.X + (int)Math.Round(dest.Width * nx);
+		int py = dest.Y + (int)Math.Round(dest.Height * ny);
+		int rad = Math.Max(9, Math.Min(dest.Width, dest.Height) / 14);
+		Rectangle ring = new Rectangle(px - rad, py - rad, rad * 2, rad * 2);
+		SmoothingMode smooth = g.SmoothingMode;
+		g.SmoothingMode = SmoothingMode.AntiAlias;
+		if (_wiiuPadContact)
+		{
+			using (SolidBrush b = new SolidBrush(Color.FromArgb(190, 255, 255, 255))) g.FillEllipse(b, ring);
+			using (Pen p = new Pen(Color.FromArgb(235, 40, 120, 255), 2.5f)) g.DrawEllipse(p, ring);
+		}
+		else
+		{
+			using (SolidBrush b = new SolidBrush(Color.FromArgb(60, 255, 255, 255))) g.FillEllipse(b, ring);
+			using (Pen p = new Pen(Color.FromArgb(190, 255, 255, 255), 2f)) g.DrawEllipse(p, ring);
+			int dot = Math.Max(2, rad / 4);
+			using (SolidBrush b2 = new SolidBrush(Color.FromArgb(210, 255, 255, 255)))
+			{
+				g.FillEllipse(b2, new Rectangle(px - dot, py - dot, dot * 2, dot * 2));
+			}
+		}
+		g.SmoothingMode = smooth;
+	}
+
 	/// <summary>PS5/DS4 触摸板 → WiiU GamePad 触摸（libretro POINTER）。</summary>
-	private void FeedTouchpad()
+	private void FeedTouchpad(Gamepad.State st)
 	{
 		if (_core == null || !_core.HasGame) return;
-		if (_platform != RetroPlatform.WiiU && _platform != RetroPlatform.Wii && _platform != RetroPlatform.GameCube) return;
+		if (_platform == RetroPlatform.WiiU)
+		{
+			FeedWiiUTouchpad(st);
+			return;
+		}
+		if (_platform != RetroPlatform.Wii && _platform != RetroPlatform.GameCube) return;
 		float x, y;
 		bool down;
 		if (!Gamepad.GetTouchpad(_pad1Index, out x, out y, out down)) return;
@@ -9454,6 +10982,163 @@ private void PressButton(int id, bool down)
 			_core.SetPointer(nx, ny, down);
 		}
 		_touchPadWasDown = down;
+	}
+
+	/// <summary>
+	/// WiiU：手柄触摸板 → GamePad 触摸屏，交互跟 PSV 方案一致：
+	/// 手指悬停 = 画面上一个圆环；按下触摸板 = 接触；按住拖动 = 连续拖动。
+	/// 核心收到的是“整张合帧”的归一化坐标，所以先落到 PAD 在合帧里的矩形再归一化。
+	/// </summary>
+	private void FeedWiiUTouchpad(Gamepad.State st)
+	{
+		if (Environment.GetEnvironmentVariable("RETROTOOL_NO_TOUCHPAD") == "1")
+		{
+			ClearWiiUTouchState();
+			return;
+		}
+		float x, y;
+		bool finger;
+		if (!Gamepad.GetTouchpad(_pad1Index, out x, out y, out finger))
+		{
+			ClearWiiUTouchState();
+			return;
+		}
+		if (_wiiuView == "Tv")
+		{
+			// 只显示电视时，手柄触摸板没有对应画面，不往核心送触摸。
+			ClearWiiUTouchState();
+			return;
+		}
+		bool contact = st != null && st.TouchpadClick;
+		if (string.Equals(Environment.GetEnvironmentVariable("RETROTOOL_WIIU_TOUCH_CONTACT"), "finger",
+			StringComparison.OrdinalIgnoreCase))
+		{
+			contact = finger;
+		}
+		_wiiuPadHover = finger;
+		_wiiuPadX = x;
+		_wiiuPadY = y;
+		_wiiuPadContact = contact;
+
+		int frameW, frameH;
+		Rectangle padSrc;
+		lock (_core.FrameLock)
+		{
+			Bitmap frame = _core.FrameBitmap;
+			if (frame == null || frame.Width < 2 || frame.Height < 2) return;
+			frameW = frame.Width;
+			frameH = frame.Height;
+			padSrc = ScreenGeometry.WiiUPadRect(frame);
+		}
+		if (padSrc.Width < 2 || padSrc.Height < 2) return;
+		int fpx = padSrc.X + (int)Math.Round(x * (padSrc.Width - 1));
+		int fpy = padSrc.Y + (int)Math.Round(y * (padSrc.Height - 1));
+		int nx = (int)Math.Round((double)fpx / frameW * 65534.0 - 32767.0);
+		int ny = (int)Math.Round((double)fpy / frameH * 65534.0 - 32767.0);
+		nx = Math.Max(-32767, Math.Min(32767, nx));
+		ny = Math.Max(-32767, Math.Min(32767, ny));
+		if (contact)
+		{
+			_core.SetPointer(nx, ny, true);
+			_wiiuPadHeld = true;
+		}
+		else if (_wiiuPadHeld)
+		{
+			_core.SetPointer(nx, ny, false);
+			_wiiuPadHeld = false;
+		}
+	}
+
+	private void ClearWiiUTouchState()
+	{
+		_wiiuPadHover = false;
+		_wiiuPadContact = false;
+		_wiiuPadHeld = false;
+	}
+
+	/// <summary>手柄触摸板正在按下时，PAD 窗口的鼠标不要抢指针。</summary>
+	internal bool WiiUTouchpadHeld { get { return _wiiuPadHeld; } }
+
+	/// <summary>
+	/// WiiU 软键盘：改造版核心会把 Cemu 自带的 imgui 键盘画进 PAD 画面，
+	/// 前端只负责送键盘事件。判断依据是核心导出 retro_swkbd_native_frames()
+	/// 的帧数：&gt; 0 表示原生键盘已经在画，不再弹自己的输入窗口；只有核心一直
+	/// 没画（老核心 / 无 Vulkan 渲染路径）时，才在 1.5 秒后回退到
+	/// WiiUKeyboardForm。用户取消后本次激活不再弹（active 变 false 后重置）。
+	/// </summary>
+	private void CheckWiiUSoftwareKeyboard()
+	{
+		if (_platform != RetroPlatform.WiiU || _core == null || !_core.HasGame || _smoke) return;
+		bool active;
+		try { active = _core.SoftwareKeyboardActive; } catch { active = false; }
+		if (!active)
+		{
+			_wiiuKeyboardDismissed = false;
+			_wiiuKeyboardOpen = false;
+			_wiiuKbdActiveSince = default(DateTime);
+			return;
+		}
+		if (_wiiuKeyboardOpen || _wiiuKeyboardDismissed) return;
+		int nativeFrames = 0;
+		try { nativeFrames = _core.SoftwareKeyboardNativeFrames; } catch { }
+		if (nativeFrames > 0) return;
+		/* 给原生键盘一点启动时间（第一帧还要建 imgui 后端和字体），再决定回退 */
+		if (_wiiuKbdActiveSince == default(DateTime)) _wiiuKbdActiveSince = DateTime.UtcNow;
+		if ((DateTime.UtcNow - _wiiuKbdActiveSince).TotalMilliseconds < 1500) return;
+		if (InvokeRequired)
+		{
+			try { BeginInvoke(new Action(CheckWiiUSoftwareKeyboard)); } catch { }
+			return;
+		}
+		_wiiuKeyboardOpen = true;
+		try
+		{
+			using (WiiUKeyboardForm form = new WiiUKeyboardForm(this))
+			{
+				form.ShowDialog(this);
+			}
+		}
+		finally
+		{
+			_wiiuKeyboardOpen = false;
+			_wiiuKeyboardDismissed = true;
+		}
+	}
+
+	/// <summary>软键盘：送一个可打印字符（核心 swkbd_keyInput）。</summary>
+	internal void SendWiiUKeyboardChar(char c)
+	{
+		if (_core == null || c < 32 || c == 127) return;
+		_core.SendKeyboardEvent(true, 0, c);
+	}
+
+	/// <summary>软键盘：送一个特殊键（8=Backspace，13=Enter）。</summary>
+	internal void SendWiiUKeyboardKey(uint keycode)
+	{
+		if (_core == null) return;
+		_core.SendKeyboardEvent(true, keycode, 0);
+	}
+
+	/// <summary>软键盘提交后的提示：首次片头黑屏是着色器编译。</summary>
+	internal void NotifyWiiUKeyboardAccepted()
+	{
+		ShowTitleInfo("名字已提交，游戏加载中（首次可能黑屏几十秒到几分钟：编译着色器）");
+	}
+
+	/// <summary>“用 Mii 名”：核心看到 GamePad Start 会用账号 Mii 名 + 回车接受。</summary>
+	internal void PressWiiUStart()
+	{
+		if (_core == null) return;
+		_core.SetButton(0, 3, true);
+		System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+		timer.Interval = 160;
+		timer.Tick += delegate
+		{
+			timer.Stop();
+			timer.Dispose();
+			if (_core != null) _core.SetButton(0, 3, false);
+		};
+		timer.Start();
 	}
 
 	private void PollGamepad(bool force = false)
@@ -9469,6 +11154,7 @@ private void PressButton(int id, bool down)
 			ReleasePadButtons();
 			return;
 		}
+		CheckWiiUSoftwareKeyboard();
 
 		if (!_controllerWoke)
 		{
@@ -9506,7 +11192,7 @@ private void PressButton(int id, bool down)
 			}
 		}
 		FeedMotion();
-		FeedTouchpad();
+		FeedTouchpad(st);
 		FeedPsvMotion();
 		FeedPsvTouchpad(st);
 		ApplyPsvLed();
@@ -9520,8 +11206,20 @@ private void PressButton(int id, bool down)
 		string[] p1Actions = Actions.GameActionsFor(PlatformRegistry.TabIdFor(_platform), 1);
 		for (int i = 0; i < p1Actions.Length; i++)
 		{
-			int lid = Actions.LibretroIdFor(PlatformRegistry.TabIdFor(_platform), p1Actions[i]);
-			if (lid >= 0) SetPadButton(0, lid, GamepadMapping.IsDown(_padMap.Get(p1Actions[i]), st));
+			string action = p1Actions[i];
+			string tab = PlatformRegistry.TabIdFor(_platform);
+			int lid = Actions.LibretroIdFor(tab, action);
+			bool down = GamepadMapping.IsDown(_padMap.Get(action), st);
+			if (lid >= 0)
+			{
+				SetPadButton(0, lid, down);
+			}
+			else
+			{
+				/* N-Gage 数字键 1/2/3/4/6/8/9：走核心 RETRO_DEVICE_KEYBOARD。 */
+				int coreKey = Actions.CoreKeyFor(tab, action);
+				if (coreKey >= 0) SetPadCoreKey(coreKey, down);
+			}
 		}
 
 		bool padUp = GamepadMapping.IsDown(_padMap.Get(Actions.Up), st);
@@ -9817,7 +11515,7 @@ private void PressButton(int id, bool down)
 	private void RunOneFrame()
 	{
 		// NDS 联机：每帧把对端发来的无线帧排进核心（核心自己的等包路径也会回调我们）
-		if (_core.NetpacketActive)
+		if (_core.NetpacketActive && !_core.NetpacketAsyncActive)
 		{
 			_core.PumpNetpacket();
 		}
@@ -9839,7 +11537,7 @@ private void PressButton(int id, bool down)
 			{
 				_ndsSyncMisses = 0;
 			}
-			if (_core.NetpacketActive)
+			if (_core.NetpacketActive && !_core.NetpacketAsyncActive)
 			{
 				_core.PumpNetpacket();
 			}
@@ -9888,7 +11586,14 @@ private void PressButton(int id, bool down)
 		}
 		/* 跑帧前先要一次新鲜输入（最多等 2ms）：把手柄快照的"年龄"从平均一帧压到 ~1ms。
 		   coreStart 在拿到快照之后取，这样 _coreMs 只统计 retro_run，不含等待。 */
-		RequestFreshPad(2);
+		/* 2026-12-20 晚：NDS 联机时跳过这个“渲染线程 -> UI 线程 -> WaitOne(2ms)”往返。
+		 * 11-28 用户确认稳定的那版前端没有它（输入延迟优化是之后加的）；每次最多 2ms 的随机
+		 * 往返正好叠在核心 6~12ms 的 MP 等包上，把 1ms 的无线时间戳窗口搅坏 → 更多超时/整秒卡住。
+		 * 联机时仍由 _timer(4ms) 在 UI 线程 PollGamepad，输入不断。 */
+		if (_ndsLinkRole == 0)
+		{
+			RequestFreshPad(2);
+		}
 		long coreStart = Stopwatch.GetTimestamp();
 		/* 输入延迟测量：渲染线程马上要用"最新一次轮询"的手柄快照跑这一帧，
 		   记下快照已经有多旧（= 输入在采样这一步的延迟）。 */
@@ -9968,6 +11673,38 @@ private void PressButton(int id, bool down)
 				_ndsPerfLongPaints = LongPaintGaps;
 			}
 		}
+		if (_threeDsLinkRole > 0 && _core != null && _core.HasGame)
+		{
+			DateTime now3 = DateTime.UtcNow;
+			if (_threeDsPerfAt == DateTime.MinValue)
+			{
+				_threeDsPerfAt = now3;
+				_threeDsPerfFrames = _core.FrameCount;
+				_threeDsPerfSlow = _core.SlowFrames;
+				ulong tx0, rx0; int role0, memberState0;
+				_core.GetThreeDsLocalLinkStats(out tx0, out rx0, out role0, out memberState0);
+				_threeDsPerfTx = tx0;
+				_threeDsPerfRx = rx0;
+			}
+			else if ((now3 - _threeDsPerfAt).TotalSeconds >= 1.0)
+			{
+				double dt3 = (now3 - _threeDsPerfAt).TotalSeconds;
+				long frames3 = _core.FrameCount - _threeDsPerfFrames;
+				long slow3 = _core.SlowFrames - _threeDsPerfSlow;
+				ulong tx3, rx3; int role3, memberState3;
+				_core.GetThreeDsLocalLinkStats(out tx3, out rx3, out role3, out memberState3);
+				ulong dtx3 = tx3 >= _threeDsPerfTx ? tx3 - _threeDsPerfTx : 0;
+				ulong drx3 = rx3 >= _threeDsPerfRx ? rx3 - _threeDsPerfRx : 0;
+				ThreeDsLinkLog(string.Format(
+					"perf role=P{0} fps={1:0.0} maxFrame={2:0.0}ms slow+={3} uds_tx+={4} uds_rx+={5} total_tx={6} total_rx={7} member={8} coreRole={9}",
+					_threeDsLinkRole, frames3 / dt3, _core.MaxFrameMs, slow3, dtx3, drx3, tx3, rx3, memberState3, role3));
+				_threeDsPerfAt = now3;
+				_threeDsPerfFrames = _core.FrameCount;
+				_threeDsPerfSlow = _core.SlowFrames;
+				_threeDsPerfTx = tx3;
+				_threeDsPerfRx = rx3;
+			}
+		}
 		if (_frameMode)
 		{
 			_frameCombo.Clear();
@@ -9977,7 +11714,7 @@ private void PressButton(int id, bool down)
 			_inputHistory[(int)(_frameIndex % 7800)] = num;
 			if (Platforms.SupportsRewind(_platform))
 			{
-				int every = 60 / Math.Max(1, Platforms.RewindRate(_platform));
+				int every = Platforms.RewindSnapshotIntervalFrames(_platform);
 				if (_frameIndex % every == 0)
 				{
 					AddSnapshotLocked();
@@ -10062,10 +11799,12 @@ private void PressButton(int id, bool down)
 					_frameIndex = 0L;
 				}
 				_lastFrameInput = 0;
+				ReleaseFastRewindSnapshots();
 				_snapshots.Clear();
 				RawRewindSnapshot ignored;
-				while (_rawRewind.TryDequeue(out ignored)) { }
+				while (_rawRewind.TryDequeue(out ignored)) { if (ignored.Fast) ReturnFastRewindBuffer(ignored.Data); }
 				_inputHistory = new ushort[7800];
+				if (_core != null && _core.HasGame && _core.SupportsFastDelta) _core.DeltaReset();
 				AddSnapshotLocked();
 			}
 		}
@@ -10075,11 +11814,13 @@ private void PressButton(int id, bool down)
 	{
 		lock (_rewindLock)
 		{
+			ReleaseFastRewindSnapshots();
 			_snapshots.Clear();
 			RawRewindSnapshot ignored;
-			while (_rawRewind.TryDequeue(out ignored)) { }
+			while (_rawRewind.TryDequeue(out ignored)) { if (ignored.Fast) ReturnFastRewindBuffer(ignored.Data); }
 			_inputHistory = new ushort[7800];
 			_frameIndex = 0L;
+			if (_core != null && _core.HasGame && _core.SupportsFastDelta) _core.DeltaReset();
 			for (int i = 0; i < _dcRewindBuffers.Length; i++) _dcRewindBuffers[i] = null;
 		}
 	}
@@ -10091,12 +11832,68 @@ private void PressButton(int id, bool down)
 			return;
 		}
 		byte[] array;
-		if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.X68000)
+		int arrayLength = -1;
+		bool fastSnapshot = false;
+		if (_platform == RetroPlatform.ThreeDS)
+		{
+			/* 3DS 普通 serialize 约 550 ms/次；只用 ttrewind 改造核心的稀疏内存快照（约 15 ms）。
+			   没有该导出的旧核心：不做周期快照，保证游戏不卡顿（即时存档仍照常可用）。 */
+			if (!_core.SupportsFastState)
+			{
+				return;
+			}
+			bool useDelta = _core.SupportsFastDelta;
+			/* 3DS 快照约 24 MB/张（未压缩，避免后台 Deflate 占 CPU 和托管堆 GC）；
+			   存满历史后直接复用最旧那张的缓冲，稳态下不再分配新数组。 */
+			int snapEvery = Platforms.RewindSnapshotIntervalFrames(_platform);
+			int maxSnaps = Math.Max(1, (_rewindSeconds * 60 + snapEvery - 1) / snapEvery + 1);
+			while (_snapshots.Count >= maxSnaps)
+			{
+				RewindSnapshot oldest = _snapshots[0];
+				_snapshots.RemoveAt(0);
+				if (oldest.Fast) ReturnFastRewindBuffer(oldest.Data);
+			}
+			long wrote0 = Stopwatch.GetTimestamp();
+			byte[] buf = TakeFastRewindBuffer();
+			int fastMs;
+			int len;
+			bool ok = useDelta ? TrySerializeFastDeltaInto(buf, out len, out fastMs) : TrySerializeFastInto(buf, out len, out fastMs);
+			if (!ok && len > buf.Length)
+			{
+				/* 游戏进入赛道后客户内存非零页会从 ~19 MB 涨到 ~45 MB，超过 28 MB 初始缓冲。
+				   此时把最小缓冲档提高一次，并丢掉池里所有更小的缓冲，避免每秒都回落到旧小缓冲、
+				   又重新 new 50 MB（那会每秒触发 LOH GC，声音和画面都卡）。 */
+				_fastRewindMinBytes = Math.Max(_fastRewindMinBytes, len + 4 * 1024 * 1024);
+				lock (_fastRewindPoolLock)
+				{
+					_fastRewindFree.RemoveAll(delegate(byte[] b) { return b.Length < _fastRewindMinBytes; });
+				}
+				buf = new byte[_fastRewindMinBytes];
+				ok = useDelta ? TrySerializeFastDeltaInto(buf, out len, out fastMs) : TrySerializeFastInto(buf, out len, out fastMs);
+			}
+			if (!ok)
+			{
+				ReturnFastRewindBuffer(buf);
+				return;
+			}
+			array = buf;
+			arrayLength = len;
+			fastSnapshot = true;
+			SnapLog(string.Format("fast3ds delta={7} ms={0} size={1} total={2:0.0}ms mem={3}MB pool={4} snaps={5} cap={6}MB",
+				fastMs, arrayLength,
+				(Stopwatch.GetTimestamp() - wrote0) * 1000.0 / Stopwatch.Frequency,
+				Environment.WorkingSet / (1024 * 1024), _fastRewindFree.Count, _snapshots.Count,
+				buf.Length / (1024 * 1024), useDelta ? 1 : 0));
+			_snapshots.Add(new RewindSnapshot { Frame = _frameIndex, Data = array, Fast = true, FastDelta = useDelta, Length = arrayLength });
+			return;
+		}
+		else if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.X68000)
 		{
 			int slot = PickDcRewindBufferSlow();
 			if (slot < 0) return;
 			long wrote0 = Stopwatch.GetTimestamp();
 			array = _core.SerializeInto(_dcRewindBuffers[slot]);
+			arrayLength = array == null ? -1 : array.Length;
 			_dcRewindBuffers[slot] = array;
 			SnapLog(string.Format("serialize slot={0} n={1} b0={2} b1={3} q={4} took={5:0.0}ms mem={6}MB",
 				slot, array == null ? -1 : array.Length,
@@ -10108,6 +11905,7 @@ private void PressButton(int id, bool down)
 		else
 		{
 			array = _core.Serialize();
+			arrayLength = array == null ? -1 : array.Length;
 		}
 		if (array == null)
 		{
@@ -10115,7 +11913,8 @@ private void PressButton(int id, bool down)
 		}
 		if (_platform == RetroPlatform.PS || _platform == RetroPlatform.SS ||
 			_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.X68000 ||
-			_platform == RetroPlatform.NDS || _platform == RetroPlatform.ThreeDS || _platform == RetroPlatform.PSP)
+			_platform == RetroPlatform.NDS ||
+			_platform == RetroPlatform.PSP || _platform == RetroPlatform.ThreeDo)
 		{
 			/* 大状态机种：序列化留在渲染线程，压缩交给后台；队列最多留 N 份，防止压缩跟不上时吃内存。
 			   DC（Flycast）状态 36 MB、serialize 约 19 ms、Deflate 约 157 ms——压缩必须离开渲染线程，
@@ -10123,8 +11922,11 @@ private void PressButton(int id, bool down)
 			RawRewindSnapshot dropped;
 			int cap = _platform == RetroPlatform.PSP ? 1 :
 				((_platform == RetroPlatform.ThreeDS || _platform == RetroPlatform.Dreamcast) ? 2 : 3);
-			while (_rawRewind.Count >= cap) _rawRewind.TryDequeue(out dropped);
-			_rawRewind.Enqueue(new RawRewindSnapshot { Frame = _frameIndex, Data = array });
+			while (_rawRewind.Count >= cap)
+			{
+				if (_rawRewind.TryDequeue(out dropped) && dropped.Fast) ReturnFastRewindBuffer(dropped.Data);
+			}
+			_rawRewind.Enqueue(new RawRewindSnapshot { Frame = _frameIndex, Data = array, Fast = fastSnapshot, Length = arrayLength });
 			EnsureRewindWorker();
 			return;
 		}
@@ -10183,6 +11985,74 @@ private void PressButton(int id, bool down)
 		_rewindWorker.Start();
 	}
 
+	private byte[] TakeFastRewindBuffer()
+	{
+		lock (_fastRewindPoolLock)
+		{
+			int best = -1;
+			for (int i = 0; i < _fastRewindFree.Count; i++)
+			{
+				if (_fastRewindFree[i].Length < _fastRewindMinBytes) continue;
+				if (best < 0 || _fastRewindFree[i].Length > _fastRewindFree[best].Length) best = i;
+			}
+			if (best >= 0)
+			{
+				byte[] b = _fastRewindFree[best];
+				_fastRewindFree.RemoveAt(best);
+				return b;
+			}
+		}
+		return new byte[_fastRewindMinBytes];
+	}
+
+	private void ReturnFastRewindBuffer(byte[] buffer)
+	{
+		if (buffer == null) return;
+		if (buffer.Length < _fastRewindMinBytes) return;
+		lock (_fastRewindPoolLock)
+		{
+			if (_fastRewindFree.Count < 6) _fastRewindFree.Add(buffer);
+		}
+	}
+
+	private void ReleaseFastRewindSnapshots()
+	{
+		for (int i = 0; i < _snapshots.Count; i++)
+		{
+			if (_snapshots[i].Fast) ReturnFastRewindBuffer(_snapshots[i].Data);
+		}
+	}
+
+	private bool TrySerializeFastInto(byte[] buffer, out int length, out int ms)
+	{
+		length = 0;
+		ms = 0;
+		GCHandle handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+		try
+		{
+			return _core.SerializeFastInto(handle.AddrOfPinnedObject(), buffer.Length, out length, out ms);
+		}
+		finally
+		{
+			handle.Free();
+		}
+	}
+
+	private bool TrySerializeFastDeltaInto(byte[] buffer, out int length, out int ms)
+	{
+		length = 0;
+		ms = 0;
+		GCHandle handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+		try
+		{
+			return _core.SerializeFastDeltaInto(handle.AddrOfPinnedObject(), buffer.Length, out length, out ms);
+		}
+		finally
+		{
+			handle.Free();
+		}
+	}
+
 	private void RewindWorkerLoop()
 	{
 		while (!IsDisposed)
@@ -10193,13 +12063,16 @@ private void PressButton(int id, bool down)
 				Thread.Sleep(20);
 				continue;
 			}
-			byte[] packed = Compress(raw.Data);
+			int rawLength = raw.Length > 0 ? raw.Length : raw.Data.Length;
+			byte[] packed = Compress(raw.Data, rawLength);
+			if (raw.Fast) ReturnFastRewindBuffer(raw.Data);
 			if (packed == null) continue;
 			SnapLog(string.Format("packed raw={0} packed={1} mem={2}MB",
-				raw.Data.Length, packed.Length, Environment.WorkingSet / (1024 * 1024)));
+				rawLength, packed.Length, Environment.WorkingSet / (1024 * 1024)));
 			lock (_rewindLock)
 			{
-				_snapshots.Add(new RewindSnapshot { Frame = raw.Frame, Data = packed });
+				if (!_rewindEnabled || RewindBlockedByLink()) continue;
+				_snapshots.Add(new RewindSnapshot { Frame = raw.Frame, Data = packed, Fast = raw.Fast, Length = packed.Length });
 				int max = Math.Max(1, _rewindSeconds * Platforms.RewindRate(_platform));
 				while (_snapshots.Count > max) _snapshots.RemoveAt(0);
 			}
@@ -10208,12 +12081,17 @@ private void PressButton(int id, bool down)
 
 	private static byte[] Compress(byte[] data)
 	{
+		return Compress(data, data.Length);
+	}
+
+	private static byte[] Compress(byte[] data, int length)
+	{
 		try
 		{
 			using MemoryStream memoryStream = new MemoryStream();
 			using (DeflateStream deflateStream = new DeflateStream(memoryStream, CompressionMode.Compress, leaveOpen: true))
 			{
-				deflateStream.Write(data, 0, data.Length);
+				deflateStream.Write(data, 0, length);
 			}
 			return memoryStream.ToArray();
 		}
@@ -10259,21 +12137,56 @@ private void PressButton(int id, bool down)
 			{
 				lock (_rewindLock)
 				{
-					RewindSnapshot rewindSnapshot = null;
+					/* 3DS 反转增量快照：先把当前实时状态补存为一张 delta（shadow 同步到当前），
+					   再从最新往回应用旧页直到目标快照，最后加载目标的归档。 */
+					bool deltaReady = _platform == RetroPlatform.ThreeDS && _core.SupportsFastDelta;
+					if (deltaReady)
+					{
+						AddSnapshotLocked();
+						if (_snapshots.Count == 0 || _snapshots[_snapshots.Count - 1].Frame != _frameIndex)
+						{
+							return;
+						}
+					}
+					int rewindIndex = -1;
 					for (int num = _snapshots.Count - 1; num >= 0; num--)
 					{
 						if (_snapshots[num].Frame <= target)
 						{
-							rewindSnapshot = _snapshots[num];
+							rewindIndex = num;
 							break;
 						}
 					}
-					if (rewindSnapshot == null)
+					if (rewindIndex < 0)
 					{
 						return;
 					}
-					byte[] array = Decompress(rewindSnapshot.Data);
-					if (array == null || !_core.Unserialize(array))
+					RewindSnapshot rewindSnapshot = _snapshots[rewindIndex];
+					bool restored;
+					if (rewindSnapshot.FastDelta)
+					{
+						int reverseCount = _snapshots.Count - rewindIndex - 1;
+						byte[][] reverseBlobs = new byte[reverseCount][];
+						int[] reverseLengths = new int[reverseCount];
+						for (int i = 0; i < reverseCount; i++)
+						{
+							RewindSnapshot newer = _snapshots[rewindIndex + 1 + i];
+							if (!newer.FastDelta) return;
+							reverseBlobs[i] = newer.Data;
+							reverseLengths[i] = newer.Length > 0 ? newer.Length : newer.Data.Length;
+						}
+						restored = _core.RestoreFastDelta(rewindSnapshot.Data,
+							rewindSnapshot.Length > 0 ? rewindSnapshot.Length : rewindSnapshot.Data.Length,
+							reverseBlobs, reverseLengths);
+					}
+					else
+					{
+						byte[] array = rewindSnapshot.Fast ? rewindSnapshot.Data : Decompress(rewindSnapshot.Data);
+						restored = array != null && (rewindSnapshot.Fast
+							? _core.UnserializeFast(array, rewindSnapshot.Length > 0 ? rewindSnapshot.Length : array.Length)
+							: _core.Unserialize(array));
+					}
+					if (!restored)
 					{
 						return;
 					}
@@ -10288,7 +12201,14 @@ private void PressButton(int id, bool down)
 						lastFrameInput = num3;
 					}
 					_lastFrameInput = lastFrameInput;
-					_snapshots.RemoveAll((RewindSnapshot s) => s.Frame > target);
+					for (int r = _snapshots.Count - 1; r >= 0; r--)
+					{
+						if (_snapshots[r].Frame > target)
+						{
+							if (_snapshots[r].Fast) ReturnFastRewindBuffer(_snapshots[r].Data);
+							_snapshots.RemoveAt(r);
+						}
+					}
 					flag = true;
 				}
 			});
@@ -10374,14 +12294,49 @@ private void PressButton(int id, bool down)
 		if (sec != 5 && sec != 10 && sec != 30 && sec != 60) sec = 10;
 		_rewindEnabled = on;
 		_rewindSeconds = sec;
+		if (LocalLinkActive())
+		{
+			DisableRewindForLink();
+		}
 	}
-	/// <summary>联机模式下禁用倒带：GBA 联机线 / NDS 本地无线；原生双手柄机种不受影响。</summary>
+	/// <summary>当前窗口是否处于任一本地联机会话：GBA 联机线 / NDS 或 3DS 本地无线。</summary>
+	private bool LocalLinkActive()
+	{
+		if (_platform == RetroPlatform.GBA && _linkMode != LinkMode.Off) return true;
+		if (_platform == RetroPlatform.NDS && _ndsLinkRole > 0) return true;
+		if (_platform == RetroPlatform.ThreeDS && _threeDsLinkRole > 0) return true;
+		return false;
+	}
+	/// <summary>联机模式下禁用倒带：GBA 联机线 / NDS、3DS 本地无线；原生双手柄机种不受影响。</summary>
 	private bool RewindBlockedByLink()
 	{
 		if (Platforms.IsNativeTwoPlayer(_platform)) return false;
-		if (_platform == RetroPlatform.GBA && _linkMode != LinkMode.Off) return true;
-		if (_platform == RetroPlatform.NDS && _ndsLinkRole > 0) return true;
-		return false;
+		return LocalLinkActive();
+	}
+	/// <summary>
+	/// 联机开启时自动、持久地关掉倒带：关当前机种开关、停止倒带状态、释放快照/压缩队列。
+	/// 不碰用户的其它机种设置；联机结束后保持关闭，用户要倒带时再手动打开。
+	/// </summary>
+	private void DisableRewindForLink()
+	{
+		_rewindEnabled = false;
+		string id = PlatformRegistry.TabIdFor(_platform);
+		if (!string.IsNullOrEmpty(id)) _rewindOn[id] = false;
+		_rewindHeld = false;
+		_rewindPause = false;
+		_rewinding = false;
+		_rewindOriginalState = null;
+		_rewindOriginalFast = false;
+		lock (_rewindLock)
+		{
+			ReleaseFastRewindSnapshots();
+			_snapshots.Clear();
+			RawRewindSnapshot dropped;
+			while (_rawRewind.TryDequeue(out dropped))
+			{
+				if (dropped.Fast) ReturnFastRewindBuffer(dropped.Data);
+			}
+		}
 	}
 	private void StepRewindPause(int direction)
 	{
@@ -10410,7 +12365,7 @@ private void PressButton(int id, bool down)
 		}
 		if (!Platforms.SupportsRewind(_platform))
 		{
-			ShowTitleInfo("这个机种暂不支持倒带（状态太大）");
+			ShowTitleInfo("这个机种暂不支持倒带（状态太大或保存太慢）");
 			return;
 		}
 		if (_linkMode != LinkMode.Off || RewindBlockedByLink())
@@ -10427,9 +12382,22 @@ private void PressButton(int id, bool down)
 		_rewindPressAt = Stopwatch.GetTimestamp();
 		_rewindAccum = 0;
 		_rewindOriginalState = null;
+		_rewindOriginalFast = false;
 		if (_core != null && _core.HasGame)
 		{
-			try { _rewindOriginalState = SerializeForState(); }
+			try
+			{
+				if (_platform == RetroPlatform.ThreeDS && _core.SupportsFastState)
+				{
+					int fastMs = 0;
+					RunOnEmuThread(delegate { _rewindOriginalState = _core.SerializeFast(out fastMs); });
+					_rewindOriginalFast = _rewindOriginalState != null;
+				}
+				else
+				{
+					_rewindOriginalState = SerializeForState();
+				}
+			}
 			catch { _rewindOriginalState = null; }
 		}
 		_rewindHeld = true;
@@ -10467,6 +12435,7 @@ private void PressButton(int id, bool down)
 		_rewindHeld = false;
 		_rewinding = false;
 		_rewindOriginalState = null;
+		_rewindOriginalFast = false;
 		_rewindAccum = 0;
 		_fastForward = _rewindFastForwardBefore;
 		_speed = _rewindSpeedBefore;
@@ -10488,17 +12457,25 @@ private void PressButton(int id, bool down)
 			{
 				RunOnEmuThread(delegate
 				{
-					_core.Unserialize(original);
+					if (_rewindOriginalFast) _core.UnserializeFast(original);
+					else _core.Unserialize(original);
 					_frameIndex = startFrame;
 					ApplyLiveButtons();
 				});
 			}
 			catch { }
 		}
+		/* 撤销倒带回到起点：全量快速状态已恢复，但 delta shadow 还停在被撤销的时间线，
+		   且 _snapshots 已截断；重置增量链并补一张当前状态快照（旧历史丢弃，这是 ESC 取消的边界）。 */
+		if (_core != null && _platform == RetroPlatform.ThreeDS && _core.SupportsFastDelta)
+		{
+			ResetRewindHistory(false);
+		}
 		_rewindPause = false;
 		_rewindHeld = false;
 		_rewinding = false;
 		_rewindOriginalState = null;
+		_rewindOriginalFast = false;
 		_rewindAccum = 0;
 		_fastForward = _rewindFastForwardBefore;
 		_speed = _rewindSpeedBefore;
@@ -10621,6 +12598,14 @@ private void PressButton(int id, bool down)
 			if (_linkMode != LinkMode.Off)
 			{
 				text4 = ((_linkMode == LinkMode.Host) ? ("  [联机:主机 " + _linkPort + "]") : ("  [联机:加入 " + _linkAddress + ":" + _linkPort + "]"));
+			}
+			if (_ndsLinkRole > 0)
+			{
+				text4 += "  [NDS 联机：P" + _ndsLinkRole + "]";
+			}
+			if (_threeDsLinkRole > 0)
+			{
+				text4 += "  [3DS 联机：P" + _threeDsLinkRole + "]";
 			}
 			text = $"{_gameName} [{Platforms.Name(_platform)}]  -  槽位 {_slot}/{SlotCapacity}  [{ScaleModeLabel(_scaleMode)}]{text2}{text3}{text4}";
 		}
@@ -11218,13 +13203,12 @@ private void PressButton(int id, bool down)
 		_ndsGbaPath = "";
 		_windowFree = false;
 		_backgroundImage = "";
-		_coreSelections.Clear();
 		_psMemoryCardPath = MemoryCardManager.DefaultCardPath;
 		_pad1Index = 0;
 		_pad2Index = 1;
 		_rumbleEnabled = true;
 		_language = "zh-CN";
-		_psvDataDir = "";
+		PlatformData.Reset();
 		ReleaseBackground();
 		if (!File.Exists(path))
 		{
@@ -11246,9 +13230,9 @@ private void PressButton(int id, bool down)
 			{
 				_backgroundImage = text4;
 			}
-			else if (string.Equals(text3, "psvdata", StringComparison.OrdinalIgnoreCase))
+			else if (PlatformData.IsSettingKey(text3))
 			{
-				_psvDataDir = text4;
+				PlatformData.LoadSetting(text3, text4);
 			}
 			else if (string.Equals(text3, "scale", StringComparison.OrdinalIgnoreCase))
 			{
@@ -11325,8 +13309,7 @@ private void PressButton(int id, bool down)
 			}
 			else if (text3.StartsWith("core.", StringComparison.OrdinalIgnoreCase))
 			{
-				string id = text3.Substring(5);
-				if (id.Length > 0 && !string.IsNullOrEmpty(text4)) _coreSelections[id] = text4;
+				/* 2026-12-20 起每个机种固定一个核心；旧 core.* 选择键一律忽略（保存时也不再写回）。 */
 			}
 			else if (text3.StartsWith("rewind_on_", StringComparison.OrdinalIgnoreCase))
 			{
@@ -11520,6 +13503,18 @@ private void PressButton(int id, bool down)
 			else if (string.Equals(text3, "ndsbottomchromeless", StringComparison.OrdinalIgnoreCase))
 			{
 				_ndsBottomChromeless = string.Equals(text4, "On", StringComparison.OrdinalIgnoreCase);
+			}
+			else if (string.Equals(text3, "wiiuview", StringComparison.OrdinalIgnoreCase))
+			{
+				string wv = (text4 ?? "").Trim().ToLowerInvariant();
+				if (wv == "tv") _wiiuView = "Tv";
+				else if (wv == "pad") _wiiuView = "Pad";
+				else if (wv == "dual") _wiiuView = "Dual";
+				else if (wv == "both") _wiiuView = "Both";
+			}
+			else if (string.Equals(text3, "wiiubottom", StringComparison.OrdinalIgnoreCase))
+			{
+				_wiiuBottomBounds = ParseBounds(text4, _wiiuBottomBounds);
 			}
 			else if (string.Equals(text3, "ndsbottom", StringComparison.OrdinalIgnoreCase))
 			{
@@ -11922,6 +13917,41 @@ private void PressButton(int id, bool down)
 		return (availH - dh) / 2;
 	}
 
+	/// <summary>
+	/// WiiU 双窗口初始摆放：电视留在主窗口，PAD 窗口放在右侧、等高，比例按 854:480。
+	/// 两屏没有固定间距，所以这里只做一次初始位置；之后主窗口移动/缩放不会带走 PAD。
+	/// </summary>
+	private void ArrangeWiiUDual()
+	{
+		if (_platform != RetroPlatform.WiiU || _bottomForm == null || _bottomForm.IsDisposed || !HasGame)
+			return;
+		_bottomForm.TopInset = 0;
+		Rectangle main = Bounds;
+		int h = Math.Max(Dpi.S(150), main.Height);
+		int w = Math.Max(Dpi.S(200),
+			(int)Math.Round(h * (double)ScreenGeometry.WiiUGamePadWidth / ScreenGeometry.WiiUGamePadHeight));
+		Screen sc = Screen.FromRectangle(main) ?? Screen.PrimaryScreen;
+		Rectangle wa = sc.WorkingArea;
+		int x = main.Right;
+		int y = main.Top;
+		if (x + w > wa.Right)
+		{
+			x = Math.Max(wa.Left, main.Left);
+			y = main.Bottom;
+			if (y + h > wa.Bottom) y = Math.Max(wa.Top, wa.Bottom - h);
+		}
+		_bottomMovingProgrammatic = true;
+		try
+		{
+			_bottomForm.Bounds = new Rectangle(x, y, w, h);
+		}
+		finally
+		{
+			_bottomMovingProgrammatic = false;
+		}
+		_wiiuBottomBounds = _bottomForm.Bounds;
+	}
+
 	private void ArrangeNdsPortraitDual()
 	{
 		if (!_ndsDualScreen || !_ndsPortrait || _bottomForm == null || _bottomForm.IsDisposed || !HasGame)
@@ -12072,7 +14102,8 @@ private void PressButton(int id, bool down)
 		{
 			if (_bottomForm != null && !_bottomForm.IsDisposed)
 			{
-				_ndsBottomBounds = _bottomForm.Bounds;
+				if (_platform == RetroPlatform.WiiU) _wiiuBottomBounds = _bottomForm.Bounds;
+				else _ndsBottomBounds = _bottomForm.Bounds;
 				NdsBottomForm bottomForm = _bottomForm;
 				_bottomForm = null;
 				bottomForm.Hide();
@@ -12098,12 +14129,23 @@ private void PressButton(int id, bool down)
 			UpdateBottomMenuState();
 			return;
 		}
-		Rectangle bounds = _ndsBottomBounds;
+		Rectangle bounds = (_platform == RetroPlatform.WiiU) ? _wiiuBottomBounds : _ndsBottomBounds;
 		bool flag = !_bottomAutoAligned && bounds.Width >= 80 && bounds.Height >= 60;
 		if (!flag)
 		{
 			Rectangle bounds2 = base.Bounds;
-			bounds = new Rectangle(bounds2.X, bounds2.Bottom + Dpi.S(4), Math.Max(Dpi.S(200), bounds2.Width), Math.Max(Dpi.S(150), (int)Math.Round((double)Math.Max(Dpi.S(200), bounds2.Width) * 3.0 / 4.0)));
+			if (_platform == RetroPlatform.WiiU)
+			{
+				/* WiiU 两屏没有固定间距：初始把 PAD 放在主窗口右侧、等高，
+				   之后随便拖，主窗口移动不会把它带走。 */
+				int padH = Math.Max(Dpi.S(150), bounds2.Height);
+				int padW = Math.Max(Dpi.S(200), (int)Math.Round(padH * (double)ScreenGeometry.WiiUGamePadWidth / ScreenGeometry.WiiUGamePadHeight));
+				bounds = new Rectangle(bounds2.Right + Dpi.S(4), bounds2.Top, padW, padH);
+			}
+			else
+			{
+				bounds = new Rectangle(bounds2.X, bounds2.Bottom + Dpi.S(4), Math.Max(Dpi.S(200), bounds2.Width), Math.Max(Dpi.S(150), (int)Math.Round((double)Math.Max(Dpi.S(200), bounds2.Width) * 3.0 / 4.0)));
+			}
 		}
 		_bottomForm = new NdsBottomForm(_core, _scaleMode, bounds, _bottomTopmost, _frameBorder, _platform,
 			BottomPortrait, BottomPortraitClockwise);
@@ -12111,7 +14153,8 @@ private void PressButton(int id, bool down)
 		_bottomForm.CloseRequested += delegate
 		{
 			/* 关闭下屏窗口只是临时变成单窗口无缝模式；
-			   _ndsViewPreference 保持 Free，下次启动仍按用户设置恢复双窗口。 */
+			   偏好保持不变，下次启动仍按用户设置恢复双窗口。 */
+			if (_platform == RetroPlatform.WiiU) _wiiuView = "Both";
 			_ndsDualScreen = false;
 			_ndsSplitView = false;
 			try
@@ -12123,13 +14166,16 @@ private void PressButton(int id, bool down)
 			}
 			UpdateBottomWindow();
 			Invalidate();
-			ShowTitleInfo("已关闭下屏窗口（设置 → NDS 可再打开）");
+			ShowTitleInfo(_platform == RetroPlatform.WiiU
+				? "已关闭 PAD 窗口（设置 → WiiU 可再打开）"
+				: "已关闭下屏窗口（设置 → NDS 可再打开）");
 		};
 		_bottomForm.BoundsChanged += delegate
 		{
 			if (_bottomForm != null && !_bottomForm.IsDisposed)
 			{
-				_ndsBottomBounds = _bottomForm.Bounds;
+				if (_platform == RetroPlatform.WiiU) _wiiuBottomBounds = _bottomForm.Bounds;
+				else _ndsBottomBounds = _bottomForm.Bounds;
 				if (!_bottomMovingProgrammatic)
 				{
 					_bottomAutoAligned = false;
@@ -12146,7 +14192,11 @@ private void PressButton(int id, bool down)
 		if (!flag)
 		{
 			_bottomAutoAligned = true;
-			if (_ndsDualScreen && _ndsPortrait)
+			if (_platform == RetroPlatform.WiiU)
+			{
+				ArrangeWiiUDual();
+			}
+			else if (_ndsDualScreen && _ndsPortrait)
 			{
 				ArrangeNdsPortraitDual();
 			}
@@ -12202,7 +14252,7 @@ private void PressButton(int id, bool down)
 		Directory.CreateDirectory(_configDir);
 		StringBuilder stringBuilder = new StringBuilder();
 		stringBuilder.Append("bgimage=").Append((_backgroundImage == null) ? "" : _backgroundImage).Append('\n');
-		stringBuilder.Append("psvdata=").Append(_psvDataDir ?? "").Append('\n');
+		PlatformData.AppendSettings(stringBuilder);
 		stringBuilder.Append("scale=").Append((_scaleModeEnvApplied ? _scaleModeBeforeEnv : _scaleMode).ToString()).Append('\n');
 		stringBuilder.Append("inactive=").Append(_inactiveMode.ToString()).Append('\n');
 		stringBuilder.Append("volume=").Append(_volume).Append('\n');
@@ -12231,6 +14281,8 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("threeddual=").Append(_threeDsDualPreference ? "On" : "Off").Append('\n');
 		stringBuilder.Append("threedportrait=Off").Append('\n');
 		stringBuilder.Append("ndsbottom=").Append(BoundsToString(_ndsBottomBounds)).Append('\n');
+		stringBuilder.Append("wiiuview=").Append(string.IsNullOrEmpty(_wiiuView) ? "Both" : _wiiuView).Append('\n');
+		stringBuilder.Append("wiiubottom=").Append(BoundsToString(_wiiuBottomBounds)).Append('\n');
 		stringBuilder.Append("ndsbottomauto=").Append(_bottomAutoAligned ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottomtop=").Append(_bottomTopmost ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ndsbottomchromeless=").Append(_ndsBottomChromeless ? "On" : "Off").Append('\n');
@@ -12259,10 +14311,6 @@ private void PressButton(int id, bool down)
 		stringBuilder.Append("pspdup=").Append(_pspFrameDup ? "On" : "Off").Append('\n');
 		stringBuilder.Append("ssregion=").Append(string.IsNullOrEmpty(_ssRegion) ? "auto" : _ssRegion).Append('\n');
 		stringBuilder.Append("sscart=").Append(string.IsNullOrEmpty(_ssCart) ? "auto" : _ssCart).Append('\n');
-		foreach (KeyValuePair<string, string> kv in _coreSelections)
-		{
-			if (!string.IsNullOrEmpty(kv.Value)) stringBuilder.Append("core.").Append(kv.Key).Append('=').Append(kv.Value).Append('\n');
-		}
 		stringBuilder.Append("psmemcard=").Append(string.IsNullOrEmpty(_psMemoryCardPath) ? MemoryCardManager.DefaultCardPath : _psMemoryCardPath).Append('\n');
 		stringBuilder.Append("pscard2=").Append(string.IsNullOrEmpty(_psCard2Path) ? Path.Combine(StorageLayout.PlatformSaveRoot(RetroPlatform.PS), "memorycard2.mcd") : _psCard2Path).Append('\n');
 		foreach (KeyValuePair<string, bool> kv in _rewindOn)
@@ -12475,18 +14523,25 @@ private void PressButton(int id, bool down)
 			try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
 			Environment.Exit(0);
 		}
-		if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.PS3)
+		if (_platform == RetroPlatform.Dreamcast || _platform == RetroPlatform.PS3 ||
+			_platform == RetroPlatform.NGage)
 		{
 			/* Flycast 的退出收尾（GL/音频线程 + DLL 卸载）会 0xC0020001（KERNELBASE.dll，实测关窗必崩）；
 			   RPCS3 libretro 的析构会 fatal error: Verification failed (fixed_typemap ~manual_typemap)，实测关窗必崩。
+			   EKA2L1 libretro（N-Gage）：前端先销毁 GL 上下文再调 retro_unload_game，实测 0xC0000005；
+			   teardown.log 显示崩在 glHost dispose 之后的 unload begin。存档/固件数据已在上面落盘，直接结束进程。
 			   存档/固件数据已在上面 SaveSram 落盘，直接结束进程。 */
-			LoadTrace("closing dc/ps3 exit");
+			LoadTrace("closing dc/ps3/ngage exit");
 			try { TerminateProcess(GetCurrentProcess(), 0); } catch { }
 			Environment.Exit(0);
 		}
 		if (_ndsLinkRole > 0)
 		{
 			StopNdsLink();
+		}
+		if (_threeDsLinkRole > 0)
+		{
+			StopThreeDsLink();
 		}
 		if (_bottomForm != null && !_bottomForm.IsDisposed)
 		{
